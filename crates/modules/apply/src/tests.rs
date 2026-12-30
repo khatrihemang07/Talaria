@@ -160,6 +160,7 @@ fn posting(brief: &Brief) -> Posting {
         company: company.into(),
         place: "Pune, India".into(),
         description: format!("{company} hires. You need 8 years of experience."),
+        describes: true,
         ..Posting::default()
     }
 }

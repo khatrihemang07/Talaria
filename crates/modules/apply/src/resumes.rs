@@ -168,6 +168,9 @@ fn heard(run: &Run, id: i64, session: u32, progress: Progress) {
     }
 }
 
+/// Why a general resume went although tailoring was wanted: there was nothing to tailor to.
+const NO_DESCRIPTION: &str = "The page has no job description.";
+
 /// Asks for the job's resume and waits, for as long as the job is to go on.
 pub(crate) fn ask(run: &Arc<Run>, job: &Job, posting: &str, halt: &Halt) -> Asked {
     let input = json!({
@@ -175,7 +178,7 @@ pub(crate) fn ask(run: &Arc<Run>, job: &Job, posting: &str, halt: &Halt) -> Aske
         "company": job.company,
         "title": job.title,
         "posting": posting,
-        "tailor": job.tailor,
+        "tailor": job.tailor && !job.undescribed,
     });
     let (done, answered) = mpsc::channel();
     let (listener, id, session) = (run.clone(), job.id, job.attempt);
@@ -196,7 +199,13 @@ pub(crate) fn ask(run: &Arc<Run>, job: &Job, posting: &str, halt: &Halt) -> Aske
         match answered.recv_timeout(Duration::from_millis(100)) {
             Ok(result) => {
                 return match result.and_then(|answer| keep(run, job, answer)) {
-                    Ok(made) => Asked::Given(Box::new(made)),
+                    Ok(mut made) => {
+                        // Resume would only say that it was not asked to tailor.
+                        if job.undescribed && made.general {
+                            made.why = Some(NO_DESCRIPTION.into());
+                        }
+                        Asked::Given(Box::new(made))
+                    }
                     Err(e) => Asked::Failed(e.message),
                 };
             }

@@ -502,6 +502,7 @@ impl Reach for Invented {
             page: format!("{description}\n{}", reading.original),
             description: reading.original.clone(),
             reading: Some(reading),
+            describes: true,
             ..Posting::default()
         })
     }
@@ -1114,7 +1115,7 @@ fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
             "Making the resume",
             "Writing the resume",
             "21 lines written",
-            "2 lines fixed",
+            "Rewriting it",
         ];
         for (after, step) in (11..).zip(steps) {
             w.did(from + after, ApplyDoingKind::Read, step, &[])?;
@@ -1278,6 +1279,7 @@ fn sample_job(sample: &Sample, now: i64, stopped: i64) -> Job {
         tailor: false,
         made: None,
         unmade: None,
+        undescribed: false,
         rule: (stop == Some(ApplyStop::NotEligible))
             .then(|| "You have at least 8 years of experience.".into()),
         confirmation: applied.then(|| {

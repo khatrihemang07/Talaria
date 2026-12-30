@@ -515,6 +515,7 @@ fn read_posting(
     }
     job.place.clone_from(&posting.place);
     job.number.clone_from(&posting.number);
+    job.undescribed = !posting.describes;
     if !posting.address.is_empty() {
         job.address = posting::address(&posting.address);
     }

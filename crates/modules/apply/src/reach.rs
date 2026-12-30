@@ -57,6 +57,8 @@ pub(crate) struct Brief {
 
 /// What a posting says, read before any form is touched.
 #[derive(Debug, Clone, Default)]
+// Each says something else about the page.
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Posting {
     pub title: String,
     pub company: String,
@@ -82,6 +84,8 @@ pub(crate) struct Posting {
     pub reading: Option<Reading>,
     /// Whether it describes the job asked about; only for a company's own page.
     pub same_job: bool,
+    /// Whether it says what the job does or requires, as a form, a title or a notice do not.
+    pub describes: bool,
     /// What AI cost to read it, in dollars, where that was said.
     pub usd: Option<f64>,
 }

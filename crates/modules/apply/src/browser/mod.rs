@@ -30,7 +30,7 @@ use talaria_core::{
 };
 
 use self::commands::{Work, space_name};
-use self::ego::Ego;
+use self::ego::{Ego, Onward};
 use self::read::{Source, plain};
 use self::serve::{Folder, Server};
 use crate::messages::{self, Heard, Meant};
@@ -201,6 +201,71 @@ fn resume_name(brief: &Brief, file: &Path) -> String {
     }
 }
 
+/// Opens the posting at `link` and gives its page as it stands, with what shows of it. A notice
+/// of an outward link in front of it is gone past, as `onward` reads it.
+fn read_page(
+    link: &str,
+    space: &str,
+    window: Option<&Value>,
+    onward: Onward,
+    halt: &Halt,
+) -> Result<(Source, Vec<u8>), AppError> {
+    let ego = ego()?;
+    let folder = folder()?;
+    let glance = folder.path().join("glance.webp");
+    let config = json!({
+        "cmd": "read",
+        "space": space,
+        "page": "p1",
+        "link": link,
+        "create": true,
+        "settle": 12_000,
+        "window": window,
+        "glance": glance,
+    });
+    let out = ego.round_onward(&config, folder.path(), halt, onward)?;
+    let framed = snapshot::frame_words(&out.snapshot);
+    let with_frames = |mut text: String| {
+        if !framed.is_empty() {
+            text.push('\n');
+            text.push_str(&framed);
+        }
+        if let Some((end, _)) = text.char_indices().nth(POSTING) {
+            text.truncate(end);
+        }
+        text
+    };
+    let page = with_frames(out.main);
+    // A blank or half-drawn page has next to nothing.
+    if page.split_whitespace().count() < 6 {
+        // Without a network every page is blank.
+        let offline = out.notes.iter().any(|note| {
+            [
+                "ERR_INTERNET_DISCONNECTED",
+                "ERR_NETWORK_CHANGED",
+                "ERR_PROXY",
+            ]
+            .iter()
+            .any(|e| note.contains(e))
+        });
+        return Err(if offline {
+            AppError::new(ErrorCode::Io, "The Mac is not on the network.")
+        } else {
+            AppError::not_found(
+                "The posting's page stayed blank. Open the link to see whether it works.",
+            )
+        });
+    }
+    let source = Source {
+        title: out.title,
+        address: out.url,
+        clean: with_frames(out.clean),
+        page,
+        data: out.data,
+    };
+    Ok((source, std::fs::read(glance).unwrap_or_default()))
+}
+
 /// What a session may use and may not touch: the module's own folder, with the sign-ins in it,
 /// and what would ruin the Mac. These stop mistakes, not a determined attacker.
 fn bounds(data: &Path) -> AiBounds {
@@ -229,64 +294,6 @@ fn bounds(data: &Path) -> AiBounds {
 }
 
 impl Browser {
-    /// Opens the posting and gives its page as it stands, with what shows of it.
-    fn read_page(&self, brief: &Brief, halt: &Halt) -> Result<(Source, Vec<u8>), AppError> {
-        let ego = ego()?;
-        let folder = folder()?;
-        let glance = folder.path().join("glance.webp");
-        let config = json!({
-            "cmd": "read",
-            "space": space_name(&brief.space),
-            "page": "p1",
-            "link": brief.link,
-            "create": true,
-            "settle": 12_000,
-            "window": self.window,
-            "glance": glance,
-        });
-        let out = ego.round(config, folder.path(), halt)?;
-        let framed = snapshot::frame_words(&out.snapshot);
-        let with_frames = |mut text: String| {
-            if !framed.is_empty() {
-                text.push('\n');
-                text.push_str(&framed);
-            }
-            if let Some((end, _)) = text.char_indices().nth(POSTING) {
-                text.truncate(end);
-            }
-            text
-        };
-        let page = with_frames(out.main);
-        // A blank or half-drawn page has next to nothing.
-        if page.split_whitespace().count() < 6 {
-            // Without a network every page is blank.
-            let offline = out.notes.iter().any(|note| {
-                [
-                    "ERR_INTERNET_DISCONNECTED",
-                    "ERR_NETWORK_CHANGED",
-                    "ERR_PROXY",
-                ]
-                .iter()
-                .any(|e| note.contains(e))
-            });
-            return Err(if offline {
-                AppError::new(ErrorCode::Io, "The Mac is not on the network.")
-            } else {
-                AppError::not_found(
-                    "The posting's page stayed blank. Open the link to see whether it works.",
-                )
-            });
-        }
-        let source = Source {
-            title: out.title,
-            address: out.url,
-            clean: with_frames(out.clean),
-            page,
-            data: out.data,
-        };
-        Ok((source, std::fs::read(glance).unwrap_or_default()))
-    }
-
     /// Writes down how a session that made no accepted claim ended. Before a last click there is
     /// nothing to claim: the queue gives the job its one fresh attempt. After one, the job is
     /// applied if the last page written down says so, and unclear if not.
@@ -354,7 +361,13 @@ impl Reach for Browser {
             crate::posting::site(&brief.link)
         ));
         desk.busy(ApplyBusyWith::Page);
-        let (source, picture) = self.read_page(brief, halt)?;
+        let (source, picture) = read_page(
+            &brief.link,
+            &space_name(&brief.space),
+            self.window.as_ref(),
+            crate::posting::onward,
+            halt,
+        )?;
         let got = desk.arrived(Arrival {
             address: source.address.clone(),
             title: source.title.clone(),

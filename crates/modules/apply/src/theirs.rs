@@ -143,7 +143,7 @@ pub(crate) fn asked(db: &Connection, job: i64) -> rusqlite::Result<()> {
 }
 
 /// Keeps what the employer's page says, ahead of what was read first. Nothing is kept of a page
-/// about another job.
+/// about another job, and only the company's name and number of one that describes none.
 pub(crate) fn keep(
     db: &Connection,
     memory: &mut Memory,
@@ -171,14 +171,18 @@ pub(crate) fn keep(
     if job.number.is_none() {
         job.number.clone_from(&posting.number);
     }
-    let reading = first.led_by(theirs.clone());
-    reading.mark(job);
-    store::set_description(db, job.id, &posting.description)?;
-    kept.reading = Some(reading);
-    reading::keep(db, job.id, &kept)?;
+    // A form or a bare title is no version of the posting: what was read first stays.
+    if posting.describes {
+        job.undescribed = false;
+        let reading = first.led_by(theirs.clone());
+        reading.mark(job);
+        store::set_description(db, job.id, &posting.description)?;
+        kept.reading = Some(reading);
+        reading::keep(db, job.id, &kept)?;
+    }
     store::save(db, job)?;
     let running = job.state == ApplyState::Running;
-    if running {
+    if posting.describes && running {
         let read = Event::Doing {
             kind: ApplyDoingKind::Read,
             text: "Read the company's own version of the posting".into(),
@@ -187,7 +191,7 @@ pub(crate) fn keep(
         memory.live.showed();
         store::add(db, job.id, now, &read)?;
     }
-    if rule_out(db, memory, job, posting, now)? || !running {
+    if posting.describes && rule_out(db, memory, job, posting, now)? || !running {
         return Ok(());
     }
     // Its number may only now show that it was sent before; nothing is filled yet.

@@ -265,6 +265,36 @@ pub(crate) fn links(text: &str) -> Vec<String> {
     found
 }
 
+/// The words of `LinkedIn`'s notice before a link that leaves it, which stands in place of the
+/// page the link names.
+const OUTWARD: &str = "this link will take you to a page that's not on linkedin";
+
+/// Whether an address is `LinkedIn`'s, its short links included.
+pub(crate) fn linked_in(link: &str) -> bool {
+    let host = site(link);
+    host == "lnkd.in" || host == "linkedin.com" || host.ends_with(".linkedin.com")
+}
+
+/// Where the page at `address` leads, when it is that notice and names one place outside.
+pub(crate) fn onward(address: &str, text: &str) -> Option<String> {
+    onward_within(address, text, linked_in)
+}
+
+/// [`onward`], told which addresses are the site's own: tests stand a practice page in for it.
+pub(crate) fn onward_within(address: &str, text: &str, own: fn(&str) -> bool) -> Option<String> {
+    if !own(address) || !squashed(text).contains(OUTWARD) {
+        return None;
+    }
+    let mut outside = links(text).into_iter().filter(|link| !own(link));
+    outside.next().filter(|_| outside.next().is_none())
+}
+
+/// One space, lower case, and one kind of apostrophe.
+fn squashed(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").to_lowercase().replace('’', "'")
+}
+
 fn locale(segment: &str) -> bool {
     let (language, region) = segment
         .split_once(['-', '_'])
@@ -424,6 +454,54 @@ mod tests {
             ("https://bit.ly/3xYz", false),
         ] {
             assert_eq!(identifies(link), names, "{link}");
+        }
+    }
+
+    const NOTICE: &str = "LinkedIn\nThis link will take you to a page that’s not on LinkedIn\n\
+        Because this is an external link, we’re unable to verify it for safety.\n\
+        https://careers.umbra.example/roles/backend?src=li\nLearn more";
+
+    #[test]
+    fn a_notice_of_an_outward_link_names_where_it_goes() {
+        let to = Some("https://careers.umbra.example/roles/backend?src=li");
+        for (at, text, goes) in [
+            ("https://lnkd.in/dAbc123", NOTICE.to_string(), to),
+            (
+                "https://www.linkedin.com/safety/go?url=x",
+                NOTICE.to_string(),
+                to,
+            ),
+            // Its own links are no way out of it.
+            (
+                "https://lnkd.in/dAbc123",
+                format!("{NOTICE}\nhttps://www.linkedin.com/help"),
+                to,
+            ),
+            // Two places, or none.
+            (
+                "https://lnkd.in/dAbc123",
+                format!("{NOTICE}\nhttps://other.example/x"),
+                None,
+            ),
+            (
+                "https://lnkd.in/dAbc123",
+                NOTICE.replace("https://", ""),
+                None,
+            ),
+            // Any other sort of page, whatever it says.
+            (
+                "https://careers.initech.example/a",
+                NOTICE.to_string(),
+                None,
+            ),
+            ("https://notlinkedin.com/safety", NOTICE.to_string(), None),
+            (
+                "https://www.linkedin.com/jobs/view/1",
+                "We are hiring. Read https://careers.umbra.example/roles/backend".into(),
+                None,
+            ),
+        ] {
+            assert_eq!(onward(at, &text).as_deref(), goes, "{at} {text}");
         }
     }
 

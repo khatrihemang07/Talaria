@@ -345,6 +345,10 @@ pub(crate) struct Job {
     /// Why Resume could not give one, so an uploaded one went.
     #[serde(default)]
     pub unmade: Option<String>,
+    /// No page read so far says what the job does or requires, so there is nothing to tailor
+    /// to. Jobs of earlier versions count as described.
+    #[serde(default)]
+    pub undescribed: bool,
     #[serde(default)]
     pub rule: Option<String>,
     /// The rule is in our own words, so it is not quoted.
@@ -1300,6 +1304,7 @@ mod tests {
             "added": 1, "at": 1}"#;
         let job: Job = from_json(held).unwrap_or_else(|e| panic!("{e}"));
         assert!(!job.tailor && job.made.is_none() && job.unmade.is_none());
+        assert!(!job.undescribed);
     }
 
     #[test]

@@ -202,6 +202,7 @@ fn asking_years(years: u32) -> Posting {
             ..Reading::default()
         }),
         same_job: true,
+        describes: true,
         ..Posting::default()
     }
 }

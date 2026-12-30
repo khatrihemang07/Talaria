@@ -23,7 +23,7 @@ use super::ego::Ego;
 use super::read::{Read, Source, posting};
 use super::serve::{Folder, Server};
 use super::snapshot::element;
-use super::{bounds, resume_name};
+use super::{bounds, read_page, resume_name};
 use crate::codes::{Head, Link, Mail, Mails, Patience};
 use crate::reach::{
     Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Login, Posting, Proposed, Ruling, Seen,
@@ -495,6 +495,35 @@ fn a_plain_form_of_two_pages() {
     );
     assert_eq!(told.claims.len(), 1);
     assert!(hand.work.over && hand.work.sent);
+}
+
+/// The practice notice stands on one of the two practice sites and names the other, so the
+/// first is taken for `LinkedIn` here.
+fn practice_notice(address: &str, text: &str) -> Option<String> {
+    crate::posting::onward_within(address, text, |link| link.starts_with("http://127.0.0.1:"))
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_notice_is_gone_past_and_what_the_page_behind_it_folds_away_is_opened() {
+    let site = Site::new();
+    let _space = Space("test-notice".into());
+    let (source, _) = read_page(
+        &site.page("notice.html"),
+        &space_name("test-notice"),
+        window().as_ref(),
+        practice_notice,
+        &Halt::default(),
+    )
+    .unwrap();
+    assert!(
+        source.address.ends_with("/described.html"),
+        "{}",
+        source.address
+    );
+    for words in ["invented warehouses", "answer for its pager"] {
+        assert!(source.clean.contains(words), "{words}: {}", source.clean);
+    }
 }
 
 /// ego lite then writes its name, its address and its words, in that order.
