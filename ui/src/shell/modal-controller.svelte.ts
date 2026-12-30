@@ -168,6 +168,13 @@ export class ModalController {
       waiting?: string;
     } = {},
   ) {
+    // Asked for before its module was read: opened once it has been.
+    if (this.app.pending(ref.module)) {
+      void this.app.whenRead().then(() => {
+        if (!this.app.pending(ref.module)) this.open(ref, options);
+      });
+      return;
+    }
     const key = keyOf(ref);
     const asked = options.keys;
     const source = asked ? () => asked().map((id) => keyOf({ module: ref.module, id })) : null;
