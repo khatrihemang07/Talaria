@@ -1268,6 +1268,8 @@ struct Reader {
     /// Requests that failed in a row.
     failures: u32,
     resume: Option<Instant>,
+    /// Mails wait for `resume`.
+    waits: bool,
     /// Failures of one mail alone, by conversation and mail.
     strikes: HashMap<(String, String), u32>,
     /// A mail whose request the service did not answer: it counts once another is answered,
@@ -1293,9 +1295,21 @@ impl Reader {
         self.resume = Some(Instant::now() + wait);
     }
 
+    /// How long to sleep when there is nothing to do: until a pause that holds mails back ends.
+    fn idle(&self, run: &Run) -> Duration {
+        match self.resume {
+            Some(at) if self.waits => at
+                .saturating_duration_since(Instant::now())
+                .max(Duration::from_millis(1))
+                .min(run.nap()),
+            _ => run.nap(),
+        }
+    }
+
     /// One pass. `true` when there may be more to do at once.
     #[allow(clippy::too_many_lines)] // One pass, told in order.
     fn step(&mut self, run: &Arc<Run>) -> Result<bool, AppError> {
+        self.waits = false;
         let Some(address) = run.known_address().map(|a| a.to_lowercase()) else {
             return Ok(false);
         };
@@ -1307,7 +1321,8 @@ impl Reader {
         let on = switched_on(run, "reading");
         let started = run.db(|db| Ok(record::flag(db, &address, STARTED)?.is_some()))?;
         let ready = on && started && run.ctx.ai().ready().is_ok();
-        let changes = run.db(|db| Ok(db.total_changes()))?;
+        // Taken before the look, so that what is written during it brings another one.
+        let changes = run.changes()?;
         let loaded = run.meta("loaded")?.as_deref() == Some("1");
         let waiting = self.resume.is_some_and(|at| Instant::now() < at);
         let now = run.now();
@@ -1322,13 +1337,7 @@ impl Reader {
             noted(run)?;
         }
         if left.is_empty() || !ready {
-            self.seen = Some((
-                run.db(|db| Ok(db.total_changes()))?,
-                ready,
-                loaded,
-                overdue,
-                hour,
-            ));
+            self.seen = Some((changes, ready, loaded, overdue, hour));
             return Ok(false);
         }
         // Not before it is known whether each was sent to many, unless Gmail has long been silent.
@@ -1338,6 +1347,7 @@ impl Reader {
         }
         if waiting {
             self.seen = None;
+            self.waits = true;
             return Ok(false);
         }
         // What failed alone goes last.
@@ -1353,13 +1363,7 @@ impl Reader {
         let (asked, full) = batch(run, &address, &left, most)?;
         // During the first load only full requests go: the rest may still fill them.
         if asked.is_empty() || (!loaded && !full && most == MAILS) {
-            self.seen = Some((
-                run.db(|db| Ok(db.total_changes()))?,
-                ready,
-                loaded,
-                overdue,
-                hour,
-            ));
+            self.seen = Some((changes, ready, loaded, overdue, hour));
             return Ok(false);
         }
         self.seen = None;
@@ -1486,16 +1490,13 @@ fn ask(run: &Arc<Run>, request: AiRequest) -> Result<Option<Result<AiAnswer, App
 
 pub(crate) fn worker() -> impl FnMut(&Arc<Run>) -> Duration + Send {
     let mut reader = Reader::default();
-    move |run| {
-        let tick = Duration::from_secs(1).min(run.setup.pace.retry);
-        match reader.step(run) {
-            Ok(true) => Duration::from_millis(1),
-            Ok(false) => tick,
-            // Mail is stopping, or what it holds cannot be read just now.
-            Err(_) => {
-                reader.pause(run);
-                tick
-            }
+    move |run| match reader.step(run) {
+        Ok(true) => Duration::from_millis(1),
+        Ok(false) => reader.idle(run),
+        // Mail is stopping, or what it holds cannot be read just now.
+        Err(_) => {
+            reader.pause(run);
+            run.tick()
         }
     }
 }

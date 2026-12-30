@@ -15,7 +15,8 @@ use crate::{fetch, marks, place, record, statements, store};
 pub(crate) const DAYS: i64 = 30;
 /// How far the wall clock must run ahead of the running time to mean the Mac slept.
 const SLEPT: Duration = Duration::from_secs(30);
-const TICK: Duration = Duration::from_secs(1);
+/// The longest between two looks, so that a sleep of the Mac is soon noticed.
+const LOOK: Duration = Duration::from_secs(30);
 
 pub(crate) enum Trouble {
     Mailbox(Fault),
@@ -57,21 +58,27 @@ pub(crate) fn worker(checked: bool) -> impl FnMut(&Arc<Run>) -> Duration + Send 
         let wall = looked.0.elapsed().unwrap_or_default();
         let slept = woke(wall, looked.1.elapsed());
         looked = (SystemTime::now(), Instant::now());
+        if slept {
+            // The others wait by the running time, which stood still.
+            run.look_again();
+        }
         if !run.connected() {
             last = None;
-            return TICK;
+            return run.nap();
         }
         let interval = interval(run);
-        let wait = if failures == 0 {
-            interval
-        } else {
-            backoff(run.setup.pace.retry, failures - 1, interval)
+        let wait_after = |failures: u32| {
+            if failures == 0 {
+                interval
+            } else {
+                backoff(run.setup.pace.retry, failures - 1, interval)
+            }
         };
         let asked = run
             .memory(|m| std::mem::take(&mut m.check_now))
             .unwrap_or_default();
         statements::news(run);
-        if asked || slept || last.is_none_or(|at| at.elapsed() >= wait) {
+        if asked || slept || last.is_none_or(|at| at.elapsed() >= wait_after(failures)) {
             failures = if check_now(run) {
                 0
             } else {
@@ -79,7 +86,16 @@ pub(crate) fn worker(checked: bool) -> impl FnMut(&Arc<Run>) -> Duration + Send 
             };
             last = Some(Instant::now());
         }
-        TICK.min(run.setup.pace.retry)
+        let left = last.map_or(Duration::ZERO, |at| {
+            wait_after(failures).saturating_sub(at.elapsed())
+        });
+        let mut next = left.min(LOOK).min(run.nap());
+        // What `statements::news` waits for is a time on Mail's clock, which can be set
+        // forward: while one waits, which is about a minute, the clock is looked at often.
+        if matches!(run.memory(|m| m.statement_due), Ok(Some(_))) {
+            next = next.min(run.tick());
+        }
+        next
     }
 }
 
@@ -339,75 +355,96 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
 
 /// Fetches the headers of one mail that is held without knowing whether it was sent to many,
 /// at loading's pace and apart from it. One whose words say how to leave a list needs none.
-pub(crate) fn headers_step(run: &Arc<Run>) -> Duration {
-    let tick = Duration::from_secs(1).min(run.setup.pace.retry);
-    let later = run.setup.pace.retry.saturating_mul(30);
-    let Ok(unmarked) = run.db(store::unmarked) else {
-        return tick;
-    };
-    let now = run.now();
-    let left = u32::try_from(unmarked.len()).unwrap_or(u32::MAX);
-    let Ok(looked) = run.memory(|m| {
-        if left == 0 {
-            m.headers = Headers::default();
+pub(crate) fn headers_worker() -> impl FnMut(&Arc<Run>) -> Duration + Send {
+    // What was written when a look found none: until more is, there is none to find.
+    let mut none_at = None;
+    // Until when Gmail is left alone after it did not answer.
+    let mut held_off: Option<Instant> = None;
+    move |run| {
+        let left = held_off.map_or(Duration::ZERO, |until| {
+            until.saturating_duration_since(Instant::now())
+        });
+        if !left.is_zero() {
+            return left.min(run.nap());
         }
-        m.headers.left = left;
-        m.headers.total = m.headers.total.max(left);
-        if left > 0 {
-            m.headers.heard.get_or_insert(now);
+        let Ok(at) = run.changes() else {
+            return run.tick();
+        };
+        if none_at == Some(at) {
+            return run.nap();
         }
-        m.headers.looked.clone()
-    }) else {
-        return tick;
-    };
-    for id in unmarked.iter().filter(|id| !looked.contains(*id)) {
-        let Ok(mail) = run.db(|db| store::one(db, id)) else {
+        let tick = run.tick();
+        let Ok(unmarked) = run.db(store::unmarked) else {
             return tick;
         };
-        let listed = mail.is_some_and(|m| m.said().to_lowercase().contains("unsubscribe"));
-        let kept = if listed {
-            run.db(|db| store::mark_bulk(db, id, true))
-        } else {
-            run.memory(|m| {
-                m.headers.looked.insert(id.clone());
-            })
-        };
-        if kept.is_err() || run.stopped() {
+        let now = run.now();
+        let count = u32::try_from(unmarked.len()).unwrap_or(u32::MAX);
+        let Ok(looked) = run.memory(|m| {
+            if count == 0 {
+                m.headers = Headers::default();
+            }
+            m.headers.left = count;
+            m.headers.total = m.headers.total.max(count);
+            if count > 0 {
+                m.headers.heard.get_or_insert(now);
+            }
+            m.headers.looked.clone()
+        }) else {
             return tick;
+        };
+        for id in unmarked.iter().filter(|id| !looked.contains(*id)) {
+            let Ok(mail) = run.db(|db| store::one(db, id)) else {
+                return tick;
+            };
+            let listed = mail.is_some_and(|m| m.said().to_lowercase().contains("unsubscribe"));
+            let kept = if listed {
+                run.db(|db| store::mark_bulk(db, id, true))
+            } else {
+                run.memory(|m| {
+                    m.headers.looked.insert(id.clone());
+                })
+            };
+            if kept.is_err() || run.stopped() {
+                return tick;
+            }
+            if listed {
+                return Duration::from_millis(1);
+            }
         }
-        if listed {
-            return Duration::from_millis(1);
+        let Some(id) = unmarked.first() else {
+            none_at = Some(at);
+            return run.nap();
+        };
+        let unanswered = |yes| {
+            let _ = run.memory(|m| m.headers.unanswered = yes);
+        };
+        if run.known_address().is_none() || run.meta("signed_out").ok().flatten().is_some() {
+            unanswered(true);
+            return run.nap();
         }
+        let wait = run.service.room();
+        if !wait.is_zero() {
+            return wait;
+        }
+        let later = run.setup.pace.retry.saturating_mul(30);
+        let Ok(bulk) = run.service.bulk(id) else {
+            unanswered(true);
+            held_off = Some(Instant::now() + later);
+            return later.min(run.nap());
+        };
+        if run
+            .db(|db| store::mark_bulk(db, id, bulk.unwrap_or(false)))
+            .is_err()
+        {
+            held_off = Some(Instant::now() + later);
+            return later.min(run.nap());
+        }
+        let _ = run.memory(|m| {
+            m.headers.unanswered = false;
+            m.headers.heard = Some(now);
+        });
+        Duration::from_millis(1)
     }
-    let Some(id) = unmarked.first() else {
-        return tick;
-    };
-    let unanswered = |yes| {
-        let _ = run.memory(|m| m.headers.unanswered = yes);
-    };
-    if run.known_address().is_none() || run.meta("signed_out").ok().flatten().is_some() {
-        unanswered(true);
-        return tick;
-    }
-    let wait = run.service.room();
-    if !wait.is_zero() {
-        return wait;
-    }
-    let Ok(bulk) = run.service.bulk(id) else {
-        unanswered(true);
-        return later;
-    };
-    if run
-        .db(|db| store::mark_bulk(db, id, bulk.unwrap_or(false)))
-        .is_err()
-    {
-        return later;
-    }
-    let _ = run.memory(|m| {
-        m.headers.unanswered = false;
-        m.headers.heard = Some(now);
-    });
-    Duration::from_millis(1)
 }
 
 /// A full load found no trace of these, though they are not old: trashed or deleted in Gmail.

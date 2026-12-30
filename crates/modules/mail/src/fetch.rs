@@ -21,7 +21,6 @@ const MOST_BYTES: usize = 8 * 1024 * 1024;
 const MOST_PIXELS: u64 = 40_000_000;
 const ALL_PIXELS: u64 = 100_000_000;
 const PART: u64 = 4 * 1024 * 1024;
-const IDLE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Job {
@@ -59,7 +58,7 @@ pub(crate) fn files_step(run: &Arc<Run>) -> Duration {
 
 fn step(run: &Run, job: Result<Option<Job>, AppError>) -> Duration {
     let Ok(Some(job)) = job else {
-        return IDLE;
+        return run.nap();
     };
     // Also after a fault, so that it can be asked for again.
     let done = Done(run, job.clone());

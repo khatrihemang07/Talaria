@@ -189,29 +189,45 @@ fn next(run: &Run) -> Result<Option<String>, AppError> {
 }
 
 /// Asks for one icon at a time. The invented mailbox never goes to the web.
-pub(crate) fn step(run: &Arc<Run>) -> Duration {
-    let tick = Duration::from_secs(1).min(run.setup.pace.retry);
-    if run.service.local() || !read::switched_on(run, "icons") {
-        return tick;
+pub(crate) fn worker() -> impl FnMut(&Arc<Run>) -> Duration + Send {
+    // What was written, and in which hour, when there was none to ask for. An icon grows old by
+    // time alone.
+    let mut none_at = None;
+    move |run| {
+        if run.service.local() || !read::switched_on(run, "icons") {
+            return run.nap();
+        }
+        let Ok(written) = run.changes() else {
+            return run.tick();
+        };
+        let look = (written, run.now().div_euclid(60 * 60));
+        if none_at == Some(look) {
+            return run.nap();
+        }
+        let domain = match next(run) {
+            Ok(Some(domain)) => domain,
+            Ok(None) => {
+                none_at = Some(look);
+                return run.nap();
+            }
+            Err(_) => return run.tick(),
+        };
+        let picture = fetch(run, &domain);
+        let now = run.now();
+        let kept = run.db(|db| {
+            db.execute(
+                "INSERT OR REPLACE INTO icon VALUES (?1, ?2, ?3)",
+                params![domain, picture, now],
+            )
+        });
+        if kept.is_err() {
+            return run.tick();
+        }
+        if picture.is_some() {
+            run.changed();
+        }
+        Duration::from_millis(1)
     }
-    let Ok(Some(domain)) = next(run) else {
-        return tick;
-    };
-    let picture = fetch(run, &domain);
-    let now = run.now();
-    let kept = run.db(|db| {
-        db.execute(
-            "INSERT OR REPLACE INTO icon VALUES (?1, ?2, ?3)",
-            params![domain, picture, now],
-        )
-    });
-    if kept.is_err() {
-        return tick;
-    }
-    if picture.is_some() {
-        run.changed();
-    }
-    Duration::from_millis(1)
 }
 
 /// The icon kept for a sender's domain.

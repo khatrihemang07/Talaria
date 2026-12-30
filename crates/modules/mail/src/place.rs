@@ -500,7 +500,8 @@ fn passed_bills(
     folders: &[folders::Folder],
 ) -> rusqlite::Result<()> {
     let (Some(statements), Some(today)) = (
-        folders::place(folders, "banking/statements"),
+        // Merged into what is owed, a bill has nowhere to go.
+        folders::place(folders, "banking/statements").filter(|s| *s != "banking/to-pay"),
         Date::parse(today),
     ) else {
         return Ok(());
@@ -580,7 +581,7 @@ pub(crate) fn settle(db: &Connection, address: &str, today: &str) -> rusqlite::R
     };
     db.execute(
         "UPDATE record SET section = ?2 WHERE address = ?1 AND section = 'travel/coming'
-         AND how != 'user' AND day IS NOT NULL AND substr(day, 1, 10) < ?3",
+         AND section != ?2 AND how != 'user' AND day IS NOT NULL AND substr(day, 1, 10) < ?3",
         [address, past, today],
     )?;
     Ok(())
