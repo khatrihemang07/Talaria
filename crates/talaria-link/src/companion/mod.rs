@@ -959,6 +959,20 @@ mod tests {
     ];
 
     #[test]
+    fn a_copy_is_judged_only_where_the_engine_numbered_it() {
+        let judged = |read, said: Option<&str>| {
+            let heard = said.map(|state| Heard::opened(state.into()));
+            heard::current(read, heard.as_ref(), Scope::Any)
+        };
+        assert_eq!(judged(Some("a.1"), Some("a.1")), Some(true));
+        assert_eq!(judged(Some("a.1"), Some("a.2")), Some(false));
+        assert_eq!(judged(Some("a.1"), Some("b.1")), Some(false));
+        assert_eq!(judged(Some("a.1"), None), Some(false));
+        // An older engine says nothing of what it holds.
+        assert_eq!(judged(None, None), None);
+    }
+
+    #[test]
     fn an_older_engines_events_are_still_changes() {
         let said: Changed = serde_json::from_slice(b"{}\n").unwrap_or_default();
         assert_eq!(said.state, None);
