@@ -151,7 +151,7 @@ pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Arc<dyn Host> {
 }
 
 /// `checking` while a lost answer is asked for again; `device-changed` when this device's standing
-/// changes, `engine-changed` otherwise.
+/// changes, `engine-changed` with what was touched otherwise.
 fn watch(app: &AppHandle, companion: &Arc<Companion>) {
     let told = app.clone();
     companion.on_checking(move || {
@@ -162,19 +162,19 @@ fn watch(app: &AppHandle, companion: &Arc<Companion>) {
     let app = app.clone();
     let weak = Arc::downgrade(companion);
     let last = Mutex::new(EngineLink::status(companion));
-    companion.on_change(move || {
+    companion.on_change(move |changes| {
         let Some(companion) = weak.upgrade() else {
             return;
         };
         let status = EngineLink::status(&companion);
         let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
-        let event = if *last == status {
-            crate::CHANGED
+        let said = if *last == status {
+            app.emit(crate::CHANGED, changes)
         } else {
-            "device-changed"
+            app.emit("device-changed", ())
         };
         *last = status;
-        if let Err(e) = app.emit(event, ()) {
+        if let Err(e) = said {
             eprintln!("could not tell the interface about a change: {e}");
         }
     });

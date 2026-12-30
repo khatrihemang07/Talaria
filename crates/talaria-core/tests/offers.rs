@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use talaria_core::{
     AppError, Caller, Change, Device, Engine, ErrorCode, Manifest, Module, ModuleContext, Now,
-    OfferWork, Offered, Platform, Progress, SettingControl, SettingDef, Take, Tell, api,
+    OfferWork, Offered, Platform, Progress, SettingControl, SettingDef, Take, Tell, Touched, api,
 };
 
 /// What the giver does when asked.
@@ -474,4 +474,24 @@ fn several_in_a_row_are_one_and_the_giver_waits_for_nobody() {
     }
     drop(gate);
     world.hears(3);
+}
+
+#[test]
+fn an_ask_says_that_both_modules_may_have_changed() {
+    let world = World::new();
+    world.allow(true);
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let kept = told.clone();
+    world
+        .engine
+        .on_change(move |touched| kept.lock().unwrap().push(touched));
+    world.ask(SOON).unwrap();
+    // The asker's is said after its `done`, on that thread.
+    let end = Instant::now() + SOON;
+    for module in ["giver", "taker"] {
+        while !told.lock().unwrap().contains(&Touched::Module(module)) {
+            assert!(Instant::now() < end, "{:?}", told.lock().unwrap());
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
 }

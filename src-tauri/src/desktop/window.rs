@@ -241,6 +241,11 @@ pub fn mark_revealed(app: &AppHandle) -> bool {
     !app.state::<Revealed>().0.swap(true, Ordering::SeqCst)
 }
 
+/// Whether the window has been shown since launch.
+pub fn was_revealed(app: &AppHandle) -> bool {
+    app.state::<Revealed>().0.load(Ordering::SeqCst)
+}
+
 /// Shows the window the first time; later calls leave a window the user has closed alone.
 pub fn reveal(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
@@ -283,8 +288,14 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
                 eprintln!("could not hide the window: {e}");
             }
         }
-        WindowEvent::Moved(_) | WindowEvent::Resized(_) => remember(window),
-        WindowEvent::ThemeChanged(_) | WindowEvent::Focused(_) => {}
+        // A window restored from the Dock gives no other sign than these.
+        WindowEvent::Resized(_) => {
+            remember(window);
+            super::release(window.app_handle());
+        }
+        WindowEvent::Focused(true) => super::release(window.app_handle()),
+        WindowEvent::Moved(_) => remember(window),
+        WindowEvent::ThemeChanged(_) | WindowEvent::Focused(false) => {}
         _ => return,
     }
     // AppKit puts the traffic lights back where it likes on most of these.

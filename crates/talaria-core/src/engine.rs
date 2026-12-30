@@ -27,7 +27,7 @@ use crate::{
     ActivityPage, AiRunner, AppError, Caller, CoreSettings, EngineInfo, EngineStatus, ErrorCode,
     Fresh, HomeView, Manifest, Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleLink,
     ModuleState, Note, Now, Offers, Platform, Prerequisite, PrerequisiteDef, SettingControl,
-    SettingDef, SettingValue, SettingValues,
+    SettingDef, SettingValue, SettingValues, Touched,
 };
 
 const FRESH_LIMIT: usize = 3;
@@ -104,14 +104,15 @@ impl Engine {
         let slots = manifests
             .into_iter()
             .map(|(manifest, module)| Slot {
+                signal: Arc::new(Signal {
+                    module: manifest.id,
+                    flags: Mutex::default(),
+                    listener: listener.clone(),
+                }),
                 manifest,
                 running: Mutex::new(Running {
                     module,
                     state: ModuleState::Off,
-                }),
-                signal: Arc::new(Signal {
-                    listener: listener.clone(),
-                    ..Signal::default()
                 }),
                 ai: hub.clone(),
             })
@@ -146,14 +147,14 @@ impl Engine {
 
     /// Sets the one callback that tells the host to refresh. The engine holds none of its locks
     /// while calling it, so it may call back.
-    pub fn on_change(&self, listener: impl Fn() + Send + Sync + 'static) {
+    pub fn on_change(&self, listener: impl Fn(Touched) + Send + Sync + 'static) {
         // Only the first listener is kept.
         let _ = self.listener.set(Box::new(listener));
     }
 
-    pub(crate) fn changed(&self) {
+    pub(crate) fn changed(&self, touched: Touched) {
         if let Some(listener) = self.listener.get() {
-            listener();
+            listener(touched);
         }
     }
 

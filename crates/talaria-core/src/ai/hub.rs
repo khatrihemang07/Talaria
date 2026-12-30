@@ -15,7 +15,7 @@ use super::runner::{AiAccess, AiAnswer, AiReport, AiRequest, AiRunner, AiStop};
 use super::types::{AiStatus, AiTarget};
 use crate::settings::Store;
 use crate::slot::Listener;
-use crate::{AppError, ErrorCode};
+use crate::{AppError, ErrorCode, Touched};
 
 /// Runs at once over the whole engine, of those that may only answer and of those with full
 /// access; the rest wait their turn. A long piece of work so holds up no quick answer.
@@ -185,7 +185,8 @@ impl Hub {
 
     fn signal(&self) {
         if let Some(listener) = self.listener.get() {
-            listener();
+            // A connection's standing is shown beside every module.
+            listener(Touched::Everything);
         }
     }
 

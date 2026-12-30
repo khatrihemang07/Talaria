@@ -13,7 +13,7 @@ use crate::settings::{Store, merge_core, table_mut};
 use crate::slot::{Running, Slot};
 use crate::{
     AppError, Caller, Change, CoreSettings, ErrorCode, ModuleInfo, ModuleState, Note, Outcome,
-    SettingValue, SettingValues, UndoToken,
+    SettingValue, SettingValues, Touched, UndoToken,
 };
 
 /// Settings that only lay out the window: not worth remembering.
@@ -51,7 +51,7 @@ impl Engine {
             }
             result
         });
-        self.changed_unless_refused(&result);
+        self.changed_unless_refused(&result, Touched::Everything);
         result.map(|()| self.modules())
     }
 
@@ -113,7 +113,7 @@ impl Engine {
             removed
         });
         // It may be off now even if removal failed.
-        self.changed();
+        self.changed(Touched::Everything);
         removed.map(|()| outcome)
     }
 
@@ -150,7 +150,7 @@ impl Engine {
             .collect();
         if changed.is_empty() {
             let next = self.save_settings(patch)?;
-            self.changed();
+            self.changed(Touched::Everything);
             return Ok(next);
         }
         // Refused before anything is stored.
@@ -164,7 +164,7 @@ impl Engine {
             Ok(_) => entry.done(&draft, None, None),
             Err(e) => entry.failed(e),
         }
-        self.changed();
+        self.changed(Touched::Everything);
         result
     }
 
@@ -231,7 +231,7 @@ impl Engine {
             }
             result
         });
-        self.changed_unless_refused(&result);
+        self.changed_unless_refused(&result, Touched::Everything);
         result?;
         // A link that was just allowed: what is there already is news to the asker.
         for take in slot.manifest.takes.iter().filter(|t| t.setting == key) {
@@ -279,7 +279,7 @@ impl Engine {
         if slot.manifest.quiet_acts.contains(&name) {
             let result =
                 asking_from(caller, || slot.call(|m| m.act(name, input))).map(|c| outcome(slot, c));
-            self.changed_unless_refused(&result);
+            self.changed_unless_refused(&result, Touched::Module(slot.manifest.id));
             return result;
         }
         // Named after the action until the module says what it did.
@@ -306,7 +306,7 @@ impl Engine {
                 }
             },
         );
-        self.changed_unless_refused(&result);
+        self.changed_unless_refused(&result, Touched::Module(slot.manifest.id));
         result
     }
 
@@ -342,7 +342,7 @@ impl Engine {
                 }
             },
         );
-        self.changed();
+        self.changed(Touched::Module(slot.manifest.id));
         result
     }
 
@@ -350,7 +350,7 @@ impl Engine {
     /// paired or removed. A repeated failure updates its entry instead of adding one.
     pub fn note(&self, caller: &Caller, note: Note) -> Result<(), AppError> {
         self.log.note(None, note, None, caller, &self.now())?;
-        self.changed();
+        self.changed(Touched::Everything);
         Ok(())
     }
 
@@ -373,7 +373,7 @@ impl Engine {
             Ok(()) => entry.done(&draft, None, None),
             Err(e) => entry.failed(e),
         }
-        self.changed_unless_refused(&result);
+        self.changed_unless_refused(&result, Touched::Everything);
         result
     }
 
@@ -394,14 +394,14 @@ impl Engine {
             Ok(outcome) => entry.done(&draft, None, answer(outcome)),
             Err(e) => entry.failed(e),
         }
-        self.changed_unless_refused(&result);
+        self.changed_unless_refused(&result, Touched::Everything);
         result
     }
 
     /// Tells the host after a change or a failure, which is in Activity; a refusal left nothing.
-    fn changed_unless_refused<T>(&self, result: &Result<T, AppError>) {
+    fn changed_unless_refused<T>(&self, result: &Result<T, AppError>, touched: Touched) {
         if result.as_ref().map_or_else(|e| !e.is_callers(), |_| true) {
-            self.changed();
+            self.changed(touched);
         }
     }
 }

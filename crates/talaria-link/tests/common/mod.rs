@@ -300,9 +300,9 @@ fn start_link(
         let _ = tell.send(());
     });
     let weak = Arc::downgrade(&link);
-    engine.on_change(move || {
+    engine.on_change(move |touched| {
         if let Some(link) = weak.upgrade() {
-            link.changed();
+            link.changed(touched);
         }
     });
     (link, changed)
@@ -445,7 +445,7 @@ fn open(dir: &Path, sandbox: bool, key: u8, pace: Pace) -> (Arc<Companion>, Rece
     let vault = Arc::new(Keystore([key; 32], "Sam's phone"));
     let companion = Arc::new(Companion::open(dir.into(), sandbox, vault, pace));
     let (tell, changed) = mpsc::channel();
-    companion.on_change(move || {
+    companion.on_change(move |_| {
         let _ = tell.send(());
     });
     (companion, changed)

@@ -14,6 +14,7 @@ mod module;
 mod offers;
 mod settings;
 mod slot;
+mod touched;
 mod types;
 
 pub use ai::*;
@@ -24,4 +25,5 @@ pub use module::{
     Asker, Change, HomeContribution, Manifest, Module, ModuleContext, PrerequisiteDef, Timed,
 };
 pub use offers::{OfferWork, Offered, Offers, Progress, Take, Tell};
+pub use touched::{Changes, Touched};
 pub use types::*;

@@ -11,9 +11,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use talaria_core::{
-    AppError, Caller, Change, ComingUp, Device, Engine, ErrorCode, Figure, HomeContribution,
-    Manifest, Module, ModuleContext, Now, Platform, PrerequisiteDef, SettingControl, SettingDef,
-    Timed, WaitingItem, api,
+    AppError, Caller, Change, Changes, ComingUp, Device, Engine, ErrorCode, Figure,
+    HomeContribution, Manifest, Module, ModuleContext, Now, Platform, PrerequisiteDef,
+    SettingControl, SettingDef, Timed, Touched, WaitingItem, api,
 };
 
 #[derive(Default)]
@@ -544,7 +544,7 @@ fn a_change_reaches_the_listener_which_may_call_back() {
     enable(&engine, "alpha");
     let heard = Arc::new(AtomicUsize::new(0));
     let (count, weak) = (heard.clone(), Arc::downgrade(&engine));
-    engine.on_change(move || {
+    engine.on_change(move |_| {
         count.fetch_add(1, Ordering::SeqCst);
         if let Some(engine) = weak.upgrade() {
             api::dispatch(&engine, &Caller::here(&engine), "home", Value::Null).unwrap();
@@ -678,7 +678,7 @@ fn no_change_signalled_from_a_module_thread_is_lost() {
     enable(&engine, "chatty");
     let heard = Arc::new(AtomicUsize::new(0));
     let count = heard.clone();
-    engine.on_change(move || {
+    engine.on_change(move |_| {
         count.fetch_add(1, Ordering::SeqCst);
     });
     for round in 1..=20_000 {
@@ -713,7 +713,7 @@ fn data_that_cannot_be_deleted_still_leaves_the_module_off() {
     fs::write(&folder, "in the way").unwrap();
     let heard = Arc::new(AtomicUsize::new(0));
     let count = heard.clone();
-    engine.on_change(move || {
+    engine.on_change(move |_| {
         count.fetch_add(1, Ordering::SeqCst);
     });
     let error = refuse(&engine, "module_data_remove", json!({"id": "alpha"}));
@@ -764,4 +764,70 @@ fn unknown_top_level_values_are_kept_but_a_known_section_of_the_wrong_type_is_da
         let notice = call(&open(dir.path()), "engine_info", Value::Null)["notice"].clone();
         assert!(notice.is_string(), "{damaged}");
     }
+}
+
+/// Keeps what the listener is told, and hands it over.
+fn heard(engine: &Engine) -> impl Fn() -> Vec<Touched> {
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let kept = told.clone();
+    engine.on_change(move |touched| kept.lock().unwrap().push(touched));
+    move || std::mem::take(&mut *told.lock().unwrap())
+}
+
+#[test]
+fn a_change_says_whose_data_it_touched() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    let heard = heard(&engine);
+
+    enable(&engine, "alpha");
+    assert_eq!(heard(), [Touched::Everything]);
+
+    // The module says so itself, and the engine once the action is stored.
+    let act = json!({"module": "alpha", "name": "go", "input": {}});
+    let outcome = call(&engine, "module_act", act);
+    assert_eq!(heard(), [Touched::Module("alpha"); 2]);
+    // Also when it cannot be: the entry of it is in Activity.
+    refuse(&engine, "undo", json!({"undo": outcome["undo"]}));
+    assert_eq!(heard(), [Touched::Module("alpha")]);
+
+    call(&engine, "settings_set", json!({"patch": {"theme": "dark"}}));
+    assert_eq!(heard(), [Touched::Everything]);
+    call(
+        &engine,
+        "module_setting_set",
+        json!({"id": "alpha", "key": "loud", "value": true}),
+    );
+    assert_eq!(heard(), [Touched::Everything]);
+    call(&engine, "module_data_remove", json!({"id": "alpha"}));
+    assert_eq!(heard(), [Touched::Everything]);
+}
+
+#[test]
+fn a_module_that_fails_may_have_changed_anything() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    enable(&engine, "alpha");
+    let heard = heard(&engine);
+    query(&engine, "alpha", "boom").unwrap_err();
+    assert_eq!(heard(), [Touched::Everything]);
+}
+
+#[test]
+fn changes_heard_together_add_up() {
+    let mut changes = Changes::default();
+    assert!(changes.is_empty());
+    changes.merge(&Touched::Module("mail").into());
+    changes.merge(&Touched::Module("apply").into());
+    changes.merge(&Touched::Module("mail").into());
+    assert_eq!(
+        serde_json::to_value(&changes).unwrap(),
+        json!({"modules": ["apply", "mail"]})
+    );
+    changes.merge(&Touched::Everything.into());
+    changes.merge(&Touched::Module("mail").into());
+    assert_eq!(
+        serde_json::to_value(&changes).unwrap(),
+        json!({"modules": null})
+    );
 }

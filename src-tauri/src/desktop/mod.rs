@@ -1,16 +1,17 @@
 //! Mac behaviour: one instance, the app menu, the menu bar icon, login item, and closing that
 //! hides rather than quits.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use talaria_core::{CoreSettings, Engine};
+use talaria_core::{Changes, CoreSettings, Engine};
 use talaria_link::Link;
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, RunEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 use crate::count;
+use crate::held::Held;
 
 #[cfg(target_os = "macos")]
 mod lights;
@@ -38,6 +39,53 @@ fn show(app: &AppHandle) {
     if let Err(e) = shown {
         eprintln!("could not show the window: {e}");
     }
+    release(app);
+}
+
+/// Whether the window has been shown and is now closed or minimised. Only covered by another
+/// app, it is not away. Main thread only.
+fn away(app: &AppHandle) -> bool {
+    window::was_revealed(app)
+        && app.get_webview_window("main").is_some_and(|window| {
+            !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false)
+        })
+}
+
+/// Tells the interface what changed, or keeps it for when the window is back. Everything about
+/// that happens on the main thread, as the window's own events do, so nothing slips between.
+fn on_main(
+    app: &AppHandle,
+    take: impl FnOnce(&mut Held, bool) -> Option<Changes> + Send + 'static,
+) {
+    let handle = app.clone();
+    let queued = app.run_on_main_thread(move || {
+        let away = away(&handle);
+        let due = take(
+            &mut handle
+                .state::<Mutex<Held>>()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+            away,
+        );
+        if let Some(changes) = due
+            && let Err(e) = handle.emit(crate::CHANGED, changes)
+        {
+            eprintln!("could not tell the interface about a change: {e}");
+        }
+    });
+    if let Err(e) = queued {
+        eprintln!("could not tell the interface about a change: {e}");
+    }
+}
+
+/// Something changed.
+pub fn tell(app: &AppHandle, changes: Changes) {
+    on_main(app, move |held, away| held.hear(&changes, away));
+}
+
+/// The window may be back.
+fn release(app: &AppHandle) {
+    on_main(app, Held::back);
 }
 
 /// Plugins and menus, before the app is built.
@@ -48,6 +96,7 @@ pub fn configure(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .manage(window::Geometry::default())
         .manage(window::Revealed::default())
+        .manage(Mutex::new(Held::default()))
         .on_window_event(window::on_event)
         .menu(app_menu)
         .on_menu_event(|app, event| match event.id().as_ref() {

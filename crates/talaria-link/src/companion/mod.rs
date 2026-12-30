@@ -3,6 +3,7 @@
 
 mod backoff;
 mod conn;
+mod heard;
 mod pairing;
 mod saved;
 mod state;
@@ -18,7 +19,7 @@ use hyper::{Method, StatusCode};
 use rustls::ClientConfig;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use talaria_core::{AppError, BrowserAccess, BrowserState, DevicesView, ErrorCode};
+use talaria_core::{AppError, BrowserAccess, BrowserState, Changes, DevicesView, ErrorCode};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, watch};
 
@@ -30,6 +31,7 @@ use crate::net::{hex, random};
 use crate::{Pace, Vault};
 use backoff::{Backoff, jittered};
 use conn::{Answer, Conn, Failed};
+use heard::{Heard, Scope};
 use pairing::{Offer, Paired};
 use saved::Copies;
 use state::Kept;
@@ -83,17 +85,14 @@ pub struct Saved {
     pub current: Option<bool>,
 }
 
-/// Whether a copy read at `read` is what the engine holds, `heard` being what it says it holds.
-fn current(read: Option<&str>, heard: Option<&str>) -> Option<bool> {
-    read.map(|read| heard == Some(read))
-}
-
 /// The data of a `changed` event.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Changed {
     /// What the engine holds now; an older one does not say.
     state: Option<String>,
+    /// The modules that alone changed; without it, anything may have.
+    modules: Option<Vec<String>>,
 }
 
 /// How a change stream ended.
@@ -119,9 +118,32 @@ struct State {
     tls: Option<Arc<ClientConfig>>,
     reachable: bool,
     /// What the engine holds, as the open change stream last said; nothing while there is none.
-    heard: Option<String>,
+    heard: Option<Heard>,
     /// Moves on each pairing, unpairing and removal, so that late answers are dropped.
     pairing: u64,
+}
+
+type ChangeListener = Arc<dyn Fn(&Changes) + Send + Sync>;
+type ChangeListeners = Arc<Mutex<Vec<ChangeListener>>>;
+
+/// As `caller_back`, saying what changed: what piled up is told once, put together.
+fn told_back(listeners: ChangeListeners) -> mpsc::Sender<Changes> {
+    let (send, wakes) = mpsc::channel::<Changes>();
+    std::thread::spawn(move || {
+        while let Ok(mut changes) = wakes.recv() {
+            while let Ok(more) = wakes.try_recv() {
+                changes.merge(&more);
+            }
+            let listeners = listeners
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            for listener in listeners {
+                listener(&changes);
+            }
+        }
+    });
+    send
 }
 
 struct Inner {
@@ -136,8 +158,8 @@ struct Inner {
     /// Idle connections, each with the epoch and moment it was put back.
     idle: Mutex<Vec<(Conn, u64, Instant)>>,
     copies: Copies,
-    notify: mpsc::Sender<()>,
-    listeners: Listeners,
+    notify: mpsc::Sender<Changes>,
+    listeners: ChangeListeners,
     /// Wakes the thread that says an answer was lost.
     checking: mpsc::Sender<()>,
     checkers: Listeners,
@@ -217,8 +239,9 @@ impl Inner {
         self.idle.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Tells of a change in where this device stands: anything may look different.
     fn tell(&self) {
-        let _ = self.notify.send(());
+        let _ = self.notify.send(Changes::everything());
     }
 
     fn epoch(&self) -> u64 {
@@ -589,7 +612,7 @@ impl Inner {
         if response.status() != StatusCode::OK {
             return Ended::NeverOpened;
         }
-        self.hear(reach.pairing, conn::state_of(&response));
+        self.hear(reach.pairing, conn::state_of(&response).map(Heard::opened));
         self.reached(reach.pairing, true);
         // Anything may have changed while nothing was followed.
         self.tell();
@@ -613,8 +636,9 @@ impl Inner {
                             && std::mem::take(&mut changed)
                         {
                             let data: Changed = serde_json::from_slice(data).unwrap_or_default();
-                            self.hear(reach.pairing, data.state);
-                            self.tell();
+                            let changes = Changes::of(data.modules.clone());
+                            self.followed(reach.pairing, data);
+                            let _ = self.notify.send(changes);
                         }
                     }
                 }
@@ -627,12 +651,25 @@ impl Inner {
         Ended::Lost
     }
 
-    /// Notes what the engine says it holds.
-    fn hear(&self, pairing: u64, held: Option<String>) {
+    /// Notes what the engine says it holds, on a new stream.
+    fn hear(&self, pairing: u64, heard: Option<Heard>) {
         let mut state = self.state();
         if state.pairing == pairing {
-            state.heard = held;
+            state.heard = heard;
         }
+    }
+
+    /// Notes what the engine says has changed since.
+    fn followed(&self, pairing: u64, said: Changed) {
+        let mut state = self.state();
+        if state.pairing != pairing {
+            return;
+        }
+        state.heard = match (state.heard.take(), said.state) {
+            (Some(heard), Some(next)) => Some(heard.moved(next, said.modules)),
+            (None, Some(next)) => Some(Heard::opened(next)),
+            (_, None) => None,
+        };
     }
 
     /// On each connect: the engine's name and addresses. Nothing asked here is kept, since the
@@ -711,7 +748,7 @@ impl Companion {
         } else {
             kept
         };
-        let listeners = Arc::default();
+        let listeners = ChangeListeners::default();
         let checkers = Listeners::default();
         let inner = Arc::new(Inner {
             copies: Copies::new(&data_dir, vault.clone()),
@@ -733,7 +770,7 @@ impl Companion {
             .0,
             answered: Notify::new(),
             idle: Mutex::default(),
-            notify: caller_back(Arc::clone(&listeners)),
+            notify: told_back(Arc::clone(&listeners)),
             listeners,
             checking: caller_back(Arc::clone(&checkers)),
             checkers,
@@ -850,7 +887,11 @@ impl Companion {
             return None;
         }
         let (mut saved, read) = self.inner.copies.get(method, &params)?;
-        saved.current = current(read.as_deref(), self.inner.state().heard.as_deref());
+        saved.current = heard::current(
+            read.as_deref(),
+            self.inner.state().heard.as_ref(),
+            Scope::of(method, &params),
+        );
         Some(saved)
     }
 
@@ -874,8 +915,9 @@ impl Companion {
             .push(Arc::new(listener));
     }
 
-    /// Adds a callback for changes to the status or to what the engine holds.
-    pub fn on_change(&self, listener: impl Fn() + Send + Sync + 'static) {
+    /// Adds a callback for changes to the status or to what the engine holds, told whose data
+    /// changed; a change of status is told as everything.
+    pub fn on_change(&self, listener: impl Fn(&Changes) + Send + Sync + 'static) {
         self.inner
             .listeners
             .lock()
@@ -915,16 +957,6 @@ mod tests {
         "ai_default_set",
         "ai_module_set",
     ];
-
-    #[test]
-    fn a_copy_is_judged_only_where_the_engine_numbered_it() {
-        assert_eq!(current(Some("a.1"), Some("a.1")), Some(true));
-        assert_eq!(current(Some("a.1"), Some("a.2")), Some(false));
-        assert_eq!(current(Some("a.1"), Some("b.1")), Some(false));
-        assert_eq!(current(Some("a.1"), None), Some(false));
-        // An older engine says nothing of what it holds.
-        assert_eq!(current(None, None), None);
-    }
 
     #[test]
     fn an_older_engines_events_are_still_changes() {

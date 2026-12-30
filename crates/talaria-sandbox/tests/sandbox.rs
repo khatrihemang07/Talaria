@@ -794,7 +794,7 @@ fn connect(engine: &Engine, model: Option<&str>) {
 /// Waits for the change that says an answer came.
 fn told(engine: &Engine) -> mpsc::Receiver<()> {
     let (tell, changes) = mpsc::channel();
-    engine.on_change(move || {
+    engine.on_change(move |_| {
         let _ = tell.send(());
     });
     changes
