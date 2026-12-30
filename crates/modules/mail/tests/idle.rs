@@ -136,3 +136,24 @@ fn a_new_senders_icon_and_a_setting_turned_on_start_at_once() {
     world.call("module_setting_set", icons(true));
     until(|| shown("shop2.example"));
 }
+
+#[test]
+fn a_setting_stored_a_while_after_it_was_accepted_is_still_seen() {
+    let (mut world, _, asked) = world(vec![mail(1, "Words.")]);
+    // The workers that scan rest this long between two looks.
+    world.pace.retry = Duration::from_secs(1);
+    world.stored_late = Some(Duration::from_millis(300));
+    begin(&mut world);
+    let icons = |on: bool| json!({"id": "mail", "key": "icons", "value": on});
+    world.call("module_setting_set", icons(false));
+    world.act("sorting_on", Value::Null);
+    world.act(
+        "test_place",
+        json!({"id": "t1", "reading": {"section": "reading"}}),
+    );
+    // Every worker is asleep: none hears the change only after it was stored.
+    thread::sleep(Duration::from_secs(3));
+    assert!(asked.lock().unwrap().is_empty(), "asked while turned off");
+    world.call("module_setting_set", icons(true));
+    until(|| (!asked.lock().unwrap().is_empty()).then_some(()));
+}

@@ -121,7 +121,8 @@ struct State {
 /// The longest a worker sleeps with nothing to wait for: a safety net for what rings nothing,
 /// such as time passing or AI becoming ready. Shortened with `pace.minute`.
 const NAP: Duration = Duration::from_mins(1);
-/// How long after a setting was accepted the workers look again, and how often meanwhile.
+/// How long after a setting was accepted it may still not be stored, and how soon a worker that
+/// looked within that time looks again.
 const SETTLING: Duration = Duration::from_secs(1);
 const SOON: Duration = Duration::from_millis(100);
 
@@ -309,6 +310,7 @@ impl Run {
             .spawn(move || {
                 while !run.stopped() {
                     let heard = *lock(&run.rung);
+                    let began = Instant::now();
                     // A fault must not leave Mail silently dead.
                     let wait = catch_unwind(AssertUnwindSafe(|| step(&run))).unwrap_or_else(|_| {
                         run.broke();
@@ -316,6 +318,13 @@ impl Run {
                         run.sleep(None, run.setup.pace.retry);
                         Duration::ZERO
                     });
+                    // Counted from when the look began: however long it and the rest after
+                    // it take, one that may have read the old setting is followed by another.
+                    let wait = if run.unsettled(began) {
+                        wait.min(SOON)
+                    } else {
+                        wait
+                    };
                     let rest = if scans && wait >= run.tick() {
                         run.tick()
                     } else {
@@ -341,12 +350,6 @@ impl Run {
 
     /// Waits, but not past a ring after the one numbered `heard`, when one is given.
     fn sleep(&self, heard: Option<u64>, wait: Duration) {
-        let settling = lock(&self.settling).is_some_and(|until| Instant::now() < until);
-        let wait = if heard.is_some() && settling {
-            wait.min(SOON)
-        } else {
-            wait
-        };
         let end = Instant::now() + wait;
         let mut rung = lock(&self.rung);
         while heard.is_none_or(|heard| *rung == heard) && !self.stopped() {
@@ -360,6 +363,11 @@ impl Run {
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
+    }
+
+    /// Whether a look that began then may have been too early for what `look_again` told of.
+    fn unsettled(&self, began: Instant) -> bool {
+        lock(&self.settling).is_some_and(|until| began < until)
     }
 
     /// The longest a worker sleeps.

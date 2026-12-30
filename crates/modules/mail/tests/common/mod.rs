@@ -15,9 +15,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use talaria_core::{
-    AiAnswer, AiFound, AiRequest, AiRunner, AiStop, AiTarget, AppError, Caller, Device, Engine,
-    ErrorCode, Manifest, Module, ModuleContext, Now, Platform, SettingControl, SettingDef, Take,
-    api,
+    AiAnswer, AiFound, AiRequest, AiRunner, AiStop, AiTarget, AppError, Caller, Change, Device,
+    Engine, ErrorCode, Manifest, Module, ModuleContext, Now, Platform, SettingControl, SettingDef,
+    SettingValue, Take, api,
 };
 use talaria_mail::{Clock, Endpoints, Mail, Pace, Setup};
 
@@ -718,6 +718,37 @@ impl Module for Asker {
     }
 }
 
+/// Mail, with a setting it accepted stored only after a while.
+struct StoredLate(Mail, Duration);
+
+impl Module for StoredLate {
+    fn manifest(&self) -> Manifest {
+        self.0.manifest()
+    }
+
+    fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
+        self.0.start(ctx)
+    }
+
+    fn stop(&mut self) -> Result<(), AppError> {
+        self.0.stop()
+    }
+
+    fn query(&self, name: &str, input: Value) -> Result<Value, AppError> {
+        self.0.query(name, input)
+    }
+
+    fn act(&mut self, name: &str, input: Value) -> Result<Change, AppError> {
+        self.0.act(name, input)
+    }
+
+    fn check_setting(&self, key: &str, value: &SettingValue) -> Result<(), AppError> {
+        let checked = self.0.check_setting(key, value);
+        thread::sleep(self.1);
+        checked
+    }
+}
+
 /// Everything a test drives.
 pub struct World {
     pub dir: tempfile::TempDir,
@@ -737,6 +768,8 @@ pub struct World {
     pub asker: Option<Arc<Mutex<Option<ModuleContext>>>>,
     /// The Sandbox's mailbox instead of the Google of our own.
     pub invented: bool,
+    /// How long a setting takes to be stored after Mail accepted it.
+    pub stored_late: Option<Duration>,
 }
 
 impl World {
@@ -783,6 +816,7 @@ impl World {
             steps: None,
             asker: None,
             invented: false,
+            stored_late: None,
         }
     }
 
@@ -867,7 +901,12 @@ impl World {
                 time: "10:20".into(),
             }),
         };
-        let mut modules: Vec<Box<dyn Module>> = vec![Box::new(Mail::new(setup))];
+        let mail = Mail::new(setup);
+        let mail: Box<dyn Module> = match self.stored_late {
+            Some(late) => Box::new(StoredLate(mail, late)),
+            None => Box::new(mail),
+        };
+        let mut modules = vec![mail];
         if let Some(asker) = &self.asker {
             modules.push(Box::new(Asker(asker.clone())));
         }
