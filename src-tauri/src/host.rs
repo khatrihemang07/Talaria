@@ -37,14 +37,23 @@ fn ai(data_dir: &Path) -> Arc<dyn AiRunner> {
 }
 
 /// The Sandbox runs its sample modules on the device itself, on every platform. It reads no
-/// statements, so it needs nothing from the app's resources.
+/// statements, so it needs nothing from the app's resources. No module is started: see [`start`].
 #[cfg(feature = "sandbox")]
 pub fn engine(data_dir: PathBuf, _resources: PathBuf) -> Result<Engine, AppError> {
     let ai = ai(&data_dir);
-    talaria_sandbox::engine(data_dir, PLATFORM, VERSION, &device_name(), ai)
+    talaria_sandbox::open(data_dir, PLATFORM, VERSION, &device_name(), ai)
 }
 
-/// The real engine, with its modules. A phone cannot be the engine, so it has none.
+/// Starts the modules and returns when they have.
+#[cfg(feature = "sandbox")]
+pub fn start(engine: &Engine) {
+    if let Err(e) = talaria_sandbox::start(engine) {
+        eprintln!("could not fill in the invented data: {e}");
+    }
+}
+
+/// The real engine, with its modules. A phone cannot be the engine, so it has none. None is
+/// started: see [`start`].
 #[cfg(not(feature = "sandbox"))]
 pub fn engine(data_dir: PathBuf, resources: PathBuf) -> Result<Engine, AppError> {
     use talaria_core::{Device, Now};
@@ -66,7 +75,13 @@ pub fn engine(data_dir: PathBuf, resources: PathBuf) -> Result<Engine, AppError>
         }),
     };
     let ai = ai(&data_dir);
-    Engine::with_ai(data_dir, modules(&resources), device, ai)
+    Engine::open_with_ai(data_dir, modules(&resources), device, ai)
+}
+
+/// Starts the modules and returns when they have.
+#[cfg(not(feature = "sandbox"))]
+pub fn start(engine: &Engine) {
+    engine.start_modules();
 }
 
 /// What this device has that a module may need.

@@ -831,3 +831,169 @@ fn changes_heard_together_add_up() {
         json!({"modules": null})
     );
 }
+
+/// Takes as long to start as the test likes, and says when it was asked to.
+struct Slow {
+    id: &'static str,
+    entered: mpsc::Sender<&'static str>,
+    go: mpsc::Receiver<()>,
+}
+
+impl Module for Slow {
+    fn manifest(&self) -> Manifest {
+        fake(self.id).manifest()
+    }
+
+    fn start(&mut self, _ctx: ModuleContext) -> Result<(), AppError> {
+        self.entered.send(self.id).unwrap();
+        self.go.recv_timeout(Duration::from_secs(10)).unwrap();
+        Ok(())
+    }
+
+    fn stop(&mut self) -> Result<(), AppError> {
+        Ok(())
+    }
+
+    fn query(&self, _name: &str, _input: Value) -> Result<Value, AppError> {
+        Ok(json!(self.id))
+    }
+}
+
+/// An engine with `ids` turned on and no module started yet.
+fn unstarted(
+    dir: &Path,
+    ids: &[&'static str],
+) -> (
+    Arc<Engine>,
+    mpsc::Receiver<&'static str>,
+    Vec<mpsc::Sender<()>>,
+) {
+    let mut on = String::from("version = 1\n");
+    for id in ids {
+        on.extend(["[", id, "]\nenabled = true\n"]);
+    }
+    fs::write(dir.join("settings.toml"), on).unwrap();
+    let (entered, starts) = mpsc::channel();
+    let mut release = Vec::new();
+    let modules = ids
+        .iter()
+        .map(|&id| {
+            let (go, wait) = mpsc::channel();
+            release.push(go);
+            let entered = entered.clone();
+            Box::new(Slow {
+                id,
+                entered,
+                go: wait,
+            }) as Box<dyn Module>
+        })
+        .collect();
+    let device = Device {
+        version: "9.9.9".into(),
+        sandbox: true,
+        device_name: "Test Mac".into(),
+        platform: Platform::Macos,
+        can_be_engine: true,
+        capabilities: BTreeSet::new(),
+        engine_prerequisites: Vec::new(),
+        clock: Box::new(|| Now {
+            date: "2026-12-26".into(),
+            time: "10:20".into(),
+        }),
+    };
+    let engine = Engine::open(dir, modules, device).unwrap();
+    (Arc::new(engine), starts, release)
+}
+
+fn start_behind(engine: &Arc<Engine>) -> std::thread::JoinHandle<()> {
+    let engine = engine.clone();
+    std::thread::spawn(move || engine.start_modules())
+}
+
+const SOON: Duration = Duration::from_secs(5);
+
+#[test]
+fn settings_do_not_wait_for_the_modules_and_what_needs_them_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, starts, release) = unstarted(dir.path(), &["alpha"]);
+    let heard = heard(&engine);
+    let starting = start_behind(&engine);
+    starts.recv_timeout(SOON).unwrap();
+
+    assert!(!engine.started());
+    call(&engine, "engine_info", Value::Null);
+    call(&engine, "settings_get", Value::Null);
+    call(&engine, "settings_set", json!({"patch": {"theme": "dark"}}));
+    call(&engine, "activity_page", Value::Null);
+    call(&engine, "module_settings_get", json!({"id": "alpha"}));
+
+    let (answered, answer) = mpsc::channel();
+    let asking = engine.clone();
+    std::thread::spawn(move || answered.send(query(&asking, "alpha", "x")).unwrap());
+    assert!(
+        answer.recv_timeout(Duration::from_millis(100)).is_err(),
+        "it did not wait"
+    );
+    heard();
+    release[0].send(()).unwrap();
+    assert_eq!(answer.recv_timeout(SOON).unwrap().unwrap(), json!("alpha"));
+    starting.join().unwrap();
+    assert!(engine.started());
+    assert_eq!(statuses(&engine), ["on"]);
+    assert_eq!(heard(), [Touched::Everything]);
+}
+
+#[test]
+fn modules_start_side_by_side() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, starts, release) = unstarted(dir.path(), &["alpha", "beta"]);
+    let starting = start_behind(&engine);
+    // Both are asked before either has finished.
+    let mut asked = [
+        starts.recv_timeout(SOON).unwrap(),
+        starts.recv_timeout(SOON).unwrap(),
+    ];
+    asked.sort_unstable();
+    assert_eq!(asked, ["alpha", "beta"]);
+    for go in release {
+        go.send(()).unwrap();
+    }
+    starting.join().unwrap();
+    assert_eq!(statuses(&engine), ["on", "on"]);
+}
+
+#[test]
+fn a_module_that_panics_as_it_starts_is_failed_and_holds_up_nobody() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, _starts, release) = unstarted(dir.path(), &["alpha", "beta"]);
+    let mut release = release.into_iter();
+    // Its start panics on finding nobody to let it go.
+    drop(release.next());
+    release.next().unwrap().send(()).unwrap();
+    engine.start_modules();
+    assert_eq!(statuses(&engine), ["failed", "on"]);
+}
+
+#[test]
+fn quitting_while_the_modules_start_stops_them_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, starts, release) = unstarted(dir.path(), &["alpha"]);
+    let starting = start_behind(&engine);
+    starts.recv_timeout(SOON).unwrap();
+    let quitting = engine.clone();
+    let quit = std::thread::spawn(move || quitting.shutdown());
+    release[0].send(()).unwrap();
+    quit.join().unwrap();
+    starting.join().unwrap();
+    assert_eq!(statuses(&engine), ["off"]);
+}
+
+#[test]
+fn an_engine_quit_before_it_started_starts_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, starts, _release) = unstarted(dir.path(), &["alpha"]);
+    engine.shutdown();
+    engine.start_modules();
+    assert!(starts.try_recv().is_err());
+    assert_eq!(statuses(&engine), ["off"]);
+}

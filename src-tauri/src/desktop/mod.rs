@@ -203,7 +203,11 @@ fn menu_bar(app: &AppHandle, engine: &Engine, settings: &CoreSettings) -> tauri:
     if app.tray_by_id(TRAY).is_none() {
         tray(app)?;
     }
-    if let Some(icon) = app.tray_by_id(TRAY) {
+    // Counting waits for the modules, and this is the main thread at launch. Their start is a
+    // change, after which this runs again.
+    if let Some(icon) = app.tray_by_id(TRAY)
+        && engine.started()
+    {
         // An empty title clears it; `None` leaves the old one in place on macOS.
         icon.set_title(Some(
             count::text(engine.home().waiting.len()).unwrap_or_default(),

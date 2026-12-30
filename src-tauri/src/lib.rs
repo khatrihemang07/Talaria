@@ -178,6 +178,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     });
     #[cfg(desktop)]
     desktop::follow(app.handle());
+    // Last, so that whoever is to hear of it is listening. The window does not wait: a call
+    // that needs a module does.
+    let starting = Arc::clone(&engine);
+    std::thread::spawn(move || host::start(&starting));
     let handle = app.handle().clone();
     std::thread::spawn(move || {
         while let Ok(first) = changes.recv() {

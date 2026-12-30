@@ -10,6 +10,7 @@ mod db;
 mod domain;
 mod engine;
 mod error;
+mod launch;
 mod module;
 mod offers;
 mod settings;

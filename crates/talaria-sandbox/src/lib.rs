@@ -143,6 +143,19 @@ pub fn engine(
     device_name: &str,
     ai: Arc<dyn AiRunner>,
 ) -> Result<Engine, AppError> {
+    let engine = open(data_dir, platform, version, device_name, ai)?;
+    start(&engine)?;
+    Ok(engine)
+}
+
+/// As [`engine`], with no module started yet: the host calls [`start`].
+pub fn open(
+    data_dir: impl Into<PathBuf>,
+    platform: Platform,
+    version: &str,
+    device_name: &str,
+    ai: Arc<dyn AiRunner>,
+) -> Result<Engine, AppError> {
     let device = Device {
         version: version.into(),
         sandbox: true,
@@ -158,16 +171,25 @@ pub fn engine(
     };
     let data_dir = data_dir.into();
     let modules = modules(&data_dir);
-    let engine = Engine::with_ai(data_dir, modules, device, ai)?;
+    let engine = Engine::open_with_ai(data_dir, modules, device, ai)?;
     if engine.first_launch() {
         for id in FIRST_LAUNCH {
             engine.sample_enable(id)?;
         }
     }
-    // The sample data is in memory and starts afresh with the app, so Activity does too.
-    engine.sample_activity(past())?;
-    engine.sample_ai_use(&ai_past::past())?;
     Ok(engine)
+}
+
+/// Starts the modules and fills in the invented past.
+pub fn start(engine: &Engine) -> Result<(), AppError> {
+    let mut filled = Ok(());
+    engine.start_modules_then(|| {
+        // The sample data is in memory and starts afresh with the app, so Activity does too.
+        filled = engine
+            .sample_activity(past())
+            .and_then(|()| engine.sample_ai_use(&ai_past::past()));
+    });
+    filled
 }
 
 /// Each module's `types.ts`, as (module id, file text).

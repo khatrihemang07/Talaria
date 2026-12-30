@@ -171,10 +171,11 @@ impl Link {
             .map_err(|e| internal(START_FAILED, e))?;
         let boot = random::<16>().ok_or_else(|| internal(START_FAILED, "no randomness"))?;
         let contract = engine.info().contract;
+        // Not `modules`, which waits for them to start: the link must not.
         let contracts = engine
-            .modules()
+            .module_contracts()
             .into_iter()
-            .map(|m| (m.id, m.contract))
+            .map(|(id, contract)| (id.to_owned(), contract.to_owned()))
             .collect();
         let listeners = Listeners::default();
         let inner = Arc::new(Inner {

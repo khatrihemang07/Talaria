@@ -37,6 +37,7 @@ impl Engine {
         if enabled {
             self.require_engine()?;
         }
+        self.wait_started();
         let turned = if enabled { "Turned on" } else { "Turned off" };
         let draft = draft(Some(id), "module", slot.manifest.name, turned);
         let Begin::Run(entry) = self.log.begin(&draft, caller, &self.now())? else {
@@ -75,7 +76,7 @@ impl Engine {
         Ok(())
     }
 
-    fn save_enabled(&self, slot: &Slot, enabled: bool) -> Result<(), AppError> {
+    pub(crate) fn save_enabled(&self, slot: &Slot, enabled: bool) -> Result<(), AppError> {
         lock(&self.store).update(|doc| {
             if let Some(table) = table_mut(doc, slot.manifest.id) {
                 table.insert("enabled".into(), enabled.into());
@@ -95,6 +96,7 @@ impl Engine {
     /// Stops a module, deletes its data, settings and Activity, and leaves it off.
     pub fn remove_data(&self, caller: &Caller, id: &str) -> Result<Outcome, AppError> {
         let slot = self.slot(id)?;
+        self.wait_started();
         let draft = draft(Some(id), "data", slot.manifest.name, "Data removed");
         let entry = match self.log.begin(&draft, caller, &self.now())? {
             Begin::Run(entry) => entry,
@@ -212,6 +214,7 @@ impl Engine {
                 def.label
             )));
         }
+        self.wait_started();
         let draft = draft(
             Some(id),
             "setting",
@@ -276,6 +279,7 @@ impl Engine {
     ) -> Result<Outcome, AppError> {
         self.require_engine()?;
         let slot = self.slot(module)?;
+        self.wait_started();
         if slot.manifest.quiet_acts.contains(&name) {
             let result =
                 asking_from(caller, || slot.call(|m| m.act(name, input))).map(|c| outcome(slot, c));
@@ -314,6 +318,7 @@ impl Engine {
     pub fn undo(&self, caller: &Caller, undo: &UndoToken) -> Result<Outcome, AppError> {
         self.require_engine()?;
         let slot = self.slot(&undo.module)?;
+        self.wait_started();
         let original = self.log.title_of(undo);
         let draft = draft(
             Some(&undo.module),

@@ -636,9 +636,9 @@ impl Inner {
                             && std::mem::take(&mut changed)
                         {
                             let data: Changed = serde_json::from_slice(data).unwrap_or_default();
-                            let changes = Changes::of(data.modules.clone());
+                            let touched = Changes::of(data.modules.clone());
                             self.followed(reach.pairing, data);
-                            let _ = self.notify.send(changes);
+                            let _ = self.notify.send(touched);
                         }
                     }
                 }
