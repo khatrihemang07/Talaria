@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="page">#FF1b1b19</color>
+    <color name="primary">#FFBA86FC</color>
+    <color name="primary_dark">#FF000000</color>
+    <color name="accent">#FF03DAC6</color>
 </resources>
