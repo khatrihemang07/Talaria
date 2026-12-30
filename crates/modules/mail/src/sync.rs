@@ -379,7 +379,8 @@ pub(crate) fn headers_worker() -> impl FnMut(&Arc<Run>) -> Duration + Send {
         };
         let now = run.now();
         let count = u32::try_from(unmarked.len()).unwrap_or(u32::MAX);
-        let Ok(looked) = run.memory(|m| {
+        let Ok((looked, done)) = run.memory(|m| {
+            let done = count == 0 && m.headers.total > 0;
             if count == 0 {
                 m.headers = Headers::default();
             }
@@ -388,10 +389,19 @@ pub(crate) fn headers_worker() -> impl FnMut(&Arc<Run>) -> Duration + Send {
             if count > 0 {
                 m.headers.heard.get_or_insert(now);
             }
-            m.headers.looked.clone()
+            (m.headers.looked.clone(), done)
         }) else {
             return tick;
         };
+        // The interface shows how far this is, and which mails a person wrote.
+        let marked = || {
+            if count > 1 && count % 10 == 1 {
+                run.changed();
+            }
+        };
+        if done {
+            run.changed();
+        }
         for id in unmarked.iter().filter(|id| !looked.contains(*id)) {
             let Ok(mail) = run.db(|db| store::one(db, id)) else {
                 return tick;
@@ -408,6 +418,7 @@ pub(crate) fn headers_worker() -> impl FnMut(&Arc<Run>) -> Duration + Send {
                 return tick;
             }
             if listed {
+                marked();
                 return Duration::from_millis(1);
             }
         }
@@ -415,8 +426,12 @@ pub(crate) fn headers_worker() -> impl FnMut(&Arc<Run>) -> Duration + Send {
             none_at = Some(at);
             return run.nap();
         };
+        // Said when it turns: reading shows that it waits for Gmail.
         let unanswered = |yes| {
-            let _ = run.memory(|m| m.headers.unanswered = yes);
+            let was = run.memory(|m| std::mem::replace(&mut m.headers.unanswered, yes));
+            if was.is_ok_and(|was| was != yes) {
+                run.changed();
+            }
         };
         if run.known_address().is_none() || run.meta("signed_out").ok().flatten().is_some() {
             unanswered(true);
@@ -439,10 +454,9 @@ pub(crate) fn headers_worker() -> impl FnMut(&Arc<Run>) -> Duration + Send {
             held_off = Some(Instant::now() + later);
             return later.min(run.nap());
         }
-        let _ = run.memory(|m| {
-            m.headers.unanswered = false;
-            m.headers.heard = Some(now);
-        });
+        unanswered(false);
+        let _ = run.memory(|m| m.headers.heard = Some(now));
+        marked();
         Duration::from_millis(1)
     }
 }

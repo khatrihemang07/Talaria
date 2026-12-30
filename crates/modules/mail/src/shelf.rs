@@ -167,11 +167,19 @@ impl<'a> Shelf<'a> {
             .map(|e| e.target)
             .collect();
         let held = run.heads()?;
-        run.db(|db| {
-            if !address.is_empty() {
+        let moved = if address.is_empty() {
+            false
+        } else {
+            run.db(|db| {
                 folders::start(db, &address)?;
-                place::settle(db, &address, &today)?;
-            }
+                place::settle(db, &address, &today)
+            })?
+        };
+        // A read can be the first to see a new day: a phone's copy is told of what it moved.
+        if moved {
+            run.changed();
+        }
+        run.db(|db| {
             let records = records(db, &address)?
                 .into_iter()
                 .map(|r| (r.thread.clone(), r))

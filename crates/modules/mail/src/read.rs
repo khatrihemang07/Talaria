@@ -1216,19 +1216,23 @@ fn give_up(run: &Run, mail: &Asked) -> Result<(), AppError> {
     unreadable()
 }
 
-/// Takes the codes and parcel passwords that have run out from the records.
-fn purge(run: &Run, address: &str) -> Result<(), AppError> {
+/// Takes the codes and parcel passwords that have run out from the records, and moves what the
+/// day has moved on, whether or not anything is being read.
+fn tend(run: &Run, address: &str) -> Result<(), AppError> {
     let now = run.now();
-    let dropped = run.db(|db| {
+    let today: String = run.local(now).chars().take(10).collect();
+    let changed = run.db(|db| {
+        let moved = place::settle(db, address, &today)?;
         let folders = folders::all(db, address)?;
-        record::drop_codes(db, Some(address), |section, state, at| {
+        let dropped = record::drop_codes(db, Some(address), |section, state, at| {
             let code = section.is_some_and(|s| folders::holds_codes(&folders, s));
             let parcel = section == Some("shopping/arriving") && state != "delivered";
             code && now - at <= views::CODE_GOOD || parcel && now - at <= views::PARCEL_GOOD
-        })
+        })?;
+        Ok(moved || dropped)
     })?;
-    // What a phone holds a copy of still shows the code.
-    if dropped {
+    // What a phone holds a copy of would go on showing it as it was.
+    if changed {
         run.changed();
     }
     Ok(())
@@ -1323,7 +1327,7 @@ impl Reader {
         };
         let minute = run.now().div_euclid(60);
         if self.purged != Some(minute) {
-            purge(run, &address)?;
+            tend(run, &address)?;
             self.purged = Some(minute);
         }
         let on = switched_on(run, "reading");

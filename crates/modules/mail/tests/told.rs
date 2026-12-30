@@ -72,3 +72,62 @@ fn a_code_that_ran_out_is_told_of_once_and_then_nothing() {
     quiet();
     assert_eq!(count.load(Ordering::SeqCst), once);
 }
+
+/// Six days past its day, one short of being given up.
+fn bill() -> Value {
+    json!({"section": "banking/to-pay", "need": {"why": "money", "say": "Pay", "by": "2026-12-20"}})
+}
+
+#[test]
+fn a_bill_long_past_is_moved_and_told_of_without_being_asked_for() {
+    let world = placed(None, &bill());
+    quiet();
+    let count = told(&world);
+    world.now.fetch_add(3 * DAY, Ordering::SeqCst);
+    until(|| (count.load(Ordering::SeqCst) > 0).then_some(()));
+    assert_eq!(conversation(&world)["place"], "banking/statements");
+    quiet();
+    let once = count.load(Ordering::SeqCst);
+    quiet();
+    assert_eq!(count.load(Ordering::SeqCst), once);
+}
+
+#[test]
+fn a_read_that_moves_a_bill_says_so() {
+    // Nobody else looks for a minute: the read is what moves it.
+    let world = placed(Some(Duration::from_mins(1)), &bill());
+    quiet();
+    let count = told(&world);
+    world.now.fetch_add(3 * DAY, Ordering::SeqCst);
+    assert_eq!(conversation(&world)["place"], "banking/statements");
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    conversation(&world);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn headers_fetched_after_an_upgrade_are_told_of() {
+    let mut world = World::new(vec![bank()]);
+    world.start();
+    world.connect();
+    world.ready();
+    world.quit();
+    // As held before it was kept whether each was sent to many.
+    let db = rusqlite::Connection::open(world.module_dir().join("mail.db")).unwrap();
+    db.execute_batch(
+        "UPDATE mail SET head = replace(replace(replace(replace(head,
+         ',\"bulk\":true', ''), '\"bulk\":true,', ''), ',\"bulk\":false', ''), '\"bulk\":false,', '')",
+    )
+    .unwrap();
+    drop(db);
+    world.google().slow = Some((
+        "GET /gmail/v1/users/me/messages/m1".into(),
+        Duration::from_secs(3),
+    ));
+    world.start();
+    // The check at the start has been told of by now, and Gmail has not yet answered.
+    thread::sleep(Duration::from_millis(1500));
+    let count = told(&world);
+    until(|| (count.load(Ordering::SeqCst) > 0).then_some(()));
+    assert_eq!(world.query("sorting", Value::Null)["total"], 0);
+}
