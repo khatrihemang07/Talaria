@@ -456,15 +456,18 @@ export class App {
       // A view changed since: what that asked for is newer, so it is waited for.
       await this.#viewsAfter(turn);
       if (turn !== this.#refreshing) return this.#latest;
+      // Open items are read again for all that was asked, a view of it read since or not.
+      let asked = got.asked;
       // A setting being saved right now is newer than what was read.
       let behind = this.#land(got, turn, writing === this.#writing);
       if (got.rest.length) {
         got = await this.#gather(device, live, { only: new Set(got.rest), head: got });
         await this.#viewsAfter(turn);
         if (turn !== this.#refreshing) return this.#latest;
+        asked = got.asked;
         behind = this.#land(got, turn, false) || behind;
       }
-      this.reads.refresh(got.asked);
+      this.reads.refresh(asked);
       void this.toasts.review();
       if (this.devices.watched) void this.devices.load();
       if (this.ai.watched) void this.ai.load();
