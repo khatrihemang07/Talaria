@@ -122,6 +122,8 @@ Every error crossing the API is `{ code, message, details? }`. `message` is writ
 
 `ui/src/shell` owns the sidebar, header, landscape, modal frame, lists, command menu and toasts. A module folder supplies its list rows and modal content, and may instead draw a screen, a full page for one item and a bar of its own, as Auto Apply does with its table, job page and live bar. `ui/src/lib/client` is the only code that knows which transport is in use: Tauri, a paired browser, or the dev server.
 
+A change names the modules it touched, and only those are read again, with Home and the list of modules; what is still owed is carried over to the next reading if one is overtaken. On a cold start the first screen does not wait for the other modules, which show that they are loading until read. Nothing in the interface animates without end while the screen is otherwise still: on a phone that alone takes a whole core.
+
 ## Settings
 
 One versioned TOML file in the data folder, a `[core]` table and one table per module. Writes go to a temporary file and are renamed into place. A file that cannot be read is moved aside, defaults are used, and the user is told. Unknown keys are kept.
