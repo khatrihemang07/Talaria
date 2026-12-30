@@ -153,3 +153,27 @@ describe('the first screen', () => {
     expect(screen.queryByRole('region', { name: 'Open mail' })).toBeNull();
   });
 });
+
+describe('search while modules are still being read', () => {
+  it('says so, rather than that nothing matches', async () => {
+    const { release, user } = await slowModules();
+    await user.click(screen.getByRole('button', { name: 'Search and commands' }));
+    const menu = screen.getByRole('dialog', { name: 'Command menu' });
+    await user.type(within(menu).getByRole('combobox'), 'zzzz');
+    expect(within(menu).getByText('Still reading.')).toBeTruthy();
+    expect(within(menu).queryByText(/Nothing matches/)).toBeNull();
+    release();
+    await waitFor(() => expect(within(menu).queryByText('Still reading.')).toBeNull());
+    expect(within(menu).getByText('Nothing matches. Try fewer letters.')).toBeTruthy();
+  });
+
+  it('keeps saying so under what matches so far', async () => {
+    const { release, user } = await slowModules();
+    await user.click(screen.getByRole('button', { name: 'Search and commands' }));
+    const menu = screen.getByRole('dialog', { name: 'Command menu' });
+    await user.type(within(menu).getByRole('combobox'), 'settings');
+    expect(within(menu).getAllByRole('option').length).toBeGreaterThan(0);
+    expect(within(menu).getByText('Still reading.')).toBeTruthy();
+    release();
+  });
+});

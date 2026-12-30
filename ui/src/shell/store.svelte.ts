@@ -1064,6 +1064,10 @@ export class App {
       this.isOn(id)
     );
   }
+  /** Some module is still being read, so what can be searched is not all there. */
+  get reading(): boolean {
+    return this.modules.some((m) => this.pending(m.id));
+  }
   /** Drops an item a screen was asked to show before its module was read. */
   forgetAsked() {
     const id = this.screen;
