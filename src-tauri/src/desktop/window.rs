@@ -7,6 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use talaria_core::{CoreSettings, Theme};
+use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::Color;
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent, Wry};
 
@@ -218,7 +219,10 @@ pub fn window<'a>(
         .theme(native_theme(settings.theme))
         .background_color(background(settings.theme))
         // Hidden until the interface has painted its first frame: see `reveal`.
-        .visible(false);
+        .visible(false)
+        // Without this WebKit suspends a page that has been covered for over four minutes, and
+        // shows an empty window when the user comes back to it.
+        .background_throttling(BackgroundThrottlingPolicy::Disabled);
     #[cfg(target_os = "macos")]
     {
         builder = builder
@@ -239,6 +243,11 @@ pub struct Revealed(AtomicBool);
 /// Notes that the window has been shown, and says whether that is news.
 pub fn mark_revealed(app: &AppHandle) -> bool {
     !app.state::<Revealed>().0.swap(true, Ordering::SeqCst)
+}
+
+/// Whether the window has been shown since launch.
+pub fn was_revealed(app: &AppHandle) -> bool {
+    app.state::<Revealed>().0.load(Ordering::SeqCst)
 }
 
 /// Shows the window the first time; later calls leave a window the user has closed alone.
@@ -283,8 +292,14 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
                 eprintln!("could not hide the window: {e}");
             }
         }
-        WindowEvent::Moved(_) | WindowEvent::Resized(_) => remember(window),
-        WindowEvent::ThemeChanged(_) | WindowEvent::Focused(_) => {}
+        // A window restored from the Dock gives no other sign than these.
+        WindowEvent::Resized(_) => {
+            remember(window);
+            super::release(window.app_handle());
+        }
+        WindowEvent::Focused(true) => super::release(window.app_handle()),
+        WindowEvent::Moved(_) => remember(window),
+        WindowEvent::ThemeChanged(_) | WindowEvent::Focused(false) => {}
         _ => return,
     }
     // AppKit puts the traffic lights back where it likes on most of these.

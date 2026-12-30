@@ -171,10 +171,14 @@ fn deliver(
         };
         if asking.check(&all, from, offer).is_ok() {
             // One that is off or failed hears nothing.
-            let _ = slot.call(|m| {
+            let heard = slot.call(|m| {
                 m.news(from, offer);
                 Ok(())
             });
+            // It may have noted something without saying so.
+            if heard.is_ok() {
+                slot.signal.raise();
+            }
         }
     }
 }
@@ -324,6 +328,8 @@ impl Offers {
             };
             *listening.lock().unwrap_or_else(PoisonError::into_inner) = false;
             done(answer.and_then(|offered| offers.hand_over(&from, &offer, name, offered)));
+            // What it did with the answer is its own change, whatever the giver said.
+            offers.changed(offers.asker);
         };
         thread::Builder::new()
             .name("talaria-offer-wait".into())
@@ -342,9 +348,21 @@ impl Offers {
     ) -> Result<Value, AppError> {
         let slots = self.slots.upgrade().ok_or_else(gone)?;
         self.check(&slots, from, offer)?;
-        catch_unwind(AssertUnwindSafe(offered.delivered))
-            .unwrap_or_else(|_| Err(stopped(name, None)))?;
+        let delivered = catch_unwind(AssertUnwindSafe(offered.delivered))
+            .unwrap_or_else(|_| Err(stopped(name, None)));
+        // Recording what was handed over may change the giver's data.
+        self.changed(from);
+        delivered?;
         Ok(offered.value)
+    }
+
+    /// Says that this module's data may have changed.
+    fn changed(&self, module: &str) {
+        if let Some(slots) = self.slots.upgrade()
+            && let Some(slot) = find(&slots, module)
+        {
+            slot.signal.raise();
+        }
     }
 }
 

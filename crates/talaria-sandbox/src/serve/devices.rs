@@ -57,9 +57,9 @@ pub(super) fn link(engine: &Arc<Engine>, own_port: bool) -> io::Result<Arc<Link>
     };
     let link = Link::start(Arc::clone(engine), config).map_err(|e| io::Error::other(e.message))?;
     let follow = Arc::downgrade(&link);
-    engine.on_change(move || {
+    engine.on_change(move |touched| {
         if let Some(link) = follow.upgrade() {
-            link.changed();
+            link.changed(touched);
         }
     });
     Ok(link)

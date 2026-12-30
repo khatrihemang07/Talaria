@@ -25,9 +25,19 @@ A module implements `Module` and is registered in exactly one list. Modules neve
 
 `Engine` is the only public entry: it owns the modules, applies prerequisites, stores settings, and merges what modules offer Home. A module that fails or panics is marked failed with a readable reason; the others carry on (so release builds unwind, not abort).
 
+## Launch
+
+Opening the engine (settings, Activity, the AI record) is apart from starting the modules. `Engine::open` or `open_with_ai` returns with every module off; the host then builds the window and the link and calls `start_modules` on a thread of its own. The modules that were on start side by side, each on its own thread, one that takes from another only after that one. Until all have started, whatever needs a module waits: `modules`, `home`, `query`, `act`, `undo`, turning a module on or off, setting a module's setting and removing its data. Settings, `info`, Activity and AI do not. `started` says which it is, for the main thread, which must never wait. A module that fails or panics while starting is marked failed. Quitting meanwhile leaves what has not started off. `Engine::new` and `with_ai` do both at once, for tests and the dev server.
+
+## Saying what changed
+
+`Engine::on_change` tells the host `Touched::Module(id)` when only that module's data changed, and `Touched::Everything` for settings, AI, devices, modules on or off and data removed. Home, the list of modules and Activity may change with either. A module says only that itself changed; where the engine carries something between two modules (an offer, or news of one) it says so of both.
+
+The host puts a burst together (`Changes`), gives it to `Link::changed` for companions (`docs/companion-link.md`) and to the interface as the event `engine-changed`, `{ "modules": ["mail"] }` or `{ "modules": null }` for everything. `device-changed` always means everything. While the Mac's window is closed or minimised the event is held back (`src-tauri/src/held.rs`) and one goes out when the window is back; a window only covered by another app still hears. The window turns WebKit's background throttling off, or a page covered for over four minutes is suspended and shows empty on return.
+
 ## Modules working together
 
-A module offers, another asks, and the engine carries it, only along a link the user turned on (ADR 0008). The giver lists the offer's name in `Manifest.offers`; the asker declares a `Take`: from whom, which offer, and which of its own toggle settings allows it. `ModuleInfo.links` tells the interface why a giver could give nothing now, and `ctx.offers().unavailable` tells the asker, from a thread of its own with no lock held. At launch the modules that offer something start first, since one that asks may ask as soon as it starts.
+A module offers, another asks, and the engine carries it, only along a link the user turned on (ADR 0008). The giver lists the offer's name in `Manifest.offers`; the asker declares a `Take`: from whom, which offer, and which of its own toggle settings allows it. `ModuleInfo.links` tells the interface why a giver could give nothing now, and `ctx.offers().unavailable` tells the asker, from a thread of its own with no lock held. At launch a module starts after those it takes from, since it may ask as soon as it starts.
 
 `ctx.offers().ask(from, offer, input, limit, done)` returns at once, as `ctx.ai().ask` does. On a thread of its own the engine calls the giver's `offer` under the giver's lock, which only returns the work; the work runs with no lock held, may use the network and ends in an `Offered`: the answer, and what to do as it is handed over, such as recording it. Past `limit`, or if the switch was turned off meanwhile, nothing is handed over and that is not run. There is no API method for an offer.
 

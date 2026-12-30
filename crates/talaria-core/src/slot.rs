@@ -5,22 +5,23 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::ai::Hub;
-use crate::{AppError, ErrorCode, Manifest, Module, ModuleState};
+use crate::{AppError, ErrorCode, Manifest, Module, ModuleState, Touched};
 
-pub(crate) type Listener = OnceLock<Box<dyn Fn() + Send + Sync>>;
+pub(crate) type Listener = OnceLock<Box<dyn Fn(Touched) + Send + Sync>>;
 
 #[derive(Default)]
 pub(crate) struct Flags {
     /// A call holds the module's lock.
     busy: bool,
     /// A change is waiting for that call to finish.
-    pending: bool,
+    pending: Option<Touched>,
 }
 
 /// Delivers "something changed", holding it back while the module that said so is being called.
 /// Both flags share one lock, so a change is either delivered at once or seen by the next flush.
-#[derive(Default)]
 pub(crate) struct Signal {
+    /// The module it speaks for.
+    pub(crate) module: &'static str,
     pub(crate) flags: Mutex<Flags>,
     pub(crate) listener: Arc<Listener>,
 }
@@ -30,15 +31,22 @@ impl Signal {
         self.flags.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The module's own data changed.
     pub(crate) fn raise(&self) {
+        self.say(Touched::Module(self.module));
+    }
+
+    fn say(&self, touched: Touched) {
         {
             let mut flags = self.flags();
             if flags.busy {
-                flags.pending = true;
+                if flags.pending != Some(Touched::Everything) {
+                    flags.pending = Some(touched);
+                }
                 return;
             }
         }
-        self.notify();
+        self.notify(touched);
     }
 
     pub(crate) fn hold(&self) -> Busy<'_> {
@@ -47,15 +55,15 @@ impl Signal {
     }
 
     pub(crate) fn flush(&self) {
-        let pending = std::mem::take(&mut self.flags().pending);
-        if pending {
-            self.notify();
+        let pending = self.flags().pending.take();
+        if let Some(touched) = pending {
+            self.notify(touched);
         }
     }
 
-    fn notify(&self) {
+    fn notify(&self, touched: Touched) {
         if let Some(listener) = self.listener.get() {
-            listener();
+            listener(touched);
         }
     }
 }
@@ -122,7 +130,8 @@ impl Slot {
         // Best effort: the module is already broken.
         let _ = self.contained(running, |m| m.stop());
         running.state = ModuleState::Failed { reason };
-        self.signal.raise();
+        // It is off now, which others may show too.
+        self.signal.say(Touched::Everything);
     }
 
     /// Calls a running module. A fault of the module's own marks it failed.

@@ -6,13 +6,14 @@ mod common;
 
 use std::net::TcpListener;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::proxy::Proxy;
 use common::raw::Raw;
 use common::{Mac, MacSetup, Phone, act, list, pace};
 use serde_json::{Value, json};
-use talaria_core::ErrorCode;
+use talaria_core::{Changes, ErrorCode, Touched};
 
 fn added(mac: &Mac) -> usize {
     mac.book.added.load(Ordering::SeqCst)
@@ -689,4 +690,61 @@ fn a_phone_started_again_learns_that_its_copies_are_still_current() {
     wait_current(&phone, "its copy as current", true);
     phone.reopen(7);
     wait_current(&phone, "the copy of before as current", true);
+}
+
+/// What the phone has heard changed, put together, from the next change on.
+fn listening(phone: &Phone) -> impl Fn() -> Changes {
+    let heard = Arc::new(Mutex::new(Changes::default()));
+    let into = heard.clone();
+    phone
+        .companion
+        .on_change(move |changes| into.lock().unwrap().merge(changes));
+    move || heard.lock().unwrap().clone()
+}
+
+#[test]
+fn a_change_that_names_its_module_leaves_other_copies_current() {
+    let mac = Mac::new();
+    let phone = Phone::paired(&mac);
+    let home = |phone: &Phone| {
+        let copy = phone.companion.saved("home", Value::Null);
+        copy.and_then(|copy| copy.current)
+    };
+    phone.list().unwrap();
+    phone.call("home", Value::Null).unwrap();
+    wait_current(&phone, "its copy as current", true);
+    let heard = listening(&phone);
+
+    mac.link.changed(Touched::Module("other"));
+    phone.wait("the change", |_| !heard().is_empty());
+    assert_eq!(heard().modules(), Some(vec!["other".to_owned()]));
+    assert_eq!(current(&phone), Some(true), "its module was not touched");
+    assert_eq!(home(&phone), Some(false), "Home may show any module");
+
+    mac.call("module_act", act("add", "eggs")).unwrap();
+    wait_current(&phone, "its copy as old", false);
+    mac.link.changed(Touched::Module("other"));
+    phone.list().unwrap();
+    wait_current(&phone, "the new copy as current", true);
+
+    mac.link.changed(Touched::Everything);
+    wait_current(&phone, "every copy as old", false);
+    phone.wait("everything", |_| heard().modules().is_none());
+}
+
+#[test]
+fn many_changes_at_once_are_all_heard() {
+    let mac = Mac::new();
+    let phone = Phone::paired(&mac);
+    let heard = listening(&phone);
+    for _ in 0..500 {
+        mac.link.changed(Touched::Module("first"));
+    }
+    mac.link.changed(Touched::Module("last"));
+    // Named, or too far behind to be: never left out.
+    phone.wait("the last of them", |_| {
+        heard()
+            .modules()
+            .is_none_or(|modules| modules.contains(&"last".to_owned()))
+    });
 }

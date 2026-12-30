@@ -6,9 +6,11 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use serde_json::Value;
-use talaria_core::{AppError, ErrorCode};
+use talaria_core::{AppError, Changes, ErrorCode, Touched};
 use talaria_link::Saved;
-use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+#[cfg(not(desktop))]
+use tauri::Emitter;
+use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(desktop)]
 mod count;
@@ -16,6 +18,8 @@ mod count;
 mod desktop;
 #[cfg(desktop)]
 mod engine_host;
+#[cfg(any(desktop, test))]
+mod held;
 mod host;
 mod host_api;
 mod identity;
@@ -33,7 +37,7 @@ mod web;
 use host_api::{DeviceInfo, Host};
 
 const SANDBOX: bool = cfg!(feature = "sandbox");
-/// Told to the interface when what it shows may be stale.
+/// Told to the interface when what it shows may be stale, with [`Changes`].
 const CHANGED: &str = "engine-changed";
 
 /// Restyles the Android system bars whenever the interface's theme changes.
@@ -146,8 +150,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     #[cfg(not(desktop))]
     let _ = window;
 
-    // The listeners must not call back into the engine or the link, so they only wake a thread.
-    let (wake, changes) = mpsc::channel::<()>();
+    // The listeners must not call back into the engine or the link, so they only wake a thread:
+    // with what the engine touched, or with nothing for news of devices.
+    let (wake, changes) = mpsc::channel::<Option<Touched>>();
     #[cfg(desktop)]
     let link = {
         let host = engine_host::EngineHost::new(Arc::clone(&engine), app.asset_resolver());
@@ -156,7 +161,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
             let wake = wake.clone();
             // A code shown, cancelled or run out is said here and nowhere else.
             link.on_change(move || {
-                let _ = wake.send(());
+                let _ = wake.send(None);
             });
             #[cfg(feature = "sandbox")]
             offer_pairing_file(link, engine.data_dir());
@@ -167,22 +172,41 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     };
     #[cfg(target_os = "android")]
     app.manage(phone::android::start(app.handle(), Arc::clone(&engine)));
-    engine.on_change(move || {
+    engine.on_change(move |touched| {
         // Fails only once the app is quitting.
-        let _ = wake.send(());
+        let _ = wake.send(Some(touched));
     });
     #[cfg(desktop)]
     desktop::follow(app.handle());
+    // Last, so that whoever is to hear of it is listening. The window does not wait: a call
+    // that needs a module does.
+    let starting = Arc::clone(&engine);
+    std::thread::spawn(move || host::start(&starting));
     let handle = app.handle().clone();
     std::thread::spawn(move || {
-        while changes.recv().is_ok() {
-            // One refresh covers a burst of changes.
-            while changes.try_recv().is_ok() {}
-            #[cfg(desktop)]
-            if let Some(link) = &link {
-                link.changed();
+        while let Ok(first) = changes.recv() {
+            // One refresh covers a burst of changes: all they touched, put together.
+            let (mut shown, mut held) = (Changes::default(), Changes::default());
+            for heard in std::iter::once(first).chain(changes.try_iter()) {
+                match heard {
+                    Some(touched) => {
+                        shown.merge(&touched.into());
+                        held.merge(&touched.into());
+                    }
+                    None => shown.merge(&Changes::everything()),
+                }
             }
-            if let Err(e) = handle.emit(CHANGED, ()) {
+            // The link tells companions of devices itself; only what the engine holds counts.
+            #[cfg(desktop)]
+            if let Some(link) = link.as_ref().filter(|_| !held.is_empty()) {
+                link.changed(held);
+            }
+            #[cfg(not(desktop))]
+            let _ = held;
+            #[cfg(desktop)]
+            desktop::tell(&handle, shown);
+            #[cfg(not(desktop))]
+            if let Err(e) = handle.emit(CHANGED, shown) {
                 eprintln!("could not tell the interface about a change: {e}");
             }
             #[cfg(desktop)]

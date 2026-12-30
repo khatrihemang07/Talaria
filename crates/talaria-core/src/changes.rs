@@ -13,7 +13,7 @@ use crate::settings::{Store, merge_core, table_mut};
 use crate::slot::{Running, Slot};
 use crate::{
     AppError, Caller, Change, CoreSettings, ErrorCode, ModuleInfo, ModuleState, Note, Outcome,
-    SettingValue, SettingValues, UndoToken,
+    SettingValue, SettingValues, Touched, UndoToken,
 };
 
 /// Settings that only lay out the window: not worth remembering.
@@ -37,6 +37,7 @@ impl Engine {
         if enabled {
             self.require_engine()?;
         }
+        self.wait_started();
         let turned = if enabled { "Turned on" } else { "Turned off" };
         let draft = draft(Some(id), "module", slot.manifest.name, turned);
         let Begin::Run(entry) = self.log.begin(&draft, caller, &self.now())? else {
@@ -51,7 +52,7 @@ impl Engine {
             }
             result
         });
-        self.changed_unless_refused(&result);
+        self.changed_unless_refused(&result, Touched::Everything);
         result.map(|()| self.modules())
     }
 
@@ -75,7 +76,7 @@ impl Engine {
         Ok(())
     }
 
-    fn save_enabled(&self, slot: &Slot, enabled: bool) -> Result<(), AppError> {
+    pub(crate) fn save_enabled(&self, slot: &Slot, enabled: bool) -> Result<(), AppError> {
         lock(&self.store).update(|doc| {
             if let Some(table) = table_mut(doc, slot.manifest.id) {
                 table.insert("enabled".into(), enabled.into());
@@ -95,6 +96,7 @@ impl Engine {
     /// Stops a module, deletes its data, settings and Activity, and leaves it off.
     pub fn remove_data(&self, caller: &Caller, id: &str) -> Result<Outcome, AppError> {
         let slot = self.slot(id)?;
+        self.wait_started();
         let draft = draft(Some(id), "data", slot.manifest.name, "Data removed");
         let entry = match self.log.begin(&draft, caller, &self.now())? {
             Begin::Run(entry) => entry,
@@ -113,7 +115,7 @@ impl Engine {
             removed
         });
         // It may be off now even if removal failed.
-        self.changed();
+        self.changed(Touched::Everything);
         removed.map(|()| outcome)
     }
 
@@ -150,7 +152,7 @@ impl Engine {
             .collect();
         if changed.is_empty() {
             let next = self.save_settings(patch)?;
-            self.changed();
+            self.changed(Touched::Everything);
             return Ok(next);
         }
         // Refused before anything is stored.
@@ -164,7 +166,7 @@ impl Engine {
             Ok(_) => entry.done(&draft, None, None),
             Err(e) => entry.failed(e),
         }
-        self.changed();
+        self.changed(Touched::Everything);
         result
     }
 
@@ -212,6 +214,7 @@ impl Engine {
                 def.label
             )));
         }
+        self.wait_started();
         let draft = draft(
             Some(id),
             "setting",
@@ -231,7 +234,7 @@ impl Engine {
             }
             result
         });
-        self.changed_unless_refused(&result);
+        self.changed_unless_refused(&result, Touched::Everything);
         result?;
         // A link that was just allowed: what is there already is news to the asker.
         for take in slot.manifest.takes.iter().filter(|t| t.setting == key) {
@@ -276,10 +279,11 @@ impl Engine {
     ) -> Result<Outcome, AppError> {
         self.require_engine()?;
         let slot = self.slot(module)?;
+        self.wait_started();
         if slot.manifest.quiet_acts.contains(&name) {
             let result =
                 asking_from(caller, || slot.call(|m| m.act(name, input))).map(|c| outcome(slot, c));
-            self.changed_unless_refused(&result);
+            self.changed_unless_refused(&result, Touched::Module(slot.manifest.id));
             return result;
         }
         // Named after the action until the module says what it did.
@@ -306,7 +310,7 @@ impl Engine {
                 }
             },
         );
-        self.changed_unless_refused(&result);
+        self.changed_unless_refused(&result, Touched::Module(slot.manifest.id));
         result
     }
 
@@ -314,6 +318,7 @@ impl Engine {
     pub fn undo(&self, caller: &Caller, undo: &UndoToken) -> Result<Outcome, AppError> {
         self.require_engine()?;
         let slot = self.slot(&undo.module)?;
+        self.wait_started();
         let original = self.log.title_of(undo);
         let draft = draft(
             Some(&undo.module),
@@ -342,7 +347,7 @@ impl Engine {
                 }
             },
         );
-        self.changed();
+        self.changed(Touched::Module(slot.manifest.id));
         result
     }
 
@@ -350,7 +355,7 @@ impl Engine {
     /// paired or removed. A repeated failure updates its entry instead of adding one.
     pub fn note(&self, caller: &Caller, note: Note) -> Result<(), AppError> {
         self.log.note(None, note, None, caller, &self.now())?;
-        self.changed();
+        self.changed(Touched::Everything);
         Ok(())
     }
 
@@ -373,7 +378,7 @@ impl Engine {
             Ok(()) => entry.done(&draft, None, None),
             Err(e) => entry.failed(e),
         }
-        self.changed_unless_refused(&result);
+        self.changed_unless_refused(&result, Touched::Everything);
         result
     }
 
@@ -394,14 +399,14 @@ impl Engine {
             Ok(outcome) => entry.done(&draft, None, answer(outcome)),
             Err(e) => entry.failed(e),
         }
-        self.changed_unless_refused(&result);
+        self.changed_unless_refused(&result, Touched::Everything);
         result
     }
 
     /// Tells the host after a change or a failure, which is in Activity; a refusal left nothing.
-    fn changed_unless_refused<T>(&self, result: &Result<T, AppError>) {
+    fn changed_unless_refused<T>(&self, result: &Result<T, AppError>, touched: Touched) {
         if result.as_ref().map_or_else(|e| !e.is_callers(), |_| true) {
-            self.changed();
+            self.changed(touched);
         }
     }
 }
