@@ -507,6 +507,7 @@ fn resume_starts_with_invented_work_and_pages() {
     assert_eq!(seen["adding"].as_array().unwrap().len(), 3);
     assert_eq!(seen["tailored"].as_array().unwrap().len(), 2);
     assert_eq!(seen["tailoredThisWeek"], 2);
+    // Every page says what was used under its entries, and has a line resting on two highlights.
     for row in seen["general"]
         .as_array()
         .unwrap()
@@ -514,6 +515,9 @@ fn resume_starts_with_invented_work_and_pages() {
         .map(|k| &k["page"])
         .chain(seen["tailored"].as_array().unwrap())
     {
+        let shown = query(&engine, "resume", "page", json!({"id": row["id"]})).to_string();
+        assert!(shown.contains("**Technologies:**"), "{shown}");
+        assert!(shown.contains(" and Ticket search\""), "{shown}");
         assert_eq!(
             (&row["state"], &row["stale"]),
             (&json!("ready"), &json!(false)),

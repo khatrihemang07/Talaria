@@ -57,11 +57,14 @@ pub(crate) fn answer(request: &AiRequest) -> Option<Value> {
         "tell" => tell(request),
         "repo" => repository(request),
         "wants" => wants(request),
+        "pitch" => pitch(request),
         "write" => write(request),
-        "fill" => fill(request),
-        // The second reading, of changed lines, takes only what it asks for.
-        "judge" => json!({"remarks": ["Say how many people used what you built."],
-            "flags": [], "unsupported": []}),
+        "fill" => rewrite(request),
+        // The reading by someone new is given the page; the check of the lines is not.
+        "judge" if !marked(request, "page").is_empty() => json!({"call": true,
+            "why": "Has built what the job needs.", "lines": [], "same": [],
+            "missing": ["how many people used what you built"]}),
+        "judge" => json!({"unsupported": []}),
         "change" => change(request),
         _ => return None,
     })
@@ -170,6 +173,15 @@ fn wants(request: &AiRequest) -> Value {
             "named": false, "terms": ["tests", "testing"]}),
         );
     }
+    // A short sample posting still says enough to tailor to.
+    for more in ["Working with a team", "Owning what you ship"] {
+        if !posting.is_empty() && !wants.is_empty() && wants.len() < 3 {
+            wants.push(
+                json!({"text": more, "must": false, "word": more, "named": false,
+                "terms": []}),
+            );
+        }
+    }
     let company = posting
         .split_whitespace()
         .next()
@@ -179,52 +191,108 @@ fn wants(request: &AiRequest) -> Value {
         "" if !posting.is_empty() => "Software Engineer",
         title => title,
     };
-    json!({"company": company, "title": title, "wants": wants})
+    let does = if posting.is_empty() {
+        ""
+    } else {
+        "Makes software"
+    };
+    json!({"company": company, "title": title, "does": does, "problem": "", "wants": wants})
 }
 
-/// A line with room gets the first thing its highlight tells that it does not; else nothing.
-fn fill(request: &AiRequest) -> Value {
-    let lines: Vec<Value> = read(request, "lines")
+/// A point for each highlight, in the order of the record, but that the first entry with two
+/// tells them in one.
+fn pitch(request: &AiRequest) -> Value {
+    let mut joined = false;
+    let mut order = 0;
+    let outline: Vec<Value> = read(request, "record")
         .iter()
-        .map(|line| {
-            let said = text(line, "text");
-            let held = &line["highlight"];
-            let more = held["details"]
+        .map(|entry| {
+            let mut held: Vec<Vec<Value>> = entry["highlights"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|h| vec![h.clone()])
+                .collect();
+            if !joined && held.len() > 1 {
+                joined = true;
+                let second = held.remove(1);
+                if let Some(first) = held.first_mut() {
+                    first.extend(second);
+                }
+            }
+            let points: Vec<Value> = held
+                .iter()
+                .map(|highlights| {
+                    order += 1;
+                    let ids: Vec<&Value> = highlights.iter().map(|h| &h["id"]).collect();
+                    let what = highlights.first().map_or("", |h| text(h, "title"));
+                    json!({"point": what, "highlights": ids, "want": null, "order": order})
+                })
+                .collect();
+            json!({"entry": entry["id"], "points": points})
+        })
+        .collect();
+    json!({"reasons": ["Has built this kind of thing before."], "outline": outline,
+        "left_out": "Nothing."})
+}
+
+/// What a highlight says was done.
+fn done(highlight: &Value) -> &str {
+    match text(highlight, "did") {
+        "" => text(highlight, "title"),
+        did => did,
+    }
+}
+
+/// The long and short wording of a point: what was done, and with one highlight what came of it.
+fn worded(point: &Value) -> (String, String) {
+    let held = point["highlights"].as_array();
+    let held: &[Value] = held.map_or(&[], Vec::as_slice);
+    let short = held.first().map_or("", done).trim_end_matches('.');
+    let long = match held {
+        [one] => match text(one, "result") {
+            "" => short.to_string(),
+            result => format!("{short}. {result}"),
+        },
+        [_, second, ..] => {
+            let mut letters = done(second).trim_end_matches('.').chars();
+            let first = letters.next().map(|c| c.to_lowercase().to_string());
+            let rest = letters.as_str();
+            format!("{short}, and {}{rest}", first.unwrap_or_default())
+        }
+        [] => short.to_string(),
+    };
+    (long, short.to_string())
+}
+
+/// The page given again, with the first thing a point of one highlight tells that its line does
+/// not, where there is one.
+fn rewrite(request: &AiRequest) -> Value {
+    let lines: Vec<Value> = read(request, "outline")
+        .iter()
+        .map(|point| {
+            let (long, short) = worded(point);
+            let more = point["highlights"][0]["details"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
-                .chain([text(held, "result")])
-                .find(|more| !more.is_empty() && !said.contains(more));
-            let longer = more.map(|more| format!("{}. {more}", said.trim_end_matches('.')));
-            let names = longer.as_deref().map(named).unwrap_or_default();
-            json!({"id": line["id"], "text": longer, "names": names})
+                .find(|more| !more.is_empty() && !long.contains(more));
+            let long = more.map_or_else(|| long.clone(), |more| format!("{long}. {more}"));
+            json!({"id": point["id"], "text": long, "short": short, "names": named(&long)})
         })
         .collect();
-    json!({ "lines": lines })
+    let empty = json!({"text": "", "names": []});
+    json!({"headline": empty, "summary": empty, "skills": [], "tech": [], "stretched": [],
+        "lines": lines})
 }
 
 fn write(request: &AiRequest) -> Value {
-    let highlights: Vec<Value> = read(request, "entries")
+    let lines: Vec<Value> = read(request, "outline")
         .iter()
-        .filter_map(|e| e["highlights"].as_array())
-        .flatten()
-        .cloned()
-        .collect();
-    let lines: Vec<Value> = highlights
-        .iter()
-        .enumerate()
-        .map(|(rank, h)| {
-            let did = match text(h, "did") {
-                "" => text(h, "title"),
-                did => did,
-            };
-            let long = match text(h, "result") {
-                "" => did.to_string(),
-                result => format!("{did}. {result}"),
-            };
-            json!({"highlight": h["id"], "long": long, "short": did, "rank": rank,
-                "names": named(&long)})
+        .map(|point| {
+            let (long, short) = worded(point);
+            json!({"id": point["id"], "text": long, "short": short, "names": named(&long)})
         })
         .collect();
     let skills: Vec<String> = read(request, "skills")
@@ -232,7 +300,8 @@ fn write(request: &AiRequest) -> Value {
         .filter_map(|s| s.as_str().map(Into::into))
         .collect();
     let has = |name: &str| skills.iter().any(|s| s.eq_ignore_ascii_case(name));
-    let wants = read(request, "wants");
+    let job: Value = serde_json::from_str(marked(request, "job")).unwrap_or_default();
+    let wants = job["wants"].as_array().cloned().unwrap_or_default();
     let stretch = has("C++") && !has("Java") && wants.iter().any(|w| w["word"] == "Java");
     let met: Vec<Value> = wants
         .iter()
@@ -279,8 +348,8 @@ fn write(request: &AiRequest) -> Value {
     };
     let headline = json!({"text": headline, "names": named(headline)});
     let summary = json!({"text": summary, "names": named(&summary)});
-    json!({"headline": headline, "summary": summary, "skills": rows, "lines": lines,
-        "stretched": stretched, "wants": met, "gaps": gaps})
+    json!({"headline": headline, "summary": summary, "skills": rows, "tech": [],
+        "lines": lines, "stretched": stretched, "wants": met, "gaps": gaps})
 }
 
 /// Shortens or marks up the first line of the work, or takes the last out when asked to.

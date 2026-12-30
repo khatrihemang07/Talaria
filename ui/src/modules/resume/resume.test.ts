@@ -448,18 +448,27 @@ describe('a page', () => {
     const rows = () =>
       within(pane().getByRole('status', { name: 'Progress' })).getAllByRole('listitem');
     const count = rows().length;
-    expect(count).toBe(3);
+    expect(count).toBe(4);
+    let furthest = 0;
     for (const step of [
       'Thinking about the role',
+      'Deciding what to argue',
       'Writing',
-      'The reviewer is reading it',
-      'Fixing 3 lines',
+      'Someone new to it is reading it',
+      'Rewriting it',
       'Checking the changed lines',
     ]) {
       app.engine.resume.step(step);
       app.engine.changed();
       await waitFor(() => expect(rows().some((r) => r.textContent?.includes(step))).toBe(true));
       expect(rows()).toHaveLength(count);
+      // It never goes back, and the reading and what follows it stand in the last row.
+      const now = () => rows().findIndex((r) => r.classList.contains('now'));
+      await waitFor(() => expect(rows()[now()]?.textContent).toContain(step));
+      const at = now();
+      expect(at).toBeGreaterThanOrEqual(furthest);
+      furthest = at;
+      expect(at === 3).toBe(/reading it|Rewriting|Checking/.test(step));
     }
   });
 
@@ -471,6 +480,17 @@ describe('a page', () => {
     expect((await pane().findByRole('alert')).textContent).toContain('The AI did not answer.');
     await app.user.click(button('Try again'));
     await waitFor(() => expect(named(app, 'make_again')).toEqual([{ id: 'p1' }]));
+  });
+
+  it('opens the form with the posting in it when a tailored one could not be made', async () => {
+    const note = 'The posting says too little to tailor to.';
+    const failed = page({ id: 'p7', name: '', state: 'failed', note, posting: 'We are hiring.' });
+    const app = await inResume({ resume: { tailored: [failed] } });
+    await open(app, /^Tailored resume/);
+    await app.user.click(await pane().findByRole('button', { name: 'Change the posting' }));
+    const form = await screen.findByRole('dialog', { name: 'Tailor for a job' });
+    const typed = within(form).getByRole('textbox', { name: 'The posting' });
+    expect((typed as HTMLTextAreaElement).value).toBe('We are hiring.');
   });
 
   it('saves the PDF as a download in a browser', async () => {

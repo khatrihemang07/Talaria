@@ -28,19 +28,21 @@ fn sheet() -> Sheet {
         head: None,
         stays: false,
         project: false,
-        leads: false,
+        job: false,
+        tools: None,
         lines: vec![line(id, text, false)],
     };
     let entry = |name: &str| Block {
         head: Some(head(name)),
         stays: false,
         project: false,
-        leads: true,
+        job: true,
+        tools: None,
         lines: vec![],
     };
     let project = |name: &str| Block {
         project: true,
-        leads: false,
+        job: false,
         ..entry(name)
     };
     Sheet {
@@ -119,7 +121,8 @@ fn one_line(text: &str) -> Sheet {
                 head: None,
                 stays: false,
                 project: false,
-                leads: false,
+                job: false,
+                tools: None,
                 lines: vec![line("x", text, true)],
             }],
         }],
@@ -438,17 +441,33 @@ fn crowded(n: u32) -> Vec<Choice> {
 }
 
 #[test]
-fn projects_without_room_lose_their_head() {
+fn a_third_project_without_room_loses_its_head() {
+    let mut sheet = sheet();
+    let mut third = sheet.sections[2].blocks[0].clone();
+    third.head = Some(head("Harbour"));
+    sheet.sections[2].blocks.push(third);
     // As many pinned lines as still make one page.
-    let fitted = (15..40)
-        .map(|n| fit(&sheet(), &crowded(n)).unwrap())
+    let fitted = (10..40)
+        .map(|n| {
+            let mut all = crowded(n);
+            all.push(Choice {
+                id: "harbour".into(),
+                place: (2, 2),
+                wordings: vec![format!("{LONG}.")],
+                rank: 50,
+                pinned: false,
+                bullet: true,
+            });
+            fit(&sheet, &all).unwrap()
+        })
         .take_while(|f| f.drawn.pages() == 1)
         .last()
         .unwrap();
     let text = fitted.drawn.text();
     assert!(text.contains("Birchfield"), "a job stays");
-    assert!(!text.contains("Kettle"), "{text}");
-    assert!(fitted.left_out.contains(&"c6".to_owned()));
+    assert!(text.contains("Kettle"), "the second project stays");
+    assert!(!text.contains("Harbour"), "{text}");
+    assert!(fitted.left_out.contains(&"harbour".to_owned()));
 }
 
 #[test]
@@ -457,6 +476,8 @@ fn a_degree_stays_when_its_lines_have_no_room() {
     for section in &mut degree.sections {
         for block in &mut section.blocks {
             block.stays = block.head.as_ref().is_some_and(|h| h.name == "Kettle");
+            // A degree is no project, whose best line would be owed.
+            block.project &= !block.stays;
         }
     }
     let alone = (15..40)
@@ -546,236 +567,6 @@ fn projects_with_the_best_line_of_the_page_still_compete() {
 }
 
 #[test]
-fn the_two_best_projects_get_two_lines_each_before_job_lines_fill_the_rest() {
-    let choice = |id: String, place, rank| Choice {
-        id,
-        place,
-        wordings: vec![format!("{LONG}.")],
-        rank,
-        pinned: false,
-        bullet: true,
-    };
-    // Far more of the job than fits, all of it ranked above the projects.
-    let mut all: Vec<Choice> = (0..40)
-        .map(|i| choice(format!("job{i}"), (1, 0), i))
-        .collect();
-    for (i, (id, place)) in [
-        ("lantern0", (2, 0)),
-        ("lantern1", (2, 0)),
-        ("kettle0", (2, 1)),
-        ("kettle1", (2, 1)),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        all.push(choice(id.into(), place, 100 + u32::try_from(i).unwrap()));
-    }
-    let fitted = fit(&sheet(), &all).unwrap();
-    assert_eq!(fitted.drawn.pages(), 1);
-    assert!(fitted.drawn.full() > 0.93);
-    let shown = ids(&fitted.drawn);
-    for id in ["lantern0", "lantern1", "kettle0", "kettle1"] {
-        assert!(shown.iter().any(|s| s == id), "{id} not in {shown:?}");
-    }
-    assert!(!fitted.left_out.is_empty());
-}
-
-#[test]
-fn a_line_put_last_is_no_projects_second_line_but_may_be_its_only_one() {
-    let choice = |id: &str, place, rank| Choice {
-        id: id.into(),
-        place,
-        wordings: vec![format!("{LONG}.")],
-        rank,
-        pinned: false,
-        bullet: true,
-    };
-    // Far more of the job than fits.
-    let mut all: Vec<Choice> = (0..40)
-        .map(|i| choice(&format!("job{i}"), (1, 0), i))
-        .collect();
-    all.push(choice("lantern0", (2, 0), 100));
-    all.push(choice("lantern1", (2, 0), 1101));
-    all.push(choice("kettle0", (2, 1), 1102));
-    let fitted = fit(&sheet(), &all).unwrap();
-    let shown = ids(&fitted.drawn);
-    let has = |id: &str| shown.iter().any(|s| s == id);
-    assert!(has("lantern0") && has("kettle0"), "{shown:?}");
-    assert!(!has("lantern1"), "{shown:?}");
-}
-
-#[test]
-fn job_lines_are_told_in_full_before_a_project_gets_a_third_line_and_never_a_fourth() {
-    let short = "Built the thing that the whole team had asked for in one quarter with care and with a fair amount of time to spare";
-    let choice = |id: String, place, rank, wordings| Choice {
-        id,
-        place,
-        wordings,
-        rank,
-        pinned: false,
-        bullet: true,
-    };
-    let both = || vec![format!("{LONG}."), short.to_string()];
-    // From much room to none: more and more jobs lines.
-    let mut thirds = 0;
-    for jobs in 6..20 {
-        let mut all: Vec<Choice> = (0..jobs)
-            .map(|i| choice(format!("job{i}"), (1, 0), 10 + i, both()))
-            .collect();
-        // The projects rank above every line of the job.
-        for i in 0..5 {
-            all.push(choice(format!("lantern{i}"), (2, 0), i, both()));
-        }
-        let fitted = fit(&sheet(), &all).unwrap();
-        assert_eq!(fitted.drawn.pages(), 1);
-        let used = |id: &str| fitted.used.iter().find(|u| u.0 == id).map(|u| u.1);
-        let projects = (0..5)
-            .filter(|i| used(&format!("lantern{i}")).is_some())
-            .count();
-        assert!(
-            (2..=3).contains(&projects),
-            "{jobs}: {projects} project lines"
-        );
-        if projects == 3 {
-            thirds += 1;
-            for i in 0..jobs {
-                assert_eq!(
-                    used(&format!("job{i}")),
-                    Some(0),
-                    "{jobs}: job{i} is cut short"
-                );
-            }
-        }
-    }
-    assert!(thirds > 0, "a third line never showed");
-}
-
-#[test]
-fn the_best_job_line_is_told_in_full_though_its_last_row_holds_a_few_words() {
-    let short = "Built the thing that the whole team had asked for in one quarter with care and with a fair amount of time to spare";
-    let choice = |id: &str, place, rank, wordings| Choice {
-        id: id.into(),
-        place,
-        wordings,
-        rank,
-        pinned: false,
-        bullet: true,
-    };
-    let over = format!("{short} {short} and more");
-    let mut thirds = 0;
-    for jobs in 6..20 {
-        let mut all = vec![choice(
-            "best",
-            (1, 0),
-            0,
-            vec![over.clone(), short.to_string()],
-        )];
-        all.extend((0..jobs).map(|i| {
-            let both = vec![format!("{LONG}."), short.to_string()];
-            choice(&format!("job{i}"), (1, 0), 10 + i, both)
-        }));
-        for i in 0..3 {
-            let one = vec![short.to_string()];
-            all.push(choice(&format!("lantern{i}"), (2, 0), 1 + i, one));
-        }
-        let fitted = fit(&sheet(), &all).unwrap();
-        let used = |id: &str| fitted.used.iter().find(|u| u.0 == id).map(|u| u.1);
-        if used("lantern2").is_some() {
-            thirds += 1;
-            assert_eq!(used("best"), Some(0), "{jobs}: {:?}", fitted.used);
-        }
-    }
-    assert!(thirds > 0, "a third line never showed");
-}
-
-#[test]
-fn a_project_line_is_long_only_once_the_work_is_told_in_full() {
-    let short = "Built the thing that the whole team had asked for in one quarter with care and with a fair amount of time to spare";
-    let over = format!("{short} {short} and more");
-    let choice = |id: String, place, rank, wordings| Choice {
-        id,
-        place,
-        wordings,
-        rank,
-        pinned: false,
-        bullet: true,
-    };
-    let mut long = 0;
-    for jobs in 4..20 {
-        let mut all = vec![choice(
-            "job".into(),
-            (1, 0),
-            0,
-            vec![over.clone(), short.to_string()],
-        )];
-        all.extend((0..jobs).map(|i| {
-            let both = vec![format!("{LONG}."), short.to_string()];
-            choice(format!("job{i}"), (1, 0), 10 + i, both)
-        }));
-        for i in 0..2 {
-            // Three full rows, or one.
-            let both = vec![format!("{short} {short} {short}"), short.to_string()];
-            all.push(choice(format!("lantern{i}"), (2, 0), 1 + i, both));
-        }
-        let fitted = fit(&sheet(), &all).unwrap();
-        assert_eq!(fitted.drawn.pages(), 1);
-        let used = |id: &str| fitted.used.iter().find(|u| u.0 == id).map(|u| u.1);
-        assert!(used("lantern0").is_some() && used("lantern1").is_some());
-        if used("lantern0") == Some(0) || used("lantern1") == Some(0) {
-            long += 1;
-            let cut: Vec<_> = fitted
-                .used
-                .iter()
-                .filter(|u| u.0.starts_with("job") && u.1 != 0)
-                .collect();
-            assert!(cut.is_empty(), "{jobs}: {cut:?} cut short");
-        }
-    }
-    assert!(long > 0, "no project line was ever long");
-}
-
-#[test]
-fn positions_and_the_like_make_no_main_section() {
-    // As a section of positions would be: none of its entries is owed a line.
-    let mut sheet = sheet();
-    for block in &mut sheet.sections[1].blocks {
-        block.leads = false;
-    }
-    let choice = |id: &str, place, rank| Choice {
-        id: id.into(),
-        place,
-        wordings: vec![format!("{LONG}.")],
-        rank,
-        pinned: false,
-        bullet: true,
-    };
-    let all = [
-        choice("first", (1, 0), 0),
-        choice("second", (1, 1), 50),
-        choice("lantern", (2, 0), 1),
-        choice("lantern2", (2, 0), 3),
-    ];
-    let mut told = false;
-    for n in 10..30 {
-        let mut all = all.to_vec();
-        all.extend((0..n).map(|i| {
-            let mut pinned = choice("", (0, 0), 100 + i);
-            (pinned.id, pinned.pinned) = (format!("p{i}"), true);
-            pinned
-        }));
-        let fitted = fit(&sheet, &all).unwrap();
-        if fitted.drawn.pages() > 1 {
-            break;
-        }
-        let shown = ids(&fitted.drawn);
-        let has = |id: &str| shown.iter().any(|s| s == id);
-        assert!(!has("second") || has("lantern2"), "{n}: {shown:?}");
-        told |= has("lantern2") && !has("second");
-    }
-    assert!(told);
-}
-
-#[test]
 fn too_much_that_must_stay_gives_more_pages() {
     let mut all = choices(60);
     for c in &mut all {
@@ -795,7 +586,7 @@ fn little_material_is_not_stretched() {
 }
 
 #[test]
-fn a_wording_that_ends_on_a_few_words_is_only_for_a_page_with_room() {
+fn a_wording_that_ends_on_a_few_words_is_only_for_a_line_with_no_other() {
     // Find a wording whose second row is nearly empty.
     let mut widow = String::from("Rebuilt the order pipeline");
     loop {
@@ -809,9 +600,9 @@ fn a_wording_that_ends_on_a_few_words_is_only_for_a_page_with_room() {
     }
     let short = SHORT.to_owned();
     let w = |index| [("w".to_owned(), index)];
-    assert_eq!(used_of(&[&widow, &short], true, 0), w(0));
-    // As pinned lines take the room, the other one is used.
-    assert!((20..70).any(|n| used_of(&[&widow, &short], true, n) == w(1)));
+    // However much room the page has.
+    assert_eq!(used_of(&[&widow, &short], true, 0), w(1));
+    assert_eq!(used_of(&[&widow], true, 0), w(0));
 }
 
 /// A bullet grown until it takes `rows` rows and its last one uses between `from` and `to`.
@@ -962,4 +753,100 @@ fn nothing_and_far_too_much_are_both_drawn() {
     });
     let drawn = draw(&s).unwrap();
     drawn.pdf("t", "a").unwrap();
+}
+
+/// One wording of two rows each, ranked as listed.
+fn listed(places: &[(usize, usize)]) -> Vec<Choice> {
+    places
+        .iter()
+        .enumerate()
+        .map(|(i, &place)| Choice {
+            id: format!("c{i}"),
+            place,
+            wordings: vec![format!("{i}. {LONG}.")],
+            rank: u32::try_from(i).unwrap(),
+            pinned: false,
+            bullet: true,
+        })
+        .collect()
+}
+
+#[test]
+fn what_does_not_fit_is_dropped_from_the_end_of_the_order() {
+    let fitted = fit(&sheet(), &listed(&[(1, 0); 40])).unwrap();
+    assert_eq!(fitted.drawn.pages(), 1);
+    let used: Vec<&str> = fitted.used.iter().map(|u| u.0.as_str()).collect();
+    let first: Vec<String> = (0..used.len()).map(|i| format!("c{i}")).collect();
+    assert_eq!(used, first);
+    assert!(used.len() > 20 && used.len() < 40, "{}", used.len());
+}
+
+#[test]
+fn a_better_ranked_project_line_beats_a_worse_research_line() {
+    let mut sheet = sheet();
+    let mut research = sheet.sections[1].blocks[0].clone();
+    research.head = Some(head("Tidelab"));
+    research.job = false;
+    sheet.sections.insert(
+        2,
+        Section {
+            title: "Research".into(),
+            blocks: vec![research],
+        },
+    );
+    // One job, two projects, a research entry: a second project line ranks above the research one.
+    let mut told = false;
+    for n in 10..30 {
+        let mut all = listed(&[(1, 0), (3, 0), (3, 1), (3, 0), (2, 0)]);
+        all.extend((0..n).map(|i| Choice {
+            id: format!("p{i}"),
+            place: (1, 0),
+            wordings: vec![format!("{LONG}.")],
+            rank: 100 + i,
+            pinned: true,
+            bullet: true,
+        }));
+        let fitted = fit(&sheet, &all).unwrap();
+        if fitted.drawn.pages() > 1 {
+            break;
+        }
+        let shown = ids(&fitted.drawn);
+        let has = |id: &str| shown.iter().any(|s| s == id);
+        assert!(!has("c4") || has("c3"), "{n}: {shown:?}");
+        told |= has("c3") && !has("c4");
+    }
+    assert!(told);
+}
+
+#[test]
+fn a_project_shows_three_lines_at_most() {
+    let fitted = fit(&sheet(), &listed(&[(2, 0); 5])).unwrap();
+    let used: Vec<&str> = fitted.used.iter().map(|u| u.0.as_str()).collect();
+    assert_eq!(used, ["c0", "c1", "c2"]);
+    assert_eq!(fitted.left_out, ["c3", "c4"]);
+}
+
+#[test]
+fn a_bullet_of_three_rows_is_used_only_where_there_is_no_shorter_one() {
+    let (three, one) = (filling(3, 0.8, 1.0), filling(1, 0.4, 0.6));
+    assert_eq!(used_of(&[&three, &one], true, 0), [("w".to_owned(), 1)]);
+    assert_eq!(used_of(&[&three], true, 0), [("w".to_owned(), 0)]);
+}
+
+#[test]
+fn an_entrys_tools_stand_under_its_head_while_it_has_a_line() {
+    let mut sheet = sheet();
+    sheet.sections[1].blocks[0].tools = Some(line("t1", "**Technologies:** Rust, Go", false));
+    sheet.sections[2].blocks[0].tools = Some(line("t2", "**Technologies:** C++", false));
+    let fitted = fit(&sheet, &listed(&[(1, 0)])).unwrap();
+    assert_eq!(ids(&fitted.drawn), ["headline", "sum", "t1", "c0", "sk"]);
+    let used: Vec<&str> = fitted.used.iter().map(|u| u.0.as_str()).collect();
+    assert_eq!(used, ["t1", "c0"]);
+    let text = fitted.drawn.text();
+    assert!(
+        text.contains("2021 – 2024\nTechnologies: Rust, Go\n• 0."),
+        "{text}"
+    );
+    assert!(!text.contains("C++"), "{text}");
+    assert_eq!(draw(&fitted.sheet).unwrap().svg(), fitted.drawn.svg());
 }

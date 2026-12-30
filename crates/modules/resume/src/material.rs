@@ -1,6 +1,5 @@
 //! What a page is written from, as it stands at one moment.
 
-use std::collections::HashMap;
 use std::fmt::Write;
 
 use serde_json::{Value, json};
@@ -19,8 +18,10 @@ pub(crate) struct Material {
     /// Those a page may rest on, with an estimate only once accepted.
     pub highlights: Vec<Highlight>,
     pub skills: Vec<String>,
+    /// Those of them the user named.
+    pub named_skills: Vec<String>,
     pub struck: Vec<String>,
-    pub preferred: HashMap<String, String>,
+    pub preferred: Vec<Preferred>,
 }
 
 /// What a highlight tells a writer: its facts and nothing that is not yet so.
@@ -53,18 +54,25 @@ impl Material {
                 h.estimate = None;
             }
         }
+        let skills = skills(db)?;
         Ok(Self {
             about: db.about()?,
             entries,
-            skills: skills(db)?.into_iter().map(|s| s.0).collect(),
+            named_skills: skills.iter().filter(|s| s.2).map(|s| s.0.clone()).collect(),
+            skills: skills.into_iter().map(|s| s.0).collect(),
             struck: db.all::<Strike>()?.into_iter().map(|s| s.name).collect(),
-            preferred: db
-                .all::<Preferred>()?
-                .into_iter()
-                .map(|p| (p.id, p.text))
-                .collect(),
+            preferred: db.all::<Preferred>()?,
             highlights,
         })
+    }
+
+    pub fn highlight(&self, id: &str) -> Option<&Highlight> {
+        self.highlights.iter().find(|h| h.id == id)
+    }
+
+    /// The wording the user gave a line that rests on this highlight.
+    pub fn preference(&self, highlight: &str) -> Option<&Preferred> {
+        self.preferred.iter().find(|p| p.covers(highlight))
     }
 
     pub fn has_skill(&self, name: &str) -> Option<&str> {

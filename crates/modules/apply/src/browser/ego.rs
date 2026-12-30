@@ -16,6 +16,11 @@ use talaria_core::{AppError, ErrorCode};
 use crate::reach::Halt;
 
 const ROUND: &str = include_str!("round.js");
+
+/// Where a page at an address, with these words, leads on: see [`crate::posting::onward`].
+pub(super) type Onward = fn(&str, &str) -> Option<String>;
+/// How many notices of an outward link are followed in a row.
+const HOPS: usize = 2;
 /// What the script prints its result after; everything else on its output is the browser's.
 const MARK: &str = "__TALARIA__";
 /// How long one round may take.
@@ -161,6 +166,45 @@ impl Ego {
                 .find(|path| runnable(path))
         })?;
         Some(Self { program })
+    }
+
+    /// [`Ego::round`], going on from a notice of an outward link to the page it names, before
+    /// anyone reads it. The page is opened as the round opened its own, unfolding included.
+    pub fn round_onward(
+        &self,
+        config: &Value,
+        folder: &Path,
+        halt: &Halt,
+        onward: Onward,
+    ) -> Result<Out, AppError> {
+        let mut out = self.round(config.clone(), folder, halt)?;
+        // A `do` only fills, and the rest open no page.
+        let read = config["cmd"] == "read";
+        if !read && config["cmd"] != "look" && config["cmd"] != "press" {
+            return Ok(out);
+        }
+        for _ in 0..HOPS {
+            let Some(link) = onward(&out.url, &out.text).filter(|_| out.refused.is_none()) else {
+                break;
+            };
+            let mut next = config.clone();
+            next["link"] = json!(link);
+            // In the tab the notice is in, which a click may only just have opened.
+            next["page"] = json!(out.page);
+            next["opener"] = json!(out.opener);
+            next["known"] = json!(out.tabs);
+            if !read {
+                next["cmd"] = json!("look");
+                next["restart"] = json!(true);
+            }
+            out = self.round(next, folder, halt)?;
+            out.notes.insert(
+                0,
+                "A notice of a link that leaves LinkedIn stood in the way; the link was opened."
+                    .into(),
+            );
+        }
+        Ok(out)
     }
 
     /// Runs one round as `config` says. `folder` is private to this work: the script watches it

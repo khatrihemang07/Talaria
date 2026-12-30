@@ -213,6 +213,7 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         tailor: input.tailor && input.resume.is_none(),
         made: None,
         unmade: None,
+        undescribed: false,
         rule: None,
         confirmation: None,
         read: false,

@@ -130,8 +130,11 @@ fn tailored(run: &Arc<Run>, asked: &Asked, end: Instant, tell: &Tell) -> Result<
 
 /// The general resume whose kind of role shares the most words with the title, made if need be.
 fn general(run: &Arc<Run>, title: &str, end: Instant, tell: &Tell) -> Result<Page, AppError> {
+    // Titles spell out what kinds of role abbreviate.
     let split = |text: &str| -> Vec<String> {
         text.to_lowercase()
+            .replace("artificial intelligence", "ai")
+            .replace("machine learning", "ml")
             .split(|c: char| !c.is_alphanumeric())
             .filter(|w| w.len() > 1)
             .map(Into::into)

@@ -420,7 +420,9 @@ impl Work {
         config["picture"] = json!(picture);
         let glance = self.folder.join("glance.webp");
         config["glance"] = json!(glance);
-        let out = self.ego.round(config, &self.folder, &self.halt);
+        let out = self
+            .ego
+            .round_onward(&config, &self.folder, &self.halt, posting::onward);
         self.down = out
             .as_ref()
             .err()

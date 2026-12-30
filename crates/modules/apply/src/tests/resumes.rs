@@ -323,6 +323,90 @@ fn a_form_that_was_approved_goes_with_the_general_one_it_was_seen_with() {
     assert_eq!(world.job(&id)["resume"], "Backend Engineer");
 }
 
+/// The job's own page is a form: it says nothing of the job. Resume hands over the general one
+/// when it is not asked to tailor.
+fn without_description(world: &World) {
+    *world.fake.read.lock().unwrap() = Arc::new(|brief| crate::reach::Posting {
+        describes: false,
+        ..super::posting(brief)
+    });
+    *world.giver().general.lock().unwrap() = Some("A tailored resume was not asked for.".into());
+}
+
+const NO_DESCRIPTION: &str = "Not tailored. The page has no job description.";
+
+#[test]
+fn a_job_with_no_description_is_tailored_to_nothing_and_says_so() {
+    let world = World::ready().linked();
+    let _sessions = watching(&world);
+    without_description(&world);
+    let link = "https://jobs.globex.example/roles/backend";
+    let wanted = world.add_with(link, true, true, None);
+    let unwanted = world.add_with(
+        "https://jobs.initech.example/roles/backend",
+        true,
+        false,
+        None,
+    );
+    world.run();
+    assert_eq!(world.stop_of(&unwanted), "review");
+    assert_eq!(world.stop_of(&wanted), "review");
+    assert_eq!(world.asked()[0]["tailor"], false);
+    assert_eq!(world.job(&wanted)["resumeWhy"], NO_DESCRIPTION);
+    assert_eq!(world.job(&unwanted)["resumeWhy"], Value::Null);
+
+    // The posting is not read again, and it is still known to say nothing.
+    world.act("try_again", json!({"id": wanted}));
+    until(|| (world.asked().len() == 3).then_some(()));
+    assert_eq!(world.asked()[2]["tailor"], false);
+    until(|| (world.job(&wanted)["resumeWhy"] == NO_DESCRIPTION).then_some(()));
+}
+
+#[test]
+fn a_company_page_that_describes_the_job_turns_tailoring_on_again() {
+    let world = World::ready().linked();
+    without_description(&world);
+    world.attempt(|_, desk, _| {
+        let own = "https://careers.umbra.example/roles/backend";
+        if desk.wants_version(own) {
+            desk.version(crate::reach::Posting {
+                description: "Umbra needs services kept running.".into(),
+                reading: Some(crate::reading::Reading::default()),
+                same_job: true,
+                describes: true,
+                ..Default::default()
+            });
+        }
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        desk.end(Claim::Stopped(ApplyStop::Review, "Ready".into()))
+            .unwrap();
+    });
+    // The first version must be a reading for the company's to lead it.
+    let read = world.fake.read.lock().unwrap().clone();
+    *world.fake.read.lock().unwrap() = Arc::new(move |brief| crate::reach::Posting {
+        reading: Some(crate::reading::Reading {
+            site: "linkedin.example".into(),
+            ..Default::default()
+        }),
+        ..read(brief)
+    });
+    let link = "https://www.linkedin.example/jobs/view/1";
+    let id = world.add_with(link, true, true, None);
+    world.run();
+    assert_eq!(world.stop_of(&id), "review");
+    assert_eq!(world.asked()[0]["tailor"], false);
+    *world.giver().general.lock().unwrap() = None;
+    world.act("try_again", json!({"id": id}));
+    until(|| (world.asked().len() == 2).then_some(()));
+    assert_eq!(world.asked()[1]["tailor"], true);
+    assert_eq!(
+        world.asked()[1]["posting"],
+        "Umbra needs services kept running."
+    );
+    until(|| (world.job(&id)["resume"] == "Tailored for this job").then_some(()));
+}
+
 #[test]
 fn a_resume_the_user_chose_is_used_and_resume_is_not_asked() {
     let world = World::ready().linked();

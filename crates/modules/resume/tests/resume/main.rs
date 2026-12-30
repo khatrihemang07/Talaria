@@ -12,8 +12,10 @@ mod found;
 mod limits;
 mod offer;
 mod pages;
+mod pitch;
+mod readings;
 mod repo;
-mod review;
+mod rewrite;
 mod telling;
 mod truth;
 
@@ -174,7 +176,8 @@ pub fn wants(list: &[(&str, bool)]) -> Value {
         .iter()
         .map(|(word, named)| json!({"text": word, "must": true, "word": word, "named": named}))
         .collect();
-    json!({"company": "Maplewood", "title": "Backend Engineer", "wants": wants})
+    json!({"company": "Maplewood", "title": "Backend Engineer",
+        "does": "Sells garden tools", "problem": "Keep imports running", "wants": wants})
 }
 
 pub fn said(text: &str, names: &[&str]) -> Value {
@@ -193,33 +196,91 @@ pub fn edits(edits: Vec<Value>) -> Value {
     json!({"edits": edits, "stretched": [], "missing": []})
 }
 
-/// A page with a line for each highlight, in the highlight's own words.
+/// One point of a pitch, resting on these highlights.
+pub fn point(highlights: &[&Value], order: usize) -> Value {
+    json!({"point": "What was done", "highlights": highlights, "want": null, "order": order})
+}
+
+/// A pitch of these points under each entry.
+pub fn outlined(entries: Vec<(&Value, Vec<Value>)>) -> Value {
+    let outline: Vec<Value> = entries
+        .into_iter()
+        .map(|(entry, points)| json!({"entry": entry, "points": points}))
+        .collect();
+    json!({"reasons": ["Has done it before"], "outline": outline, "left_out": "Nothing."})
+}
+
+/// A point for each highlight, in the order of the record.
+pub fn pitch(request: &AiRequest) -> Value {
+    let record = read(request, "record");
+    let mut order = 0;
+    let entries = record.as_array().unwrap().iter().map(|e| {
+        let points = e["highlights"].as_array().unwrap().iter().map(|h| {
+            order += 1;
+            point(&[&h["id"]], order)
+        });
+        (&e["id"], points.collect())
+    });
+    outlined(entries.collect())
+}
+
+/// A page with a line for each point, in the words of its first highlight.
 pub fn draft(request: &AiRequest) -> Value {
-    let entries = read(request, "entries");
-    let lines: Vec<Value> = entries
+    let outline = read(request, "outline");
+    let lines: Vec<Value> = outline
         .as_array()
         .unwrap()
         .iter()
-        .flat_map(|e| e["highlights"].as_array().unwrap().clone())
-        .enumerate()
-        .map(|(rank, h)| {
-            let did = h["did"].as_str().unwrap();
-            json!({"highlight": h["id"], "long": did, "short": did, "rank": rank, "names": []})
+        .map(|p| {
+            let did = p["highlights"][0]["did"].as_str().unwrap();
+            json!({"id": p["id"], "text": did, "short": did, "names": []})
         })
         .collect();
     json!({"headline": said("Software Engineer", &[]),
         "summary": said("Builds services that hold up.", &[]),
-        "skills": [], "lines": lines, "stretched": [], "wants": [], "gaps": []})
+        "skills": [], "tech": [], "lines": lines, "stretched": [], "wants": [], "gaps": []})
+}
+
+/// A rewrite that changes nothing but these lines.
+pub fn rewritten(lines: Vec<Value>) -> Value {
+    json!({"headline": said("", &[]), "summary": said("", &[]), "skills": [], "tech": [],
+        "stretched": [], "lines": lines})
+}
+
+/// A line as a rewrite gives it, the same long and short.
+pub fn again(id: &str, text: &str, names: &[&str]) -> Value {
+    json!({"id": id, "text": text, "short": text, "names": names})
+}
+
+/// What someone new makes of a page: nothing to fault.
+pub fn cold(missing: &[&str]) -> Value {
+    json!({"call": true, "why": "Has done it", "lines": [], "same": [], "missing": missing})
+}
+
+/// A check that bears out all but these claims, each a line's id and words of it.
+pub fn truth(unsupported: &[(&str, &str)]) -> Value {
+    let claims: Vec<Value> = unsupported
+        .iter()
+        .map(|(id, words)| json!({"id": id, "words": words}))
+        .collect();
+    json!({ "unsupported": claims })
+}
+
+/// Whether a reading is the one by someone new, who is given the page.
+pub fn is_cold(request: &AiRequest) -> bool {
+    marked(request, "page").is_some()
 }
 
 fn usual(request: &AiRequest) -> Value {
     match request.purpose {
-        "wants" => wants(&[("Go", true)]),
+        "wants" => wants(&[("Go", true), ("Reliability", false), ("Ownership", false)]),
+        "pitch" => pitch(request),
         "write" => draft(request),
-        "judge" => json!({"remarks": [], "flags": [], "unsupported": []}),
+        "judge" if is_cold(request) => cold(&[]),
+        "judge" => truth(&[]),
         "change" => edits(vec![]),
-        // No line has more to tell, unless a test says so.
-        "fill" => json!({"lines": []}),
+        // Nothing is rewritten, unless a test says so.
+        "fill" => rewritten(vec![]),
         _ => nothing(),
     }
 }

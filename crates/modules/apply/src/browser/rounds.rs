@@ -718,3 +718,56 @@ fn a_pick_from_a_list_of_the_pages_own_names_the_list_and_the_option() {
         ]
     );
 }
+
+const SHORT: &str = "https://lnkd.in/dAbc123";
+
+fn notice(to: &str) -> Value {
+    let mut look = page(SHORT, "root\n  link \"Learn more\" [ref=1]");
+    look["text"] = json!(format!(
+        "This link will take you to a page that's not on LinkedIn\n{to}"
+    ));
+    look
+}
+
+/// A browser that shows `theirs` once it is sent to `marker`, and the notice until then. It
+/// counts the rounds it was given.
+fn noticing(marker: &str, notice: &Value, theirs: &Value) -> Stand {
+    let stand = Stand::new(notice.clone(), notice.clone());
+    let at = |name: &str| stand.folder.path().join(name);
+    fs::write(at("theirs"), format!("__TALARIA__{theirs}\n")).unwrap();
+    let script = format!(
+        "#!/bin/sh\necho . >> '{}'\nif grep -q '\"link\":\"{marker}'; then cat '{}'; else cat '{}'; fi\n",
+        at("rounds").display(),
+        at("theirs").display(),
+        at("look").display()
+    );
+    fs::write(at("ego"), script).unwrap();
+    stand
+}
+
+fn rounds_of(stand: &Stand) -> usize {
+    let rounds = fs::read_to_string(stand.folder.path().join("rounds"));
+    rounds.unwrap_or_default().lines().count()
+}
+
+#[test]
+fn a_notice_of_an_outward_link_is_followed_before_the_page_is_shown() {
+    let own = "https://careers.umbra.example/roles/backend";
+    let theirs = page(own, "root\n  textbox \"Name\" [ref=1]");
+    let mut stand = noticing(own, &notice(own), &theirs);
+    let (ok, text) = stand.say(&["page"], "");
+    assert!(ok, "{text}");
+    assert!(text.contains(&format!("Address: {own}")), "{text}");
+    assert!(!text.contains("not on LinkedIn"), "{text}");
+    assert_eq!(rounds_of(&stand), 2);
+}
+
+#[test]
+fn only_two_notices_in_a_row_are_followed() {
+    let again = "https://careers.umbra.example/again";
+    let mut stand = noticing("nowhere", &notice(again), &notice(again));
+    let (ok, text) = stand.say(&["page"], "");
+    assert!(ok, "{text}");
+    assert!(text.contains(&format!("Address: {SHORT}")), "{text}");
+    assert_eq!(rounds_of(&stand), 3);
+}

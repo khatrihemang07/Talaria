@@ -13,8 +13,9 @@ mod fit;
 mod page;
 mod world;
 
-pub(crate) use fit::{BEHIND, FULL_ROW, placed};
 pub use fit::{Fitted, fit, fit_in_look};
+pub(crate) use fit::{PROJECTS, placed};
+pub(crate) use page::rows;
 pub use page::{Drawn, draw};
 
 /// What stands on the page.
@@ -55,10 +56,13 @@ pub struct Block {
     pub head: Option<Head>,
     /// The head stays even when none of its lines has room, as a degree does.
     pub stays: bool,
-    /// It is a project: two of them are on the page before anything else competes for it.
+    /// It is a project: the two best ranked keep a line, and one shows three at most.
     pub project: bool,
-    /// Its section may be the main one, where every entry keeps a line: paid work and research.
-    pub leads: bool,
+    /// It is a job: its best line stays.
+    pub job: bool,
+    /// A line under the head, such as what was used there: on the page while the block has a
+    /// line, and gone with the last one.
+    pub tools: Option<Line>,
     /// Its lines.
     pub lines: Vec<Line>,
 }
@@ -96,7 +100,7 @@ pub struct Choice {
     pub place: (usize, usize),
     /// Wordings that say the same, longest first. At least one.
     pub wordings: Vec<String>,
-    /// 0 is the best line of the page.
+    /// Its place in the order of the page's lines: 0 is kept longest.
     pub rank: u32,
     /// It must be on the page, whatever its rank.
     pub pinned: bool,

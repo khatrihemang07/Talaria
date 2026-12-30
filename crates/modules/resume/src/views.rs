@@ -417,7 +417,9 @@ pub(crate) fn page(run: &Run, id: &str) -> Result<ResumePage, AppError> {
         let mut spare: Vec<&Written> = content
             .lines
             .iter()
-            .filter(|l| l.id != HEADLINE && !shown(&l.id) && !l.removed && !l.wordings.is_empty())
+            // A line of what was used goes and comes with its entry: it is not offered.
+            .filter(|l| l.id != HEADLINE && !l.is_tools() && !shown(&l.id))
+            .filter(|l| !l.removed && !l.wordings.is_empty())
             .collect();
         spare.sort_by_key(|l| l.rank);
         let change = page.change.as_ref().map(|change| {

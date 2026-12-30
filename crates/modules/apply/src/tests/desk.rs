@@ -772,6 +772,7 @@ fn the_companys_own_version_leads_and_says_where_it_differs() {
             page: "Umbra. The company's words.".into(),
             reading: Some(theirs.clone()),
             same_job: true,
+            describes: true,
             ..Posting::default()
         });
         fill(desk, vec![name()]);
@@ -791,6 +792,64 @@ fn the_companys_own_version_leads_and_says_where_it_differs() {
     assert_eq!(job["posting"]["site"], "careers.umbra.example");
     assert_eq!(job["posting"]["original"], "The company's words.");
     assert_eq!(job["posting"]["differences"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn the_companys_form_replaces_nothing_of_the_description_read_first() {
+    let world = World::ready();
+    let read = |site: &str, words: &str| Reading {
+        site: site.into(),
+        summary: words.into(),
+        original: words.into(),
+        ..Reading::default()
+    };
+    let board = read("linkedin.example", "The board's words.");
+    let form = read("careers.umbra.example", "Name. Email. Upload your CV.");
+    *world.fake.read.lock().unwrap() = Arc::new(move |_| Posting {
+        title: "Backend".into(),
+        company: "Talent Partners".into(),
+        description: "The board's words.".into(),
+        reading: Some(board.clone()),
+        describes: true,
+        ..Posting::default()
+    });
+    world.attempt(move |_, desk, _| {
+        assert_eq!(landed(desk, OWN), Gate::Go);
+        assert!(desk.wants_version(OWN));
+        desk.version(Posting {
+            company: "Umbra".into(),
+            number: Some("R-71".into()),
+            description: "Name. Email. Upload your CV.".into(),
+            page: "Umbra. Name. Email. Upload your CV.".into(),
+            country: "France".into(),
+            reading: Some(form.clone()),
+            same_job: true,
+            ..Posting::default()
+        });
+        fill(desk, vec![name()]);
+    });
+    world.act(
+        "limits_save",
+        json!({"maxYears": null, "places": ["India"], "remote": true, "graduationYear": null}),
+    );
+    world.act(
+        "add",
+        json!({"links": BOARD, "review": false, "tailor": false, "resume": null, "start": true}),
+    );
+    world.run();
+    let id = until(|| {
+        let rows = world.query("list", json!({"stage": "applied"}))["rows"].clone();
+        rows[0]["id"].as_str().map(str::to_owned)
+    });
+    let job = world.job(&id);
+    assert_eq!(job["row"]["company"], "Umbra");
+    assert_eq!(job["posting"]["site"], "linkedin.example");
+    assert_eq!(job["posting"]["original"], "The board's words.");
+    assert!(
+        !did(&job).contains("company's own version"),
+        "{}",
+        did(&job)
+    );
 }
 
 #[test]
@@ -859,6 +918,7 @@ fn asking_years(years: u32) -> Posting {
             ..Reading::default()
         }),
         same_job: true,
+        describes: true,
         ..Posting::default()
     }
 }

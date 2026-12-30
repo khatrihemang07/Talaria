@@ -5,7 +5,7 @@
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
   import { grow } from '../../shell/grow';
-  import { acts, OPEN, type PageRead, readFile, saveKey } from './adapter';
+  import { acts, NEW_TAILOR, OPEN, type PageRead, readFile, saveKey, tailorKey } from './adapter';
   import { inSight } from './inline';
   import { changer } from './change.svelte';
   import Drawing from './Drawing.svelte';
@@ -31,14 +31,14 @@
   const nice = $derived(page?.wants.filter((w) => !w.must) ?? []);
 
   /**
-   * The three rows a page being made goes through, the same from start to end so that nothing
+   * The four rows a page being made goes through, the same from start to end so that nothing
    * moves. What the engine names beside them is part of the writing.
    */
   const makingSteps = $derived.by(() => {
     const note = page?.note || 'Waiting';
-    const rows = [page?.posting ? 'Reading what the job wants' : 'Thinking about the role', 'Writing', 'The reviewer is reading it'];
-    const reviewing = note === rows[2] || /^(Fixing|Checking) /.test(note);
-    const at = note === 'Waiting' || note === rows[0] ? 0 : reviewing ? 2 : 1;
+    const rows = [page?.posting ? 'Reading what the job wants' : 'Thinking about the role', 'Deciding what to argue', 'Writing', 'Someone new to it is reading it'];
+    const reviewing = note === rows[3] || /^(Rewriting|Checking) /.test(note);
+    const at = note === 'Waiting' || note === rows[0] ? 0 : note === rows[1] ? 1 : reviewing ? 3 : 2;
     return rows.map((label, i) => ({
       label: i === at ? note : label,
       done: i < at,
@@ -86,6 +86,14 @@
     if (await changing.run(acts.changeSay(page.id, say.trim()), asked))
       host.setDraft(sayKey, undefined);
   }
+  /** The tailoring form with this posting in it, to say more and ask anew. */
+  function reword() {
+    if (!page) return;
+    host.setDraft(tailorKey('company'), page.company || undefined);
+    host.setDraft(tailorKey('title'), page.name || undefined);
+    host.setDraft(tailorKey('posting'), page.posting || undefined);
+    app.modal.open({ module: 'resume', id: NEW_TAILOR });
+  }
   const ICON = { shown: 'check', stretched: 'near', gap: 'alert' } as const;
 </script>
 
@@ -126,6 +134,7 @@
         <div class="r-making" role="alert">
           <b>This resume could not be made</b>
           <p>{page.note}</p>
+          {#if page.posting}<div class="actions"><button type="button" class="btn" onclick={reword}>Change the posting</button></div>{/if}
         </div>
       {:else if page.note}
         <p class="err" role="alert">{page.note}</p>

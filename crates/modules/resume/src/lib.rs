@@ -15,7 +15,6 @@ mod check;
 mod contracts;
 mod draft;
 mod edit;
-mod fill;
 #[cfg(feature = "invented")]
 mod invented;
 mod make;
@@ -24,7 +23,10 @@ mod model;
 mod number;
 mod offer;
 pub mod paper;
+mod pitch;
+mod read;
 mod repo;
+mod rewrite;
 mod run;
 mod setup;
 mod sheet;
@@ -105,8 +107,9 @@ impl Module for Resume {
                 purpose("tell", "Taking in what you told"),
                 purpose("repo", "Reading repositories"),
                 purpose("wants", "Reading what a job wants"),
+                purpose("pitch", "Deciding what to argue"),
                 purpose("write", "Writing resumes"),
-                purpose("fill", "Fixing lines"),
+                purpose("fill", "Rewriting a page"),
                 purpose("judge", "Reviewing resumes"),
                 purpose("change", "Changes you asked for"),
             ],

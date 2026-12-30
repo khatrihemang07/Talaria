@@ -176,8 +176,12 @@ _Avoid_: Role resume, base resume, master resume
 A one-page resume for one posting.
 _Avoid_: Custom resume
 
+**Pitch**:
+What a resume argues, decided before it is written: the reasons to call, and the points under each entry, in the order they convince.
+_Avoid_: Outline on its own, strategy, plan
+
 **Reviewer**:
-The second reading of a resume by AI, as the recruiter for the job: it flags the lines to fix and the claims a highlight does not bear out, then reads what was changed.
+The readings of a written resume by AI: one as someone hiring who has never heard of the person and sees only the job and the page, one checking that the highlights bear out every line.
 _Avoid_: Judge, critic, grader
 
 **Gap**:

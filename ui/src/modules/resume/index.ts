@@ -28,6 +28,7 @@ import {
   pageId,
   type ResumeData,
   saveKey,
+  tailorKey,
   tellId,
 } from './adapter';
 import EntryBody from './EntryBody.svelte';
@@ -326,7 +327,7 @@ function kind(data: ResumeData, id: string): ItemView | null {
 }
 
 function tailor(data: ResumeData, { drafts }: ItemContext): ItemView {
-  const key = (name: string) => `resume:tailor:${name}`;
+  const key = tailorKey;
   const keys = {
     company: key('company'),
     title: key('title'),
