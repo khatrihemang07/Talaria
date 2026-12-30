@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
+  import { slide } from 'svelte/transition';
   import Activity from '../home/Activity.svelte';
   import Home from '../home/Home.svelte';
   import type { Client } from '../lib/client/client';
@@ -22,6 +23,7 @@
   import Panel from './Panel.svelte';
   import Fab from './Fab.svelte';
   import ModuleScreen from './ModuleScreen.svelte';
+  import { calm } from './motion';
   import NoEngine from './NoEngine.svelte';
   import { scrollingBars } from './scrolling';
   import Shortcuts from './Shortcuts.svelte';
@@ -117,6 +119,43 @@
   $effect(() => {
     if (app.away || app.error) return untrack(() => app.recheck());
   });
+
+  /** How long a saved copy stands unchecked before that is said. */
+  const UNSAID = 1500;
+  $effect(() => {
+    if (!app.unchecked) return;
+    const timer = setTimeout(() => {
+      app.overdue = true;
+    }, UNSAID);
+    return () => {
+      clearTimeout(timer);
+      app.overdue = false;
+    };
+  });
+
+  /** One banner for both: the Mac turning out to be away changes its words, not its place. */
+  const waitingOnMac = $derived(app.isCompanion && app.explains);
+  let mark = $state<HTMLElement>();
+  let banner = false;
+  // Coming or going, it leaves what is read below it where it was, unless it is itself in view.
+  $effect.pre(() => {
+    const changed = waitingOnMac !== banner;
+    banner = waitingOnMac;
+    const at = mark;
+    if (!changed || !at || !scroller) return;
+    const before = at.getBoundingClientRect().top;
+    if (before >= scroller.getBoundingClientRect().top) return;
+    const box = scroller;
+    void tick().then(() => {
+      if (at.isConnected) box.scrollTop += at.getBoundingClientRect().top - before;
+    });
+  });
+
+  /** It folds away where it can be seen to; out of sight it simply goes. */
+  function fold(node: Element) {
+    const seen = !!scroller && node.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top;
+    return slide(node, { duration: seen && !calm() ? 160 : 0 });
+  }
 
   const back = backHistory(app);
   $effect(() => {
@@ -222,13 +261,17 @@
       {#if phone && !app.fills}<Band {mainWidth} {mainHeight} />{/if}
       <div id="col">
         {#if ready}
-          {#if app.away && app.isCompanion}
-            <div class="banner" role="status">
-              <span class="grow"><b>Your Mac is not answering.</b> Showing what was here {app.age}. Changes are off.</span>
-              <div class="actions">
-                <button type="button" class="btn" onclick={() => app.tryAgain()}>Try again</button>
-                <button type="button" class="btn plain" onclick={() => app.open({ kind: 'why' })}>Why?</button>
-              </div>
+          {#if waitingOnMac}
+            <div class="banner" role="status" out:fold>
+              {#if app.away}
+                <span class="grow"><b>Your Mac is not answering.</b> Showing what was here {app.age}. Changes are off.</span>
+                <div class="actions">
+                  <button type="button" class="btn" onclick={() => app.tryAgain()}>Try again</button>
+                  <button type="button" class="btn plain" onclick={() => app.open({ kind: 'why' })}>Why?</button>
+                </div>
+              {:else}
+                <span class="grow"><b>Checking with your Mac.</b> Showing what was here {app.age}. Changes are off until it answers.</span>
+              {/if}
             </div>
           {:else if app.away}
             <div class="banner" role="status">
@@ -236,6 +279,7 @@
               <button type="button" class="btn" onclick={() => app.refresh()}>Retry</button>
             </div>
           {/if}
+          <div bind:this={mark}></div>
           {#if app.engine?.notice && app.screen === 'home'}
             <div class="banner" role="status"><span class="grow">{app.engine.notice}</span></div>
           {/if}

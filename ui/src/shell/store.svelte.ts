@@ -183,6 +183,8 @@ export class App {
   away = $state(false);
   /** What is shown is a saved copy, and the Mac has not yet answered for this start. */
   unchecked = $state(false);
+  /** It has been unchecked for long enough to be worth saying. */
+  overdue = $state(false);
   /** When what is shown was read, and the time now; both matter only while offline. */
   lastRead = $state(0);
   clock = $state(0);
@@ -333,6 +335,10 @@ export class App {
   /** Changes are off. */
   get offline(): boolean {
     return this.away || this.unchecked;
+  }
+  /** Why changes are off is said: the usual half second of checking is not. */
+  get explains(): boolean {
+    return this.away || (this.unchecked && this.overdue);
   }
 
   /** Ask again while the last read failed and someone is looking. Returns a stop function. */
@@ -599,7 +605,8 @@ export class App {
       if (typeof (data as { readAt?: unknown }).readAt === 'number')
         got.data[id] = { ...(data as object), readAt: oldest };
     this.unchecked = true;
-    this.lastRead = this.clock = oldest;
+    this.lastRead = oldest;
+    this.clock = Date.now();
     // What was not saved of is loading until the Mac has answered for it.
     this.#unread = got.modules.filter((m) => !(m.id in got.data)).map((m) => m.id);
     this.#show(got, true);
@@ -897,7 +904,8 @@ export class App {
 
   /** Why a change was not made. */
   get offlineReason(): string {
-    if (!this.away && this.unchecked) return 'Still checking with your Mac. Try again in a moment.';
+    if (!this.explains && this.unchecked)
+      return 'Still checking with your Mac. Try again in a moment.';
     return this.isCompanion ? 'Changes are off until your Mac answers.' : OFFLINE_REASON;
   }
 
