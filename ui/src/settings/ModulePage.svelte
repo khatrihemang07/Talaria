@@ -152,7 +152,7 @@
 
 {#if info}
 <div class="pagebody" bind:this={page}>
-  {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{:else if off}<p class="sub" role="status">{app.updateLine(app.nameOf(id))}</p>{/if}
+  {#if app.away}<p class="sub" role="status">{app.offlineReason}</p>{:else if !app.offline && off}<p class="sub" role="status">{app.updateLine(app.nameOf(id))}</p>{/if}
   {#if !subpage}
     <div class="group">
       <Row name={moduleRow(info.name)} help={info.description}>

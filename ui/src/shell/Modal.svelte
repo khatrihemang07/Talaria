@@ -22,7 +22,7 @@
   const why = $derived(
     locked
       ? `Update Talaria on ${app.updateLine('').includes('your Mac') ? 'your Mac' : `this ${app.noun}`} to change this.`
-      : app.offline
+      : app.away
         ? app.offlineReason
         : '',
   );

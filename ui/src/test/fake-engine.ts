@@ -655,7 +655,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   let down = false;
   let lost: { code: string; message: string } | null = null;
   let frozen: Promise<void> | null = null;
-  let changed = () => {};
+  let changed: (modules?: string[] | null) => void = () => {};
   let checking = () => {};
   let silent = () => {};
 
@@ -736,7 +736,7 @@ export function fakeEngine(options: FakeOptions = {}) {
       return () => {};
     },
     subscribe(onChange) {
-      changed = onChange;
+      changed = (modules = null) => onChange(modules);
       return () => {};
     },
   };
@@ -837,7 +837,7 @@ export function fakeEngine(options: FakeOptions = {}) {
       down = false;
     },
     /** Signal that something changed, as the engine does. */
-    changed: () => changed(),
+    changed: (modules: string[] | null = null) => changed(modules),
     /** Stop answering without saying so. */
     drop() {
       down = true;

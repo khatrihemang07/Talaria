@@ -115,7 +115,7 @@
   });
 
   $effect(() => {
-    if (app.offline || app.error) return untrack(() => app.recheck());
+    if (app.away || app.error) return untrack(() => app.recheck());
   });
 
   const back = backHistory(app);
@@ -222,7 +222,7 @@
       {#if phone && !app.fills}<Band {mainWidth} {mainHeight} />{/if}
       <div id="col">
         {#if ready}
-          {#if app.offline && app.isCompanion}
+          {#if app.away && app.isCompanion}
             <div class="banner" role="status">
               <span class="grow"><b>Your Mac is not answering.</b> Showing what was here {app.age}. Changes are off.</span>
               <div class="actions">
@@ -230,7 +230,7 @@
                 <button type="button" class="btn plain" onclick={() => app.open({ kind: 'why' })}>Why?</button>
               </div>
             </div>
-          {:else if app.offline}
+          {:else if app.away}
             <div class="banner" role="status">
               <span class="grow"><b>Could not reach the engine.</b> Showing what was last known, from {app.age}. Changes are off.</span>
               <button type="button" class="btn" onclick={() => app.refresh()}>Retry</button>

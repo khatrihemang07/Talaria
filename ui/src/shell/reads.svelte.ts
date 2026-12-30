@@ -44,10 +44,11 @@ export class ItemReads {
     });
   }
 
-  /** Something changed: read what is held again. */
-  refresh() {
+  /** Something changed: read what is held again, of the modules named or of all. */
+  refresh(modules: string[] | null = null) {
     untrack(() => {
-      for (const key of this.#held.keys()) void this.#read(key);
+      for (const key of this.#held.keys())
+        if (!modules || modules.includes(refOf(key).module)) void this.#read(key);
     });
   }
 

@@ -168,6 +168,13 @@ export class ModalController {
       waiting?: string;
     } = {},
   ) {
+    // Asked for before its module was read: opened once it has been.
+    if (this.app.pending(ref.module)) {
+      void this.app.whenRead().then(() => {
+        if (!this.app.pending(ref.module)) this.open(ref, options);
+      });
+      return;
+    }
     const key = keyOf(ref);
     const asked = options.keys;
     const source = asked ? () => asked().map((id) => keyOf({ module: ref.module, id })) : null;
@@ -193,7 +200,7 @@ export class ModalController {
       // Said only where the item could not be read: the screen may still list it.
       if (this.app.locked(ref.module)) {
         this.app.toasts.show(this.app.updateLine(this.app.nameOf(ref.module)));
-      } else if (this.app.offline) this.app.toasts.show('That is not in the saved copy.');
+      } else if (this.app.away) this.app.toasts.show('That is not in the saved copy.');
       else if (options.list === 'activity') this.app.toasts.show('That is no longer there.');
       return;
     }

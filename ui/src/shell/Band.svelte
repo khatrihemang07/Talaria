@@ -17,9 +17,11 @@
   const home = $derived(!activity && (app.screen === 'home' || !app.places.includes(app.screen)));
   const ui = $derived(home ? undefined : app.ui(app.screen));
   const page = $derived(app.page);
-  const Tools = $derived(page || !ready || !app.isOn(app.screen) ? undefined : ui?.tools);
+  const pending = $derived(app.pending(app.screen));
+  const Tools = $derived(page || !ready || pending || !app.isOn(app.screen) ? undefined : ui?.tools);
   const view = $derived(
     ui &&
+      !pending &&
       app.isOn(app.screen) &&
       !app.broken[app.screen] &&
       !(app.locked(app.screen) && !app.data[app.screen]) &&

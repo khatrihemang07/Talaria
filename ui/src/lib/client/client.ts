@@ -1,5 +1,5 @@
 import type { Api, ErrorCode } from './bindings';
-import type { DeviceInfo, PairControls, Saved, Transport } from './transport';
+import type { DeviceInfo, OnChange, PairControls, Saved, Transport } from './transport';
 
 /** The one error the interface handles. `message` is written for the user. */
 export class ApiError extends Error {
@@ -26,7 +26,7 @@ function toApiError(error: unknown): ApiError {
 export type Client = {
   call<M extends keyof Api>(method: M, params: Api[M]['params']): Promise<Api[M]['result']>;
   /** Calls `onChange` when what is on screen may be stale. Returns a stop function. */
-  subscribe(onChange: () => void): () => void;
+  subscribe(onChange: OnChange): () => void;
   /** The first frame is on screen. */
   shown(): void;
   /** The device the interface runs on. */

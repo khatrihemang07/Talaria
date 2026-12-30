@@ -95,7 +95,7 @@
   {:else}
     {#if !activity.loaded}
       <p class="quiet" role="status">
-        {app.offline ? 'Activity can be read when your Mac answers.' : activity.failed || 'Reading Activity'}
+        {app.away ? 'Activity can be read when your Mac answers.' : activity.failed || 'Reading Activity'}
       </p>
     {:else if activity.filtered}
       <div class="empty">

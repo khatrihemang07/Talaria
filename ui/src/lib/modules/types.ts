@@ -343,7 +343,8 @@ export type UiModule<Data = unknown> = {
   /** Read the module's data through `module_query`. */
   load(
     query: (name: string, input?: unknown) => Promise<unknown>,
-    view?: { filter: string; pages: number; state?: unknown },
+    /** `saved`: the answers are a saved copy's, so nothing may be done on the word of them. */
+    view?: { filter: string; pages: number; state?: unknown; saved?: boolean },
   ): Promise<Data>;
   /** The engine does the filtering and the paging, so changing either reads again. */
   queried?: boolean;

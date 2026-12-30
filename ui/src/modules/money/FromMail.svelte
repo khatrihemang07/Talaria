@@ -55,7 +55,7 @@
 </script>
 
 {#if !mail}
-  <p class="sub" role="status">{app.offline ? 'Shown when your Mac answers.' : 'Reading'}</p>
+  <p class="sub" role="status">{app.away ? 'Shown when your Mac answers.' : 'Reading'}</p>
 {:else}
   <div class="group">
     <Row name={SETTING.moneyFromMail} help={[help, why].filter(Boolean).join(' ')} quiet>

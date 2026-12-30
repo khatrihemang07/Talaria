@@ -78,14 +78,14 @@ export const sentBy = (token: string) => token.slice(token.indexOf(':') + 1);
 
 export async function load(
   query: Query,
-  view: { pages: number; state?: unknown } = { pages: 1 },
+  view: { pages: number; state?: unknown; saved?: boolean } = { pages: 1 },
 ): Promise<MailData> {
   const state = (view.state ?? {}) as View;
   const place = state.place ?? 'inbox';
   const q = place === 'search' ? (state.q ?? '').trim() : '';
   const overview = await queries.overview(query);
   // Disconnected, or its data removed: nothing about that mail is kept here either.
-  if (overview.mailbox.status.state === 'disconnected') {
+  if (overview.mailbox.status.state === 'disconnected' && !view.saved) {
     forget();
     localStorage.removeItem('talaria.drafts');
   }
