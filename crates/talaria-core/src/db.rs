@@ -29,7 +29,8 @@ fn connect(path: &Path, kind: &Kind) -> rusqlite::Result<Connection> {
     let db = Connection::open(path)?;
     db.busy_timeout(BUSY)?;
     db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-    db.execute_batch("PRAGMA secure_delete = ON")?;
+    // Both hold little, and SQLite would keep up to 2 MB of each in memory.
+    db.execute_batch("PRAGMA secure_delete = ON; PRAGMA cache_size = -256")?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version > kind.version {
         return Err(damaged());
