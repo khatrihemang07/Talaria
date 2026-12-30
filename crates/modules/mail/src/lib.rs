@@ -6,7 +6,7 @@ use serde_json::Value;
 use talaria_core::api::read;
 use talaria_core::{
     AiPurpose, AppError, Change, ChoiceOption, HomeContribution, Manifest, Module, ModuleContext,
-    OfferWork, SettingControl, SettingDef,
+    OfferWork, SettingControl, SettingDef, SettingValue,
 };
 
 mod about;
@@ -279,6 +279,14 @@ impl Module for Mail {
             about::ABOUT | about::PLACED => about::ready(self.running()?),
             _ => handover::ready(self.running()?),
         }
+    }
+
+    fn check_setting(&self, _: &str, _: &SettingValue) -> Result<(), AppError> {
+        // Mail refuses no value; the workers are told that one is on its way.
+        if let Some(run) = &self.run {
+            run.look_again();
+        }
+        Ok(())
     }
 
     fn home(&self) -> Result<HomeContribution, AppError> {

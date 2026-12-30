@@ -538,8 +538,12 @@ pub(crate) fn drop_codes(
         let state: String = r.get(4)?;
         if !good(section.as_deref(), &state, r.get(5)?) {
             let mut facts: Vec<(String, String)> = json(r.get(2)?);
+            let held = facts.len();
             facts.retain(|(label, _)| !label.eq_ignore_ascii_case("code"));
-            gone.push((r.get::<_, String>(0)?, r.get::<_, String>(1)?, text(&facts)));
+            // A row written as it was still counts as a change, and wakes the workers.
+            if facts.len() < held {
+                gone.push((r.get::<_, String>(0)?, r.get::<_, String>(1)?, text(&facts)));
+            }
         }
     }
     for (address, thread, facts) in gone {
