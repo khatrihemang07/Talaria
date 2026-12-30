@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use common::{Line, World, harbour};
+use common::{Line, World, answer, harbour, section};
 use serde_json::{Value, json};
 
 const MONTHS: u32 = 10;
@@ -41,6 +41,15 @@ fn text(month: u32, n: u32) -> String {
         2 => format!("NEFT*HARB0000001*N{id:012}*{who} {shop}"),
         3 => format!("ACH/{who} {shop}/{id}"),
         _ => format!("{id:012} UPI/{id:012}/lunch/pip{shop}@okharbour/Harbour"),
+    }
+}
+
+fn card_text(n: u32) -> String {
+    let shop = n % 89;
+    match n % 3 {
+        0 => format!("UPI-{n:012}-ZORBA TRADERS {shop} IN"),
+        1 => format!("QUILL PAPER CO {shop} SPRINGFIELD IN"),
+        _ => format!("MARIGOLD CAFE {shop} {n}"),
     }
 }
 
@@ -76,6 +85,24 @@ fn make() {
         let o = w.overview();
         o["reading"]["now"].is_null() && o["reading"]["waiting"] == 0
     });
+    // A card's rows are read by patterns of their own.
+    let rows: Vec<(String, String)> = (0..ROWS)
+        .map(|n| (format!("2026-10-{:02}", 1 + n % 28), card_text(n)))
+        .collect();
+    let lines: Vec<Line> = rows
+        .iter()
+        .map(|r| (r.0.as_str(), r.1.as_str(), -250, ""))
+        .collect();
+    let card = section(
+        "Harbour Card",
+        "card",
+        "XXXXXXXXXXXX9012",
+        "2026-10-01",
+        "2026-10-28",
+        &lines,
+    );
+    w.add("card.pdf", &answer(vec![card]));
+    w.accept();
     w.keep(&folder());
 }
 
@@ -86,10 +113,10 @@ fn footprint() -> String {
         .unwrap();
     String::from_utf8_lossy(&out.stdout)
         .lines()
-        .find(|line| line.contains("Footprint:"))
-        .unwrap_or_default()
-        .trim()
-        .to_owned()
+        .map(str::trim)
+        .filter(|line| line.starts_with("phys_footprint"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn timed<T>(what: impl FnOnce() -> T) -> (T, Duration) {

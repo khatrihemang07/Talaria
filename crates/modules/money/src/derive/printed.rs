@@ -1,6 +1,7 @@
 //! Reading one printed row: what it is, and the name, UPI ID and words it carries. The shapes
 //! banks print are data in `formats.toml`.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -96,18 +97,19 @@ struct Raw {
     format: Vec<Shape>,
 }
 
-/// The shapes of one kind of statement, tried in one pass.
+/// The shapes of one kind of statement, tried in one pass. A shape's own pattern is compiled
+/// when the set first says it matches: most match no row, and together they take the most.
 struct Shapes {
     set: RegexSet,
-    each: Vec<(Regex, &'static Shape)>,
+    each: Vec<(OnceCell<Option<Regex>>, &'static Shape)>,
 }
 
 struct Formats {
     strip: Vec<Regex>,
     account: Option<Regex>,
     holder: Option<Regex>,
-    bank: Shapes,
-    card: Shapes,
+    bank: OnceCell<Shapes>,
+    card: OnceCell<Shapes>,
 }
 
 fn raw() -> &'static Raw {
@@ -123,13 +125,13 @@ fn one(pattern: &str) -> Option<Regex> {
 }
 
 fn shapes(on: &str) -> Shapes {
-    let each: Vec<(Regex, &Shape)> = raw()
+    let each: Vec<(OnceCell<Option<Regex>>, &Shape)> = raw()
         .format
         .iter()
         .filter(|shape| shape.on.as_deref().is_none_or(|only| only == on))
-        .filter_map(|shape| Some((one(&shape.re)?, shape)))
+        .map(|shape| (OnceCell::new(), shape))
         .collect();
-    let set = RegexSetBuilder::new(each.iter().map(|(re, _)| re.as_str()))
+    let set = RegexSetBuilder::new(each.iter().map(|(_, shape)| shape.re.as_str()))
         .case_insensitive(true)
         .build()
         .unwrap_or_else(|_| RegexSet::empty());
@@ -137,14 +139,15 @@ fn shapes(on: &str) -> Shapes {
 }
 
 impl Formats {
-    /// Compiled for one pass and let go: compiled, they take some 20 MB.
+    /// Compiled for one pass and let go. What they take for that moment mostly stays with the
+    /// allocator, so a side's shapes wait until one of its rows is read.
     fn new() -> Self {
         Self {
             strip: raw().strip.iter().filter_map(|p| one(p)).collect(),
             account: one(&raw().account),
             holder: one(&raw().holder),
-            bank: shapes("bank"),
-            card: shapes("card"),
+            bank: OnceCell::new(),
+            card: OnceCell::new(),
         }
     }
 }
@@ -274,7 +277,11 @@ impl Formats {
                 text.replace_range(range, "");
             }
         }
-        let shapes = if card { &self.card } else { &self.bank };
+        let shapes = if card {
+            self.card.get_or_init(|| shapes("card"))
+        } else {
+            self.bank.get_or_init(|| shapes("bank"))
+        };
         let matched = shapes.set.matches(&text);
         let mut matched = matched.iter().filter_map(|i| shapes.each.get(i));
         let Some(first) = matched.next() else {
@@ -335,8 +342,9 @@ fn instalment(number: Option<String>, of: Option<String>) -> Option<Instalment> 
 }
 
 /// What one shape that matches the text says of it.
-fn read((re, shape): &(Regex, &'static Shape), text: &str) -> Parsed {
-    let Some(found) = re.captures(text) else {
+fn read((re, shape): &(OnceCell<Option<Regex>>, &'static Shape), text: &str) -> Parsed {
+    let re = re.get_or_init(|| one(&shape.re)).as_ref();
+    let Some(found) = re.and_then(|re| re.captures(text)) else {
         return Parsed::default();
     };
     let group = |name: &str| {
@@ -380,9 +388,14 @@ fn read((re, shape): &(Regex, &'static Shape), text: &str) -> Parsed {
 mod tests {
     use super::*;
 
+    /// A pattern that does not compile would only show as rows it never reads: each is compiled
+    /// here, since a pass compiles those alone that a row asks for.
     #[test]
     fn every_shipped_shape_is_read() {
-        let read = shapes("bank").each.len() + shapes("card").each.len();
+        for shape in &raw().format {
+            assert!(one(&shape.re).is_some(), "{}", shape.re);
+        }
+        let read = shapes("bank").set.len() + shapes("card").set.len();
         let shared = raw().format.iter().filter(|s| s.on.is_none()).count();
         assert!(shared > 0);
         assert_eq!(read, raw().format.len() + shared);
