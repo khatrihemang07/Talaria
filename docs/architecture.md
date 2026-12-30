@@ -92,7 +92,7 @@ The app targets SDK 36 and reaches the Mac over the home network without asking.
 
 ## AI
 
-Connections, the default and each module's choice belong to the engine and live in the `[ai]` table of the settings file. Core only knows the `AiRunner` trait; `talaria-ai` implements it and the host passes it in with `Engine::with_ai`.
+Connections, the default and each module's choice belong to the engine and live in the `[ai]` table of the settings file. Core only knows the `AiRunner` trait; `talaria-ai` implements it and the host passes it in with `Engine::open_with_ai`.
 
 A module asks with `ctx.ai().ask(request, done)`. It returns at once and `done` is called once, on another thread, with the answer or a readable reason. Never wait for AI inside `act` or `query`: the module's lock is held there. An `ai` error is kept in Activity as a failure, but does not mark the module as failed. At most two requests that may only answer run at a time, and beside them one with full access, so a long piece of work neither holds up a quick answer nor waits behind it. Turning a module off stops its own.
 
