@@ -31,7 +31,7 @@
           if (pageOf === id) got = read;
           failed = '';
         },
-        (error) => (failed = app.offline ? 'Shown when your Mac answers.' : messageOf(error)),
+        (error) => (failed = app.away ? 'Shown when your Mac answers.' : messageOf(error)),
       );
     });
   });

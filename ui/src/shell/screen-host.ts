@@ -19,7 +19,7 @@ export function screenHost(app: App, module: string): ScreenHost {
         const mac = app.updateLine('').includes('your Mac');
         return `Update Talaria on ${mac ? 'your Mac' : `this ${app.noun}`} to change this.`;
       }
-      return app.offline ? app.offlineReason : '';
+      return app.away ? app.offlineReason : '';
     },
     get onEngine() {
       return app.device.role === 'engine';

@@ -124,7 +124,7 @@
     </section>
   {/each}
   {#if view.loading}
-    <p class="quiet" role="status">{app.offline ? 'That is not in the saved copy.' : view.loading}</p>
+    <p class="quiet" role="status">{app.away ? 'That is not in the saved copy.' : view.loading}</p>
   {:else if view.sections.every((s) => !s.rows.length)}
     <div class="empty">
       <h2>{view.empty.title}</h2>

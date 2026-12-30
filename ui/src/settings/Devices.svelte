@@ -16,16 +16,16 @@
   /** While the Mac is away a list never read is still shown, as the Mac and what is off. */
   const view = $derived(
     devices.view ??
-      (app.offline
+      (app.away
         ? { devices: [], browser: { enabled: false, state: 'off' as const, address: null } }
         : null),
   );
   const mac = $derived(app.isCompanion ? app.engineName : (app.engine?.deviceName ?? 'This Mac'));
-  const link = $derived(app.offline ? 'Not answering.' : app.isCompanion ? 'Connected.' : 'This device.');
+  const link = $derived(app.away ? 'Not answering.' : app.isCompanion ? 'Connected.' : 'This device.');
   /** Whether it can do the work, and what it lacks. */
   const readiness = $derived.by(() => {
     const s = app.engine?.status;
-    if (app.offline) return '';
+    if (app.away) return '';
     if (s?.state !== 'missing') return 'Ready.';
     return `Not ready. Needs ${s.prerequisites.filter((p) => !p.met).map((p) => p.label).join(', ')}.`;
   });
@@ -73,7 +73,7 @@
     </div>
   {/if}
 {:else}
-  {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{/if}
+  {#if app.away}<p class="sub" role="status">{app.offlineReason}</p>{/if}
   <div class="group">
     <div class="set" data-set={SETTING.engine} {@attach found(app, SETTING.engine)}>
       <span class="tile grey" aria-hidden="true"><Icon name="mac" /></span>

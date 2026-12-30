@@ -29,7 +29,7 @@
 
   /** How the account stands, and what about it needs the user. */
   const standing = $derived.by(() => {
-    if (!box) return app.offline ? 'Shown when your Mac answers.' : 'Reading';
+    if (!box) return app.away ? 'Shown when your Mac answers.' : 'Reading';
     const { status, address, checkedAt } = box;
     if (status.state === 'disconnected') {
       return status.reason ? `Not connected. ${status.reason}` : 'Not connected';
@@ -99,7 +99,7 @@
   <div class="group google" data-set={SETTING.google} bind:this={panel}>
     <h3 class="sr">Google account</h3>
     {#if !box}
-      <p class="sub" role="status">{app.offline ? 'Shown when your Mac answers.' : 'Reading'}</p>
+      <p class="sub" role="status">{app.away ? 'Shown when your Mac answers.' : 'Reading'}</p>
     {:else if kind === 'disconnected' || kind === 'signed_out'}
       {#if box.status.state === 'signed_out'}
         <p><b>Signed out</b>{#if box.address} of {box.address}{/if}. {box.status.reason}</p>

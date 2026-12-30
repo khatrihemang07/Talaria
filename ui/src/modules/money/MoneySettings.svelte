@@ -54,7 +54,7 @@
 {#if subpage === 'mail'}
   <FromMail {host} />
 {:else if !h || !summary}
-  <p class="sub" role="status">{app.offline ? 'Shown when your Mac answers.' : 'Reading'}</p>
+  <p class="sub" role="status">{app.away ? 'Shown when your Mac answers.' : 'Reading'}</p>
   {#if !subpage}{@render rest?.([MAIL_SETTING])}{/if}
 {:else if subpage === 'accounts'}
   <Accounts accounts={h.accounts} {host} />

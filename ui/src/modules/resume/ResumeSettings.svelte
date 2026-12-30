@@ -28,7 +28,7 @@
 </script>
 
 {#if !read || !summary}
-  <p class="sub" role="status">{app.offline ? 'Shown when your Mac answers.' : 'Reading'}</p>
+  <p class="sub" role="status">{app.away ? 'Shown when your Mac answers.' : 'Reading'}</p>
   {#if !subpage}{@render rest?.()}{/if}
 {:else if subpage === 'about'}
   <AboutYou about={read.about} />

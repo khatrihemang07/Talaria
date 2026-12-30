@@ -179,7 +179,10 @@ export class App {
   loading = $state(true);
   slow = $state(false);
   error = $state.raw<ApiError | null>(null);
-  offline = $state(false);
+  /** The engine is not answering. */
+  away = $state(false);
+  /** What is shown is a saved copy, and the Mac has not yet answered for this start. */
+  unchecked = $state(false);
   /** When what is shown was read, and the time now; both matter only while offline. */
   lastRead = $state(0);
   clock = $state(0);
@@ -327,6 +330,11 @@ export class App {
 
   /* ---------- reading the engine ---------- */
 
+  /** Changes are off. */
+  get offline(): boolean {
+    return this.away || this.unchecked;
+  }
+
   /** Ask again while the last read failed and someone is looking. Returns a stop function. */
   recheck(): () => void {
     const timer = setInterval(() => {
@@ -340,7 +348,7 @@ export class App {
   noteFailure(error: unknown) {
     if (!(error instanceof ApiError) || error.code !== 'unreachable' || !this.engine) return;
     this.clock = Date.now();
-    this.offline = true;
+    this.away = true;
   }
 
   get age(): string {
@@ -366,7 +374,7 @@ export class App {
       // Silence means not answering, until a read says otherwise.
       this.client.onSilence(() => {
         this.clock = Date.now();
-        if (this.engine) this.offline = true;
+        if (this.engine) this.away = true;
         void this.refresh();
       }),
     ];
@@ -421,6 +429,7 @@ export class App {
     this.#views = {};
     this.#owed = null;
     this.#unread = [];
+    this.unchecked = false;
     if (joined) this.toasts.show(`Connected to ${this.engineName}.`);
   }
 
@@ -433,6 +442,11 @@ export class App {
       this.#became(device);
       if (device.role === 'none') return await this.#unconnected(turn);
       const live: Read = (method, params) => this.client.call(method, params);
+      // A phone opens on what it last saw, while the Mac is asked.
+      if (!this.engine && this.isCompanion) {
+        await this.#showSaved(turn);
+        if (turn !== this.#refreshing) return this.#latest;
+      }
       // With nothing on screen yet, only what the first screen needs is waited for.
       const first = this.engine ? null : this.screen;
       let got = await this.#gather(device, live, {
@@ -456,7 +470,7 @@ export class App {
       if (this.ai.watched) void this.ai.load();
       if (this.screen === 'activity') void this.activity.load();
       // A view was last read from the saved copy, and the Mac answers again.
-      if (behind && !this.offline) return this.refresh();
+      if (behind && !this.away) return this.refresh();
     } catch (error) {
       if (turn !== this.#refreshing) return this.#latest;
       // The device has just learnt it is not paired: ask it what it is now.
@@ -469,10 +483,12 @@ export class App {
       }
       this.#applyAlongside();
       this.#owed = null;
-      // Keep what was last known, read-only; a first load may still have the saved copy.
+      // Keep what was last known, read-only.
       this.clock = Date.now();
-      if (this.engine) this.offline = true;
-      else if (!(await this.#showSaved(turn, error))) this.error = error as ApiError;
+      if (this.engine) {
+        this.away = true;
+        this.unchecked = false;
+      } else this.error = error as ApiError;
       this.loading = false;
     }
   }
@@ -488,13 +504,14 @@ export class App {
     this.#owed = new Set(got.rest);
     if (got.rest.length) this.#unread = got.rest;
     else {
+      this.unchecked = false;
       const { asked } = got;
       this.#unread = asked ? this.#unread.filter((id) => !asked.includes(id)) : [];
       if (!asked) this.#shownAll = turn;
     }
     for (const id of got.asked ?? []) this.#shownOf[id] = turn;
     // A view read asked for later has found the Mac away: the next reading will tell.
-    if (turn > this.#missed) this.offline = false;
+    if (turn > this.#missed) this.away = false;
     this.lastRead = this.clock = Date.now();
     return behind;
   }
@@ -561,23 +578,28 @@ export class App {
     this.broken = merged(this.broken, broken);
   }
 
-  /** On a cold start with the Mac away: what was last seen, which changes nothing about that. */
-  async #showSaved(turn: number, error: unknown): Promise<boolean> {
-    if (!this.isCompanion || (error as ApiError).code !== 'unreachable') return false;
+  /** What was last seen, where this device keeps a copy of all the first screen needs. */
+  async #showSaved(turn: number): Promise<void> {
     let oldest = Date.now();
     const read = this.#savedReader((at) => {
       oldest = Math.min(oldest, at);
     });
+    let got: Reading;
     try {
-      const got = await this.#gather(this.device, read, { fromSaved: true });
-      if (turn !== this.#refreshing) return true;
-      this.#show(got, true);
-      this.offline = true;
-      this.lastRead = oldest;
-      return true;
+      got = await this.#gather(this.device, read, { fromSaved: true });
     } catch {
-      return false;
+      return;
     }
+    if (turn !== this.#refreshing) return;
+    // What counts on from when it was read counts from when the copy was.
+    for (const [id, data] of Object.entries(got.data))
+      if (typeof (data as { readAt?: unknown }).readAt === 'number')
+        got.data[id] = { ...(data as object), readAt: oldest };
+    this.unchecked = true;
+    this.lastRead = this.clock = oldest;
+    // What was not saved of is loading until the Mac has answered for it.
+    this.#unread = got.modules.filter((m) => !(m.id in got.data)).map((m) => m.id);
+    this.#show(got, true);
   }
 
   /**
@@ -624,7 +646,7 @@ export class App {
         const differs = companion && m.contract !== ui.contract;
         const from = differs ? saved : read;
         try {
-          data[m.id] = await this.#load(ui, from);
+          data[m.id] = await this.#load(ui, from, fromSaved || differs);
         } catch (error) {
           const missing = error instanceof ApiError && error.code === 'unreachable';
           if (missing && !differs && !fromSaved) throw error;
@@ -665,7 +687,8 @@ export class App {
     this.data = {};
     this.broken = {};
     this.#owed = new Set();
-    this.offline = false;
+    this.away = false;
+    this.unchecked = false;
     this.error = null;
     this.loading = false;
   }
@@ -675,12 +698,12 @@ export class App {
     return this.views[id] ? { ...view, state: this.views[id] } : view;
   }
 
-  /** A module's data for its view as it is now. */
-  #load(ui: UiModule, read: Read): Promise<unknown> {
-    return ui.load(
-      (name, input = null) => read('module_query', { module: ui.id, name, input }),
-      this.#viewOf(ui.id),
-    );
+  /** A module's data for its view as it is now; `saved`, where `read` is the saved copy. */
+  #load(ui: UiModule, read: Read, saved = false): Promise<unknown> {
+    return ui.load((name, input = null) => read('module_query', { module: ui.id, name, input }), {
+      ...this.#viewOf(ui.id),
+      saved,
+    });
   }
 
   /** One item, from the engine, or from the saved copy when it does not answer. */
@@ -688,6 +711,13 @@ export class App {
     const ui = this.ui(module)!;
     const open = (read: Read) =>
       ui.open!((name, input = null) => read('module_query', { module, name, input }), id);
+    if (this.unchecked && !this.locked(module)) {
+      try {
+        return { value: await open(this.#savedReader()), live: false };
+      } catch {
+        // Not saved: the Mac is asked, as ever.
+      }
+    }
     if (!this.locked(module)) {
       try {
         const value = await open((method, params) => this.client.call(method, params));
@@ -763,7 +793,7 @@ export class App {
     const ui = this.ui(id);
     if (!ui?.queried) return Promise.resolve();
     // Only a module the last reading found on can be read by itself.
-    if (!this.offline && !(this.engine && this.isOn(id))) return this.refresh();
+    if (!this.away && !(this.engine && this.isOn(id))) return this.refresh();
     const view: ViewRead = { turn: ++this.#asks, live: false, done: Promise.resolve() };
     this.#views[id] = view;
     view.done = this.#readView(ui, view);
@@ -777,7 +807,7 @@ export class App {
       this.#views[id] !== asked || Math.max(this.#shownAll, this.#shownOf[id] ?? 0) > asked.turn;
     const newer = () => (this.#views[id] === asked ? undefined : this.#views[id]?.done);
     const saved = this.#savedReader();
-    if (!this.offline && !this.locked(id)) {
+    if (!this.away && !this.locked(id)) {
       let answered = false;
       if (this.isCompanion && !this.broken[id]) this.#meanwhile(ui, () => !answered && !passed());
       try {
@@ -807,7 +837,7 @@ export class App {
       }
     }
     try {
-      const data = await this.#load(ui, saved);
+      const data = await this.#load(ui, saved, true);
       if (passed()) return newer();
       // A module this device does not understand has no other answer to wait for.
       asked.live = this.locked(id);
@@ -832,7 +862,7 @@ export class App {
       },
       (copy) => this.#mayShow(ui.id, copy),
     );
-    this.#load(ui, read).then(
+    this.#load(ui, read, true).then(
       (data) => {
         if (!wanted() || marks() !== before) return;
         // What counts on from when it was read counts from when the copy was.
@@ -862,7 +892,9 @@ export class App {
     void this.refresh();
   }
 
+  /** Why a change was not made. */
   get offlineReason(): string {
+    if (!this.away && this.unchecked) return 'Still checking with your Mac. Try again in a moment.';
     return this.isCompanion ? 'Changes are off until your Mac answers.' : OFFLINE_REASON;
   }
 
@@ -982,7 +1014,7 @@ export class App {
   /** On, and not read yet: its screen is loading, neither empty nor broken. */
   pending(id: string): boolean {
     return (
-      !this.offline &&
+      !this.away &&
       this.#unread.includes(id) &&
       !(id in this.data) &&
       !(id in this.broken) &&
@@ -995,7 +1027,7 @@ export class App {
   }
   /** The Mac is away and the saved copy holds nothing of this module. */
   unsaved(id: string): boolean {
-    return this.offline && this.isOn(id) && !!this.ui(id) && !(id in this.data);
+    return this.away && this.isOn(id) && !!this.ui(id) && !(id in this.data);
   }
   moduleData(id: string): unknown {
     return this.data[id] ?? this.ui(id)?.emptyData;
@@ -1073,7 +1105,7 @@ export class App {
       if (this.toasts.current?.message === CHECKING) this.toasts.dismiss();
       return true;
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'unreachable') this.offline = true;
+      if (error instanceof ApiError && error.code === 'unreachable') this.away = true;
       // It may or may not have happened: read what is there now.
       if (error instanceof ApiError && error.code === 'unconfirmed') void this.refresh();
       const unsent = this.isCompanion && error instanceof ApiError && error.code === 'unreachable';

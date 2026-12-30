@@ -87,7 +87,7 @@
 
 <!-- No box of its own, so the groups are spaced as on every other page. -->
 <div style="display:contents" bind:this={page}>
-  {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{/if}
+  {#if app.away}<p class="sub" role="status">{app.offlineReason}</p>{/if}
   {#if sub === 'usage'}
     <AiUsage mark={mark(SETTING.usage)} />
   {:else if view}

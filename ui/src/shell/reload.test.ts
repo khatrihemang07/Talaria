@@ -143,7 +143,7 @@ describe('a view read the Mac does not answer', () => {
     const old = app.refresh();
     await rest();
     // Heard to be silent, as by the change stream.
-    app.offline = true;
+    app.away = true;
     app.setView('money', { tmonth: '2026-10' });
     await rest();
     release();

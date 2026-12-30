@@ -200,7 +200,7 @@ export class ModalController {
       // Said only where the item could not be read: the screen may still list it.
       if (this.app.locked(ref.module)) {
         this.app.toasts.show(this.app.updateLine(this.app.nameOf(ref.module)));
-      } else if (this.app.offline) this.app.toasts.show('That is not in the saved copy.');
+      } else if (this.app.away) this.app.toasts.show('That is not in the saved copy.');
       else if (options.list === 'activity') this.app.toasts.show('That is no longer there.');
       return;
     }
