@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Data Engineer at Fennel Aerials</title>
+<style>body{font:16px system-ui;max-width:640px;margin:24px auto}label{display:block;margin:10px 0}</style>
+<h1>Data Engineer</h1><p>Fennel Aerials, Pune.</p>
+<label>Full name * <input id="name"></label>
+<label>School or University * <input id="school" placeholder="Search" enterkeyhint="search" autocomplete="off"></label>
+<ul id="list" role="listbox" style="list-style:none;padding:0"></ul><p id="chosen"></p>
+<label>City <input id="city"></label>
+<p id="error" style="color:#b00"></p><button type="button" id="send">Submit application</button>
+<script>
+const by = (id) => document.getElementById(id);
+const SCHOOLS = ["University of Marrowdale", "Marrowdale Technical College", "Other"];
+by("school").onkeydown = (e) => {
+  if (e.key !== "Enter") return;
+  const found = SCHOOLS.filter((s) => s.toLowerCase().includes(by("school").value.toLowerCase()));
+  by("list").innerHTML = found.map((s) => `<li role="option" tabindex="0">${s}</li>`).join("");
+};
+by("list").onclick = (e) => { if (e.target.role === "option") { by("chosen").textContent = "Chosen: " + e.target.textContent; by("list").innerHTML = ""; } };
+// A page without a form can send on Enter all the same.
+by("city").onkeydown = (e) => { if (e.key === "Enter") location.href = "search-done.html"; };
+by("send").onclick = () => { if (by("chosen").textContent) location.href = "search-done.html"; else by("error").textContent = "School is required"; };
+</script>

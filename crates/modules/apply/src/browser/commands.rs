@@ -98,6 +98,9 @@ struct Action {
     act: String,
     #[serde(default)]
     value: Value,
+    /// Only for a box that runs a search on Enter and is in no form: the page is asked first.
+    #[serde(skip_deserializing)]
+    searches: bool,
 }
 
 /// `12`, `"12"`, `"@12"` and `"ref=12"` all name `@12`.
@@ -871,7 +874,10 @@ impl Work {
                 ));
             };
             let key = action.value.as_str().unwrap_or_default();
+            let enter = action.act == "press" && key.ends_with("Enter");
+            action.searches = enter && matches!(element.role.as_str(), "textbox" | "searchbox");
             let sends = match action.act.as_str() {
+                _ if action.searches => false,
                 "click" => moves_on(&element),
                 // Enter sends a form from nearly anywhere but a list.
                 "press" if key.ends_with("Enter") => !matches!(

@@ -656,6 +656,32 @@ fn a_dropdown_that_ignores_fill() {
 
 #[test]
 #[ignore = "drives ego-browser"]
+fn a_list_that_is_searched_only_on_enter() {
+    let mut hand = Hand::open("search", "search.html");
+    hand.fill(&[("Full name", "Sam Example"), ("City", "Pune")]);
+    let city = hand.after("City");
+    let entered = hand.say(
+        &["do"],
+        &format!(r#"[{{"ref": {city}, "act": "press", "value": "Enter"}}]"#),
+    );
+    assert!(!entered.ok, "{}", entered.text);
+    let school = hand.after("School or University");
+    hand.must(
+        &["do"],
+        &format!(
+            r#"[{{"ref": {school}, "act": "type", "value": "Marrowdale"}},
+                {{"ref": {school}, "act": "press", "value": "Enter"}}]"#
+        ),
+    );
+    let found = hand.named("University of Marrowdale");
+    hand.must(&["do"], &format!(r#"[{{"ref": {found}, "act": "click"}}]"#));
+    let send = hand.named("Submit application");
+    hand.must(&["submit", &send], ANSWERED);
+    hand.applied("Fennel Aerials");
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
 fn a_date_box_that_needs_key_presses() {
     let mut hand = Hand::open("date", "date.html");
     hand.fill(&[("Full name", "Sam Example")]);
