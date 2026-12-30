@@ -16,6 +16,10 @@ A Gmail client that sorts mail into the user's folders, says what each mail want
 | Home | Unread conversations in the inbox, and the newest unread ones |
 | AI | `AiAccess::Answer`. Purpose `reply`, only when asked; `read` and `ask` for sorting (`mail-folders.md`). Never sends |
 
+## In the background
+
+Nothing polls. Each worker sleeps until something is written or left for it (`Run::with` rings), a setting changes, or a time it knows: the next entry of the outbox, the next check (looked at every 30 seconds at most, so that a sleep of the Mac is noticed), the end of a pause after a failure. What rings nothing, such as time passing or an AI connection added in Settings, is seen within a minute. While a new statement waits to be told of, which is about a minute, the clock is looked at each second. The mails' heads that one refresh of the interface asks for are read once, and let go 10 seconds after the last use.
+
 ## The list
 
 Without sorting, one plain list, newest first. With it, see mail-folders.md. All mail, Unread, Starred and Sent are lists of 50 to a page.

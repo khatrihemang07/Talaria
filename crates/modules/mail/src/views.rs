@@ -609,10 +609,7 @@ fn since(run: &Run, at: i64) -> String {
 }
 
 /// The mails that failed for good: they cannot move on without the user. One a conversation.
-fn not_sent(
-    run: &Run,
-    threads: &[Thread],
-) -> Result<Vec<Timed<WaitingItem>>, AppError> {
+fn not_sent(run: &Run, threads: &[Thread]) -> Result<Vec<Timed<WaitingItem>>, AppError> {
     let failed: HashMap<String, &str> = run
         .db(store::outbox)?
         .into_iter()
