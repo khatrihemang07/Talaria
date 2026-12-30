@@ -177,3 +177,33 @@ describe('search while modules are still being read', () => {
     release();
   });
 });
+
+describe('the header of a module still being read', () => {
+  /** Nothing from any module is ever answered. */
+  async function unanswered(width: number) {
+    window.innerWidth = width;
+    const engine = fakeEngine();
+    for (let n = 0; n < 8; n++) engine.hold('module_query');
+    render(App, { client: createClient(engine.transport), registry });
+    const user = userEvent.setup();
+    await screen.findByRole('navigation', { name: 'Places' });
+    return user;
+  }
+
+  it.each([1440, 390])('is Transactions’ own, places and all (%i wide)', async (width) => {
+    const user = await unanswered(width);
+    await user.click(place(/^Transactions/));
+    expect(screen.getByRole('radio', { name: 'Overview' })).toBeTruthy();
+    expect(await screen.findByRole('status', { name: 'Loading' })).toBeTruthy();
+  });
+
+  it.each([1440, 390])('stands where Mail’s will, search and all (%i wide)', async (width) => {
+    const user = await unanswered(width);
+    await user.click(place(/^Mail/));
+    expect(screen.getByRole('heading', { level: 2, name: 'Inbox' })).toBeTruthy();
+    const search = screen.getByRole('button', { name: 'Search' }) as HTMLButtonElement;
+    expect(search.disabled).toBe(true);
+    expect(await screen.findByRole('status', { name: 'Loading' })).toBeTruthy();
+    expect(document.querySelector('.fmail .f-list')).toBeTruthy();
+  });
+});

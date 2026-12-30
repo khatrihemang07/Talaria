@@ -18,7 +18,8 @@
   const ui = $derived(home ? undefined : app.ui(app.screen));
   const page = $derived(app.page);
   const pending = $derived(app.pending(app.screen));
-  const Tools = $derived(page || !ready || pending || !app.isOn(app.screen) ? undefined : ui?.tools);
+  // Kept while the module is read: without them the title would move when they came.
+  const Tools = $derived(page || !ready || !app.isOn(app.screen) ? undefined : ui?.tools);
   const view = $derived(
     ui &&
       !pending &&

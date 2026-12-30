@@ -74,8 +74,17 @@
     <span class="grow"><b>{app.updateLine(app.nameOf(id))}</b> {app.data[id] ? 'This is what was here before the update; changes are off.' : `${app.nameOf(id)} keeps working on your Mac, and everything else works here.`}</span>
   </div>
 {/if}
-{#if pending}
+{#snippet rows()}
   {#if late}<Skeleton />{/if}
+{/snippet}
+
+{#if pending}
+  {#if ui?.waiting}
+    {@const Waiting = ui.waiting}
+    <Waiting host={screenHost(app, id)} children={rows} />
+  {:else}
+    {@render rows()}
+  {/if}
 {:else if locked && !(ui && app.data[id])}
   <!-- Nothing saved to show beneath the message. -->
 {:else if app.unsaved(id)}
