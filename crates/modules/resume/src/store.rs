@@ -31,7 +31,7 @@ fn connect(path: &Path) -> Result<Connection, rusqlite::Error> {
     private(path);
     db.busy_timeout(Duration::from_secs(1))?;
     db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-    db.execute_batch("PRAGMA secure_delete = ON")?;
+    db.execute_batch("PRAGMA secure_delete = ON; PRAGMA cache_size = -512")?;
     let sound: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
     if sound != "ok" {
         return Err(rusqlite::Error::InvalidQuery);

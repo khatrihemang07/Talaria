@@ -10,7 +10,7 @@ publish.workspace = true
 [lib]
 # `_lib` suffix avoids a name clash between the lib and bin outputs.
 name = "talaria_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["cdylib", "rlib"]
 
 [features]
 # The Sandbox app: sample modules and invented data. Off, none of it is in the binary.
