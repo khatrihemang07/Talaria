@@ -56,6 +56,8 @@ fn connect(path: &Path) -> rusqlite::Result<Connection> {
     private(path);
     db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     db.query_row("PRAGMA secure_delete = ON", [], |_| Ok(()))?;
+    // Half a megabyte of pages is kept, not two: the Mac's own cache holds the file anyway.
+    db.pragma_update(None, "cache_size", -512)?;
     let sound: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if sound != "ok" || (version != 0 && version != VERSION) {
