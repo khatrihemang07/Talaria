@@ -35,14 +35,31 @@ fn refused(result: Result<Value, AppError>, message: &str) {
 #[test]
 fn a_line_added_for_work_that_had_none_is_on_the_page_that_is_kept() {
     let world = World::filled();
-    // Neither the project nor its highlight has a line.
-    written(&world, |value| {
-        value["lines"].as_array_mut().unwrap().truncate(1);
+    // A third project, which the pitch leaves out: neither it nor its highlight has a line.
+    let third = world.entry("project", "Tidepool", None);
+    world.add(&third, "Study", "Built a study tool", &["C++"]);
+    world.ai.on("pitch", |request| {
+        let mut pitched = crate::pitch(request);
+        let record = crate::read(request, "record");
+        let tidepool = record.as_array().unwrap().iter();
+        let id = tidepool
+            .filter(|e| e["name"] == "Tidepool")
+            .map(|e| e["id"].clone())
+            .next()
+            .unwrap();
+        pitched["outline"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|under| under["entry"] != id);
+        Ok(pitched)
     });
+    // And a second one with something to show.
+    let second = world.entry("project", "Harbour", None);
+    world.add(&second, "Tides", "Built a tide table", &[]);
     let (id, page) = world.general();
-    assert!(!lines(&page).join("\n").contains("Built search"));
-    let h = world.highlights(&entry_of(&world, "Orchard"))[0]["id"].clone();
-    let added = json!({"line": null, "highlight": h, "text": "Built recipe search in C++", "names": ["C++"]});
+    assert!(!lines(&page).join("\n").contains("study tool"), "{page}");
+    let h = world.highlights(&third)[0]["id"].clone();
+    let added = json!({"line": null, "highlight": h, "text": "Built a study tool in C++", "names": ["C++"]});
     let ghost = json!({"line": "l999", "highlight": null, "text": "Ghost", "names": []});
     world.ai.answer("change", edits(vec![added, ghost]));
     world.act("change_say", json!({"id": id, "text": "Add the search"}));
@@ -50,7 +67,10 @@ fn a_line_added_for_work_that_had_none_is_on_the_page_that_is_kept() {
     assert_eq!(change["lines"].as_array().unwrap().len(), 1, "{change}");
     let proposed = world.query("drawing", json!({"id": id}));
     world.id_act("change_keep", &id);
-    assert!(lines(&world.page(&id)).contains(&"Built recipe search in C++".to_string()));
+    let now = lines(&world.page(&id));
+    let at = now.iter().position(|l| l == "Built a study tool in C++");
+    // With what was used there above it.
+    assert_eq!(now[at.unwrap() - 1], "**Technologies:** C++", "{now:?}");
     assert_eq!(world.query("drawing", json!({"id": id})), proposed);
 }
 
@@ -58,15 +78,18 @@ fn a_line_added_for_work_that_had_none_is_on_the_page_that_is_kept() {
 fn every_job_keeps_a_line_in_its_own_words() {
     let world = World::filled();
     world.ai.on("judge", |request| {
+        if crate::is_cold(request) {
+            return Ok(crate::cold(&[]));
+        }
         let all = crate::read(request, "lines");
         let ids: Vec<Value> = all
             .as_array()
             .unwrap()
             .iter()
-            .filter(|l| l["highlight"].is_object())
+            .filter(|l| l["highlights"].is_array())
             .map(|l| json!({"id": l["id"], "words": l["text"]}))
             .collect();
-        Ok(json!({"remarks": [], "flags": [], "unsupported": ids}))
+        Ok(json!({ "unsupported": ids }))
     });
     let job = entry_of(&world, "Maplewood");
     let h = world.highlights(&job)[0]["id"].clone();

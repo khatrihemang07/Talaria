@@ -13,6 +13,7 @@ use crate::make::about;
 use crate::material::{self, Material};
 use crate::model::{
     Content, Edit, Group, HEADLINE, Highlight, Page, Part, Preferred, Proposal, SUMMARY, Written,
+    tools_id,
 };
 use crate::run::Run;
 use crate::sheet;
@@ -24,8 +25,8 @@ const INSTRUCTIONS: &str = "Change this resume as its owner asks, and nothing el
 - to reword a line: its id in line, the new words in text.
 - to take a line out: its id in line, text null.
 - to add one: line null, the id of a highlight in highlight, the words in text.
-Say only what the line's own highlight says: no new number, tool or claim, whatever is asked. \
-Bold only as **this**. No em dashes, no stock phrases.
+Say only what the line's own highlights say: no new number, tool or claim, whatever is asked. A \
+Technologies line lists only what was used at its entry. Bold only as **this**. No em dashes, no stock phrases.
 - names: every language, tool, framework, product, employer or client named in text.
 - stretched: a skill they ask for, have not used, but that is close to one they have (from, \
 exactly as listed) with why. It may stand in skill rows, and in the headline or summary only as \
@@ -114,6 +115,13 @@ fn add(content: &mut Content, edit: &Edit, text: &str) {
     let id = next_id(content);
     let entry = added.group.entry.clone();
     let on_page = |g: &Group| g.entry == entry;
+    // An entry that comes back onto the page brings what was used there.
+    let tools = entry.as_deref().map(tools_id);
+    let new_tools = added
+        .tools
+        .as_ref()
+        .zip(tools)
+        .filter(|(_, tools)| !content.lines.iter().any(|l| &l.id == tools));
     if !content
         .sections
         .iter()
@@ -135,11 +143,24 @@ fn add(content: &mut Content, edit: &Edit, text: &str) {
     let groups = content.sections.iter_mut().flat_map(|s| &mut s.blocks);
     if let Some(group) = groups.into_iter().find(|g| on_page(g)) {
         group.lines.push(id.clone());
+        if let Some((_, tools)) = &new_tools {
+            group.lines.insert(0, tools.clone());
+        }
+    }
+    if let Some((text, tools)) = new_tools {
+        content.lines.push(Written {
+            id: tools,
+            under: added.under.clone(),
+            entry: entry.clone(),
+            wordings: vec![text.clone()],
+            ..Written::default()
+        });
     }
     content.lines.push(Written {
         id,
         under: added.under.clone(),
         entry,
+        highlights: edit.highlight.iter().cloned().collect(),
         highlight: edit.highlight.clone(),
         title: Some(added.title.clone()),
         wordings: vec![text.to_string()],
@@ -151,10 +172,13 @@ fn add(content: &mut Content, edit: &Edit, text: &str) {
 
 /// Whether the page holds all of `edits` on one page.
 fn holds(content: &Content, edits: &[Edit]) -> Result<bool, AppError> {
-    let new = edits.iter().filter(|e| e.line.is_none()).count();
-    let new = (0..new).map(|n| format!("n{}", content.lines.len() + n + 1));
-    let new: Vec<String> = new.collect();
     let (trial, fits) = fitted(content.clone(), edits)?;
+    let new: Vec<String> = trial
+        .lines
+        .iter()
+        .filter(|l| l.bullet && !content.lines.iter().any(|o| o.id == l.id))
+        .map(|l| l.id.clone())
+        .collect();
     let shown = |id: &str| id == HEADLINE || trial.shown.iter().any(|s| s.0 == id);
     let all = edits
         .iter()
@@ -241,6 +265,10 @@ fn keep(
             let mut changes = Changes::new(db);
             changes.put(&page)?;
             if let Some(preferred) = &preferred {
+                // One wording of a highlight at a time.
+                for highlight in preferred.rests_on() {
+                    changes.unprefer(highlight)?;
+                }
                 changes.put(preferred)?;
             }
             changes.token()
@@ -261,7 +289,11 @@ fn saved(was: &Content, now: &Content) -> String {
         .shown
         .iter()
         .filter(|(id, _)| !now.shown.iter().any(|s| &s.0 == id))
-        .filter(|(id, _)| now.lines.iter().any(|l| &l.id == id && !l.out))
+        .filter(|(id, _)| {
+            now.lines
+                .iter()
+                .any(|l| &l.id == id && !l.out && !l.is_tools())
+        })
         .filter_map(|(id, _)| sheet::wording(was, id))
         .map(|words| {
             let words = check::plain(words);
@@ -312,8 +344,17 @@ pub(crate) fn line_save(run: &Run, id: &str, line: &str, text: &str) -> Result<C
     written.pinned = true;
     written.out = false;
     written.removed = false;
-    // The user's words, unchecked, and theirs for this highlight from now on.
-    let preferred = written.highlight.clone().map(|id| Preferred { id, text });
+    // The user's words, unchecked, and theirs for these highlights from now on.
+    let rests_on = written.rests_on();
+    let preferred = rests_on.first().map(|id| Preferred {
+        id: id.clone(),
+        text,
+        highlights: if rests_on.len() > 1 {
+            rests_on.to_vec()
+        } else {
+            Vec::new()
+        },
+    });
     one_page(&mut content)?;
     keep(run, page, content, preferred, "Line changed")
 }
@@ -443,12 +484,25 @@ struct Checker<'a> {
 
 impl Checker<'_> {
     fn text(&self, line: Option<&Written>, edit: &Proposed, text: &str) -> Option<String> {
-        let highlight = line.map_or(edit.highlight.as_ref(), |l| l.highlight.as_ref());
-        if let Some(id) = highlight {
-            let h = self.material.highlights.iter().find(|h| &h.id == id)?;
+        let rests_on = match line {
+            Some(line) => line.rests_on(),
+            None => edit.highlight.as_slice(),
+        };
+        if !rests_on.is_empty() {
+            let held: Vec<&Highlight> = rests_on
+                .iter()
+                .filter_map(|id| self.material.highlight(id))
+                .collect();
+            if held.is_empty() {
+                return None;
+            }
             let (stretched, names) = (&self.stretched, &edit.names);
-            return draft::line_wordings(self.material, &self.wants, stretched, h, &[text], names)
+            let material = self.material;
+            return draft::line_wordings(material, &self.wants, stretched, &held, &[text], names)
                 .pop();
+        }
+        if let Some(line) = line.filter(|l| l.is_tools()) {
+            return self.tools(line, text);
         }
         // The headline, the summary and skill rows draw on all of the work.
         let line = line?;
@@ -470,6 +524,15 @@ impl Checker<'_> {
         } else {
             text
         })
+    }
+
+    /// A line of what was used, if it lists only what may stand at its entry.
+    fn tools(&self, line: &Written, text: &str) -> Option<String> {
+        let text = check::bold(text);
+        let listed = text.strip_prefix("**Technologies:** ")?;
+        let names: Vec<String> = listed.split(", ").map(Into::into).collect();
+        let held = draft::tool_names(self.material, line.entry.as_deref()?, &names);
+        (held.len() == names.len()).then_some(text)
     }
 
     /// Whether a row lists only skills they have, or stretched ones.
@@ -525,7 +588,7 @@ fn write(run: &Run, id: &str) -> Result<Allowed, AppError> {
             let line = content.lines.iter().find(|l| l.id == id)?;
             Some(
                 json!({"id": id, "under": line.under, "highlight": line.highlight,
-                "text": sheet::wording(&content, id)}),
+                "highlights": line.rests_on(), "text": sheet::wording(&content, id)}),
             )
         })
         .collect();

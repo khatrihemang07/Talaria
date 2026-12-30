@@ -183,12 +183,23 @@ fn a_change_that_pushes_a_line_off_the_page_says_which() {
 }
 
 #[test]
-fn writing_may_take_four_minutes_and_every_other_request_two() {
+fn each_request_may_take_as_long_as_it_needs_and_no_longer() {
     let world = World::filled();
     world.tailor("A posting.");
-    for (purpose, minutes) in [("wants", 2), ("write", 4), ("judge", 2), ("fill", 2)] {
-        let limit = world.ai.requests(purpose)[0].time_limit;
-        assert_eq!(limit, Duration::from_mins(minutes), "{purpose}");
+    for (purpose, minutes) in [
+        ("wants", 2),
+        ("pitch", 2),
+        ("write", 4),
+        ("judge", 2),
+        ("fill", 3),
+    ] {
+        for request in world.ai.requests(purpose) {
+            assert_eq!(
+                request.time_limit,
+                Duration::from_mins(minutes),
+                "{purpose}"
+            );
+        }
     }
 }
 

@@ -10,7 +10,7 @@ use typst_svg::SvgOptions;
 
 use super::data::{self, Look};
 use super::fit::settle;
-use super::{PaperError, Placed, Sheet, world};
+use super::{Block, Line, PaperError, Placed, Section, Sheet, world};
 
 /// The page's margin on every side, in points. Half an inch.
 const MARGIN: f64 = 36.0;
@@ -120,6 +120,37 @@ pub(super) fn draw_with(sheet: &Sheet, look: Look, spread: f64) -> Result<Drawn,
         width,
         height,
     })
+}
+
+/// How many rows each of these texts takes on the page, and how much of its width the last one
+/// uses, in the order given. One drawing for all of them.
+pub(crate) fn rows(texts: &[(&str, bool)]) -> Result<Vec<(usize, f64)>, PaperError> {
+    let lines = texts.iter().enumerate().map(|(i, (text, bullet))| Line {
+        id: i.to_string(),
+        text: (*text).to_string(),
+        bullet: *bullet,
+    });
+    let sheet = Sheet {
+        sections: vec![Section {
+            title: String::new(),
+            blocks: vec![Block {
+                lines: lines.collect(),
+                ..Block::default()
+            }],
+        }],
+        ..Sheet::default()
+    };
+    let drawn = draw_with(&sheet, Look::default(), 1.0);
+    world::forget(0);
+    let drawn = drawn?;
+    (0..texts.len())
+        .map(|i| {
+            let id = i.to_string();
+            let line = drawn.lines().iter().find(|p| p.id == id);
+            line.map(|p| (p.rows, p.last_row))
+                .ok_or_else(|| PaperError("a line was not drawn".into()))
+        })
+        .collect()
 }
 
 /// Calls `found` for every labelled group, with its place on the page.

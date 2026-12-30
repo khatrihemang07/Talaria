@@ -2,7 +2,7 @@
 
 Resume keeps what the user did as highlights and writes a page's lines from them for each reader. There is no master resume. The two tools it replaces kept one, four pages that nobody received: its lines went stale without notice, and tailoring could only choose among them, so pages read as generic.
 
-A line names the one highlight it comes from, so code can check its numbers, names and skills against that highlight alone.
+A line names the one highlight it comes from, so code can check its numbers, names and skills against that highlight alone. ADR 0023 replaces this: a line may rest on several highlights of one entry.
 
 ## Considered options
 

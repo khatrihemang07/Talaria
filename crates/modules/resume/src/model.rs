@@ -154,13 +154,31 @@ pub(crate) struct Dismissed {
 }
 record!(Dismissed, "dismissed");
 
-/// The wording the user gave a highlight's line. Its id is the highlight's.
+/// The wording the user gave a line. Its id is the first highlight's that the line rests on.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Preferred {
     pub id: String,
     pub text: String,
+    /// All that the line rests on, where that is more than one.
+    #[serde(default)]
+    pub highlights: Vec<String>,
 }
 record!(Preferred, "preferred");
+
+impl Preferred {
+    /// The highlights the line rests on.
+    pub fn rests_on(&self) -> &[String] {
+        if self.highlights.is_empty() {
+            std::slice::from_ref(&self.id)
+        } else {
+            &self.highlights
+        }
+    }
+
+    pub fn covers(&self, highlight: &str) -> bool {
+        self.rests_on().iter().any(|h| h == highlight)
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Page {
@@ -283,11 +301,15 @@ pub(crate) struct Written {
     /// The entry it stands under, by name.
     pub under: String,
     pub entry: Option<String>,
-    /// The highlight it was written from: its id and title.
+    /// The first highlight it was written from, and the titles of all of them.
     pub highlight: Option<String>,
     pub title: Option<String>,
+    /// All the highlights it rests on. Lines stored before have only `highlight`.
+    #[serde(default)]
+    pub highlights: Vec<String>,
     /// Longest first.
     pub wordings: Vec<String>,
+    /// Its place in the order of the page's lines: 0 is kept longest.
     pub rank: u32,
     /// The user wrote or chose it.
     pub pinned: bool,
@@ -299,6 +321,31 @@ pub(crate) struct Written {
     #[serde(default)]
     pub removed: bool,
     pub bullet: bool,
+}
+
+impl Written {
+    /// The highlights it rests on, the first one first.
+    pub fn rests_on(&self) -> &[String] {
+        if self.highlights.is_empty() {
+            self.highlight.as_slice()
+        } else {
+            &self.highlights
+        }
+    }
+
+    /// The line of what was used at an entry, under its head.
+    pub fn is_tools(&self) -> bool {
+        self.highlight.is_none()
+            && self
+                .entry
+                .as_deref()
+                .is_some_and(|e| tools_id(e) == self.id)
+    }
+}
+
+/// The id of an entry's line of what was used there.
+pub(crate) fn tools_id(entry: &str) -> String {
+    format!("t{entry}")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -343,6 +390,9 @@ pub(crate) struct Added {
     pub group: Group,
     pub under: String,
     pub title: String,
+    /// The entry's line of what was used.
+    #[serde(default)]
+    pub tools: Option<String>,
 }
 
 /// About the user. There is one.

@@ -4,7 +4,9 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 use talaria_core::{AppError, ErrorCode};
 
-use crate::{World, draft, edit, edits, lines, marked, read, row, said, until, wants};
+use crate::{
+    World, cold, draft, edit, edits, is_cold, lines, marked, read, row, said, truth, until, wants,
+};
 
 fn find(folder: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
     std::fs::read_dir(folder).ok()?.flatten().find_map(|e| {
@@ -26,11 +28,10 @@ fn written(world: &World, change: impl Fn(&mut Value) + Send + Sync + 'static) {
     });
 }
 
-fn line(value: &Value, at: usize, long: &str) -> Value {
-    let mut line = value["lines"][at].clone();
-    line["long"] = json!(long);
-    line["short"] = json!(long);
-    line
+/// Words the draft's line at this place two ways.
+fn line(value: &mut Value, at: usize, text: &str, short: &str) {
+    value["lines"][at]["text"] = json!(text);
+    value["lines"][at]["short"] = json!(short);
 }
 
 #[test]
@@ -84,23 +85,19 @@ fn a_line_that_claims_more_than_its_highlight_is_left_out() {
     let world = World::filled();
     world.act("skill_save", json!({"name": "Kubernetes"}));
     written(&world, |value| {
-        let first = value["lines"][0].clone();
-        let invented = line(value, 0, "Cut costs by 75%");
-        // A skill that is the user's, but not this highlight's.
-        let elsewhere = line(value, 0, "Rewrote it on Kubernetes");
-        let other = line(value, 0, "Rewrote the import in C++");
-        let wanted = line(value, 0, "Added **Terraform** to the import");
-        let mut nobody = first.clone();
-        nobody["highlight"] = json!("h999");
-        let good = line(
+        line(
             value,
             0,
+            "Cut costs by 75%",
             "Cut the import from **40 minutes to 6** with *Go*",
         );
-        let lines = value["lines"].as_array_mut().unwrap();
-        // Behind the others, so that those are tried as the line of this highlight.
-        lines[0]["rank"] = json!(9);
-        lines.extend([invented, elsewhere, other, wanted, nobody, good]);
+        // A skill that is the user's but not this highlight's, and one only wanted.
+        line(
+            value,
+            1,
+            "Rewrote it on Kubernetes",
+            "Added **Terraform** to the search, in C++",
+        );
         value["summary"] = said("Engineer with 12 years. Builds services in Go.", &["Go"]);
         value["headline"] = said("Kubernetes and Terraform engineer", &[]);
         value["skills"] = json!([row("Languages", &["Go", "Rust", "C++"])]);
@@ -110,15 +107,7 @@ fn a_line_that_claims_more_than_its_highlight_is_left_out() {
         .answer("wants", wants(&[("Terraform", true), ("Go", true)]));
     let (_, page) = world.general();
     let text = lines(&page).join("\n");
-    for wrong in [
-        "75%",
-        "Kubernetes",
-        "in C++",
-        "Terraform",
-        "Rust",
-        "12 years",
-        "*Go*",
-    ] {
+    for wrong in ["75%", "Kubernetes", "Terraform", "Rust", "12 years", "*Go*"] {
         assert!(!text.contains(wrong), "{wrong} in {text}");
     }
     assert!(text.contains("Cut the import from **40 minutes to 6** with Go"));
@@ -141,8 +130,8 @@ fn a_skill_stretches_only_from_one_they_have_and_never_into_their_work() {
             {"name": "Java", "from": "C++", "why": "Close"},
             {"name": "COBOL", "from": "Fortran", "why": "Not theirs"},
         ]);
-        let used = line(value, 1, "Built search over 2,000 recipes in Java");
-        value["lines"].as_array_mut().unwrap().push(used);
+        let used = "Built search over 2,000 recipes in Java";
+        line(value, 1, used, used);
         value["skills"] = json!([row("Languages", &["C++", "Java", "COBOL"])]);
     });
     world.ai.answer("wants", wants(&[("Java", true)]));
@@ -226,29 +215,19 @@ fn a_posting_is_read_once_and_only_its_wants_go_on() {
 #[test]
 fn a_reading_leaves_false_lines_out_and_nothing_is_written_twice() {
     let world = World::filled();
-    world.ai.answer(
-        "judge",
-        json!({"remarks": ["No scale shown"], "flags": [],
-            "unsupported": [{"id": "summary", "words": "hold up"}]}),
-    );
+    world.ai.on("judge", |request| {
+        Ok(if is_cold(request) {
+            cold(&[])
+        } else {
+            truth(&[("summary", "hold up")])
+        })
+    });
     let (_, page) = world.general();
-    // The reader is given what the claims of a summary rest on: when, and how long.
-    let reading = &world.ai.requests("judge")[0];
-    assert!(
-        marked(reading, "record")
-            .unwrap()
-            .contains("Jun 2025 to now")
-    );
-    assert!(marked(reading, "years_of_work").is_some());
     assert!(!lines(&page).join("\n").contains("hold up"));
-    assert!(
-        page["remarks"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("No scale shown")),
-        "{page}"
-    );
-    assert_eq!(world.ai.requests("write").len(), 1);
+    for purpose in ["wants", "pitch", "write", "fill"] {
+        assert_eq!(world.ai.requests(purpose).len(), 1, "{purpose}");
+    }
+    assert_eq!(marked(&world.ai.requests("write")[0], "record"), None);
 }
 
 #[test]
@@ -480,119 +459,6 @@ fn what_postings_want_and_nothing_shows_is_worth_adding_until_dismissed() {
     );
 }
 
-/// Answers `fill` with `texts`, each for the asked line that starts like it.
-fn filled_with(world: &World, texts: &'static [&'static str]) {
-    world.ai.on("fill", move |request| {
-        let asked = read(request, "lines");
-        let answers: Vec<Value> = asked
-            .as_array()
-            .unwrap()
-            .iter()
-            .flat_map(|line| {
-                let start = &line["text"].as_str().unwrap()[..5];
-                let same = texts.iter().filter(move |t| t.starts_with(start));
-                same.map(|t| json!({"id": line["id"], "text": t, "names": []}))
-            })
-            .collect();
-        Ok(json!({ "lines": answers }))
-    });
-}
-
-#[test]
-fn a_line_that_fills_too_little_of_its_row_is_asked_for_once_more() {
-    const FULL: &str =
-        "Rewrote the invoice import in Go and Postgres, cutting each run from 40 minutes to 6";
-    let world = World::filled();
-    filled_with(
-        &world,
-        &[
-            FULL,
-            // Says more than the highlight does.
-            "Built search over 2,000 recipes with C++ that 5,000 cooks have come to use every day",
-        ],
-    );
-    let (_, page) = world.general();
-    let text = lines(&page).join("\n");
-    assert!(text.contains(FULL), "{text}");
-    assert!(!text.contains("5,000"), "{text}");
-    assert!(text.contains("Built search over 2,000 recipes with C++"));
-    let requests = world.ai.requests("fill");
-    assert_eq!(requests.len(), 1);
-    let asked = read(&requests[0], "lines");
-    assert_eq!(asked.as_array().unwrap().len(), 2, "{asked}");
-    assert!(asked[0]["room"].as_u64().unwrap() > 20, "{asked}");
-    assert!(asked[0]["highlight"]["did"].is_string(), "{asked}");
-    // What was changed is read before it is used.
-    assert!(
-        marked(&world.ai.requests("judge")[1], "changed")
-            .unwrap()
-            .contains(FULL)
-    );
-}
-
-#[test]
-fn a_rewording_the_reading_does_not_bear_out_goes_and_the_line_stays() {
-    const FULL: &str =
-        "Rewrote the invoice import in Go and Postgres, cutting each run from 40 minutes to 6";
-    let world = World::filled();
-    filled_with(&world, &[FULL]);
-    world.ai.on("judge", |request| {
-        if marked(request, "changed").is_none() {
-            return Ok(json!({"remarks": [], "flags": [], "unsupported": []}));
-        }
-        let all = read(request, "changed");
-        let filled = all.as_array().unwrap().iter().find(|l| l["text"] == FULL);
-        let filled: Vec<Value> = filled.map(|l| l["id"].clone()).into_iter().collect();
-        Ok(json!({ "unsupported": filled }))
-    });
-    let (_, page) = world.general();
-    let text = lines(&page).join("\n");
-    assert!(!text.contains(FULL), "{text}");
-    assert!(
-        text.contains("Rewrote the invoice import in Go, cutting it from 40 minutes to 6"),
-        "{text}"
-    );
-}
-
-#[test]
-fn a_rewording_that_loses_a_number_is_refused() {
-    let world = World::filled();
-    filled_with(
-        &world,
-        &["Rewrote the invoice import in Go and Postgres, so that the team no longer waits on it"],
-    );
-    let (_, page) = world.general();
-    let text = lines(&page).join("\n");
-    assert!(text.contains("from 40 minutes to 6"), "{text}");
-}
-
-#[test]
-fn their_own_words_are_not_filled_and_a_failed_filling_leaves_the_page() {
-    let world = World::filled();
-    world.ai.answer("fill", json!("no"));
-    let (id, page) = world.general();
-    assert_eq!(page["state"], "ready", "{page}");
-    let search = page["sections"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|s| s["lines"].as_array().unwrap())
-        .find(|l| l["text"].as_str().unwrap().starts_with("Built search"))
-        .unwrap()["id"]
-        .clone();
-    world.act(
-        "line_save",
-        json!({"id": id, "line": search, "text": "Built recipe search"}),
-    );
-    world.id_act("make_again", &id);
-    assert!(lines(&world.made(&id)).contains(&"Built recipe search".to_string()));
-    let asked = read(world.ai.requests("fill").last().unwrap(), "lines");
-    assert!(
-        !asked.to_string().contains("Built recipe search"),
-        "{asked}"
-    );
-}
-
 /// Rewrites what is stored of a page, as one made by other rules would read.
 fn stored(world: &World, id: &str, change: impl Fn(&mut Value)) {
     let file = world.dir.path().join("modules/resume/resume.db");
@@ -616,7 +482,7 @@ fn a_page_made_before_is_drawn_as_it_lists_it() {
     let mut world = World::filled();
     written(&world, |value| {
         // Two full rows, which fitting would choose over the short wording.
-        value["lines"][0]["long"] = json!(
+        value["lines"][0]["text"] = json!(
             "Rewrote the invoice import in Go and Postgres, so that a failed step is retried on \
              its own and no order is lost by any service downstream, cutting each run from \
              40 minutes to 6 for the team that waits on it"
@@ -655,6 +521,37 @@ fn a_page_made_before_is_drawn_as_it_lists_it() {
     );
     assert!(height(&world, &id, &search).is_some());
     assert_eq!(height(&world, &id, &import), Some(two_rows));
+}
+
+#[test]
+fn a_page_stored_by_the_old_way_draws_the_same() {
+    let mut world = World::filled();
+    let (id, _) = world.general();
+    // As it was stored then: no lines of what was used, and one highlight to a line.
+    stored(&world, &id, |content| {
+        let tools = |id: &Value| id.as_str().is_some_and(|id| id.starts_with('t'));
+        let all = content["lines"].as_array_mut().unwrap();
+        all.retain(|l| !tools(&l["id"]));
+        for line in all.iter_mut() {
+            line.as_object_mut().unwrap().remove("highlights");
+        }
+        for section in content["sections"].as_array_mut().unwrap() {
+            for block in section["blocks"].as_array_mut().unwrap() {
+                block["lines"].as_array_mut().unwrap().retain(|l| !tools(l));
+            }
+        }
+        content["shown"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|s| !tools(&s[0]));
+    });
+    world.restart();
+    let text = lines(&world.page(&id));
+    let mut boxed = world.boxed(&id);
+    boxed.sort();
+    assert_eq!(boxed, ["headline", "l1", "l2", "summary"]);
+    assert!(!text.iter().any(|l| l.contains("Technologies")), "{text:?}");
+    assert_eq!(world.page(&id)["spare"], json!([]));
 }
 
 #[test]

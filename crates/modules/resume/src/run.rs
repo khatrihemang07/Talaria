@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -31,8 +32,9 @@ pub(crate) struct Run {
     db: Mutex<Option<Db>>,
     /// Rings when a page is done, and when Resume stops.
     bell: Condvar,
-    /// The AI requests under way, by the item they are for.
-    stops: Mutex<HashMap<String, AiStop>>,
+    /// The AI requests under way, by the item they are for: a page has two readings at once.
+    stops: Mutex<HashMap<String, Vec<(u64, AiStop)>>>,
+    asked: AtomicU64,
     /// Of pages being fixed, the page as reviewed and which try it is of.
     reviewed: Mutex<HashMap<String, (u32, Content)>>,
 }
@@ -116,6 +118,7 @@ impl Run {
             db: Mutex::new(Some(db)),
             bell: Condvar::new(),
             stops: Mutex::default(),
+            asked: AtomicU64::new(0),
             reviewed: Mutex::default(),
         }))
     }
@@ -132,7 +135,7 @@ impl Run {
 
     pub fn stop(&self) {
         *lock(&self.db) = None;
-        for stop in lock(&self.stops).values() {
+        for (_, stop) in lock(&self.stops).values().flatten() {
             stop.stop();
         }
         self.bell.notify_all();
@@ -213,9 +216,16 @@ impl Run {
         let stop = self.ctx.ai().ask(request, move |answer| {
             let _ = sent.send(answer);
         })?;
-        lock(&self.stops).insert(item.into(), stop);
+        let number = self.asked.fetch_add(1, Ordering::Relaxed);
+        let under_way = (number, stop);
+        lock(&self.stops)
+            .entry(item.into())
+            .or_default()
+            .push(under_way);
         let answer = answered.recv();
-        lock(&self.stops).remove(item);
+        if let Some(stops) = lock(&self.stops).get_mut(item) {
+            stops.retain(|s| s.0 != number);
+        }
         let answer = answer.map_err(|_| off())??;
         if let Some(usd) = answer.usage.as_ref().and_then(|u| u.usd) {
             tell.say(Progress::Spent(usd));
@@ -247,7 +257,7 @@ impl Run {
 
     /// Stops what is being asked for `item`.
     pub fn cancel(&self, item: &str) {
-        if let Some(stop) = lock(&self.stops).get(item) {
+        for (_, stop) in lock(&self.stops).get(item).into_iter().flatten() {
             stop.stop();
         }
     }

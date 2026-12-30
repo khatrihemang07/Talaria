@@ -49,12 +49,20 @@ impl<'a> Changes<'a> {
     /// of other facts, and goes with it.
     pub fn highlight(&mut self, h: &Highlight) -> Result<(), AppError> {
         let old = self.db.find::<Highlight>(&h.id)?;
-        if old.is_some_and(|o| o.facts() != h.facts())
-            && self.db.find::<Preferred>(&h.id)?.is_some()
-        {
-            self.delete::<Preferred>(&h.id)?;
+        if old.is_some_and(|o| o.facts() != h.facts()) {
+            self.unprefer(&h.id)?;
         }
         self.put(h)
+    }
+
+    /// Drops the wordings the user gave lines that rest on this highlight.
+    pub fn unprefer(&mut self, highlight: &str) -> Result<(), AppError> {
+        for preferred in self.db.all::<Preferred>()? {
+            if preferred.covers(highlight) {
+                self.delete::<Preferred>(&preferred.id)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn delete<T: Record>(&mut self, id: &str) -> Result<(), AppError> {

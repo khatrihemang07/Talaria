@@ -15,9 +15,7 @@ use crate::make::{self, about};
 use crate::material::Material;
 use crate::material::skills;
 use crate::model::is_date;
-use crate::model::{
-    About, Dismissed, Entry, Highlight, Kind, Page, Preferred, Skill, Strike, Telling,
-};
+use crate::model::{About, Dismissed, Entry, Highlight, Kind, Page, Skill, Strike, Telling};
 use crate::repo;
 use crate::run::{INTERRUPTED, Run, entry_name};
 use crate::sheet;
@@ -370,10 +368,7 @@ fn entry_save(run: &Run, input: ResumeEntryInput) -> Result<Change, AppError> {
 
 fn forget_highlight(changes: &mut Changes<'_>, id: &str) -> Result<(), AppError> {
     changes.delete::<Highlight>(id)?;
-    if changes.db.find::<Preferred>(id)?.is_some() {
-        changes.delete::<Preferred>(id)?;
-    }
-    Ok(())
+    changes.unprefer(id)
 }
 
 fn entry_remove(run: &Run, id: &str) -> Result<Change, AppError> {

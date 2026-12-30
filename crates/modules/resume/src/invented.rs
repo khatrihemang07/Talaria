@@ -12,6 +12,7 @@ use talaria_core::AppError;
 use crate::draft::{self, Draft};
 use crate::material::Material;
 use crate::model::{About, Delta, Entry, Highlight, Kind, Page, Record, Skill, Telling};
+use crate::pitch::Point;
 use crate::run::Run;
 use crate::sheet;
 use crate::store::Db;
@@ -286,74 +287,94 @@ fn work(db: &Db) -> Result<Vec<String>, AppError> {
     ])
 }
 
-/// What an invented page says of each highlight, by its place in [`work`].
-fn lines(ids: &[String], order: &[(usize, &str)]) -> Vec<Value> {
-    order
-        .iter()
-        .enumerate()
-        .filter_map(|(rank, (at, text))| {
-            Some(
-                json!({"highlight": ids.get(*at)?, "long": text, "short": text, "rank": rank,
-                "names": []}),
-            )
-        })
-        .collect()
+/// What an invented page argues: each line, and the highlights it rests on by their places in
+/// [`work`].
+fn outline(
+    db: &Db,
+    ids: &[String],
+    lines: &[(&[usize], &str)],
+) -> Result<(Vec<Point>, Vec<Value>), AppError> {
+    let mut outline = Vec::new();
+    let mut said = Vec::new();
+    for (places, text) in lines {
+        let highlights: Vec<String> = places
+            .iter()
+            .filter_map(|&at| ids.get(at).cloned())
+            .collect();
+        let Some(first) = highlights.first() else {
+            continue;
+        };
+        said.push(
+            json!({"id": draft::line_id(outline.len()), "text": text, "short": text,
+            "names": []}),
+        );
+        outline.push(Point {
+            entry: db.get::<Highlight>(first)?.entry,
+            what: (*text).into(),
+            highlights,
+            want: None,
+            own: None,
+            spare: false,
+        });
+    }
+    Ok((outline, said))
 }
 
-const BACKEND: [(usize, &str); 8] = [
+const BACKEND: [(&[usize], &str); 7] = [
     (
-        0,
+        &[0],
         "Cut the nightly invoice import from **40 minutes to 6** by rewriting it in Go",
     ),
     (
-        4,
+        &[4],
         "Built a Go API that searches **2,000** recipes in under 50 ms",
     ),
     (
-        2,
-        "Added release checks that stop a deploy when tests or migrations fail",
+        &[2, 1],
+        "Added release checks that stop a bad deploy, and ticket search with filters for support",
     ),
     (
-        1,
-        "Built ticket search with filters for the support team in React",
-    ),
-    (
-        3,
+        &[3],
         "Wrote a Python tool that reads scanned field notes into the database",
     ),
     (
-        6,
+        &[6],
         "Built a study assistant that cites the right page for 43 of 50 test questions",
     ),
     (
-        7,
+        &[7],
         "CGPA 8.4; courses in distributed systems and machine learning",
     ),
     (
-        8,
+        &[8],
         "Grew weekly problem-solving sessions from 6 to 16 students",
     ),
 ];
 
-const MODELS: [(usize, &str); 8] = [
+const MODELS: [(&[usize], &str); 7] = [
     (
-        6,
+        &[6],
         "Built a FastAPI assistant that cites the right page for **43 of 50** test questions",
     ),
     (
-        3,
+        &[3],
         "Turned scanned field notes into database rows with a Python tool",
     ),
-    (0, "Cut the nightly invoice import from **40 minutes to 6**"),
-    (4, "Built an HTTP API that searches 2,000 recipes"),
-    (2, "Added release checks that stop a bad deploy"),
-    (1, "Built ticket search with filters for the support team"),
     (
-        7,
+        &[0],
+        "Cut the nightly invoice import from **40 minutes to 6**",
+    ),
+    (&[4], "Built an HTTP API that searches 2,000 recipes"),
+    (
+        &[2, 1],
+        "Added release checks that stop a bad deploy, and ticket search for the support team",
+    ),
+    (
+        &[7],
         "CGPA 8.4; courses in machine learning and distributed systems",
     ),
     (
-        8,
+        &[8],
         "Ran weekly problem-solving sessions, from 6 to 16 students",
     ),
 ];
@@ -366,7 +387,7 @@ struct Sample {
     posting: Option<&'static str>,
     headline: &'static str,
     summary: &'static str,
-    lines: &'static [(usize, &'static str)],
+    lines: &'static [(&'static [usize], &'static str)],
     wants: &'static [(&'static str, bool, bool, &'static str)],
     gaps: &'static [(&'static str, &'static str)],
     ago: i64,
@@ -502,15 +523,16 @@ fn page(run: &Run, db: &Db, ids: &[String], sample: &Sample) -> Result<(), AppEr
     if stretched != json!([]) {
         rows.push(json!({"label": "Also", "label_names": [], "names": ["Java"]}));
     }
+    let (outline, said) = outline(db, ids, sample.lines)?;
     let draft: Draft = made(json!({
         "headline": {"text": sample.headline, "names": []},
-        "summary": {"text": sample.summary, "names": []}, "skills": rows,
-        "lines": lines(ids, sample.lines), "stretched": stretched, "wants": claims, "gaps": gaps,
+        "summary": {"text": sample.summary, "names": []}, "skills": rows, "tech": [],
+        "lines": said, "stretched": stretched, "wants": claims, "gaps": gaps,
     }))?;
     // Jan to Dec 2026 and the internship: under two years.
-    let mut content = draft::assemble(&material, &wants, draft, 21);
+    let mut content = draft::assemble(&material, &wants, &outline, draft, 21)?;
     sheet::one_page(&mut content)?;
-    draft::match_page(&mut content, &material, &wants);
+    draft::match_page(&mut content, &wants);
     if sample.posting.is_some() {
         content.remarks = vec!["No testing is shown, which this posting asks for.".into()];
     }

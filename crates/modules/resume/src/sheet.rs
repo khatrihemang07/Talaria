@@ -9,9 +9,7 @@ use talaria_core::{AppError, ErrorCode};
 use crate::check;
 use crate::draft;
 use crate::model::{Content, HEADLINE, Page, SUMMARY};
-use crate::paper::{
-    Block, Choice, Contact, FULL_ROW, Head, PaperError, Section, Sheet, fit, placed,
-};
+use crate::paper::{Block, Choice, Contact, Head, Line, PaperError, Section, Sheet, fit, placed};
 use crate::run::Run;
 use crate::store::private;
 use crate::types::{ResumeEntryKind, ResumeMet};
@@ -54,7 +52,14 @@ fn parts(content: &Content) -> (Sheet, Vec<Choice>) {
             if group.head.is_none() && lines.is_empty() {
                 continue;
             }
+            // An entry with nothing but lines that were never on the page.
+            let mut held = content.lines.iter().filter(|l| group.lines.contains(&l.id));
+            let bare = lines.iter().all(|l| l.is_tools());
+            if bare && !group.stays && held.any(|l| l.out && !l.removed) {
+                continue;
+            }
             let place = (sheet.sections.len(), section.blocks.len());
+            let (tools, lines): (Vec<_>, Vec<_>) = lines.into_iter().partition(|l| l.is_tools());
             section.blocks.push(Block {
                 head: group.head.as_ref().map(|h| Head {
                     name: h.name.clone(),
@@ -65,26 +70,21 @@ fn parts(content: &Content) -> (Sheet, Vec<Choice>) {
                 stays: group.stays,
                 // By the section, as pages stored before say it no other way.
                 project: part.title == draft::heading(ResumeEntryKind::Project),
-                leads: [ResumeEntryKind::Job, ResumeEntryKind::Research]
-                    .iter()
-                    .any(|&k| part.title == draft::heading(k)),
+                job: group.must,
+                tools: tools.first().map(|l| Line {
+                    id: l.id.clone(),
+                    text: l.wordings.first().cloned().unwrap_or_default(),
+                    bullet: false,
+                }),
                 lines: Vec::new(),
             });
-            // Every job has a line.
-            let best = group
-                .must
-                .then(|| lines.iter().map(|l| l.rank).min())
-                .flatten();
-            let mut kept = false;
             for written in lines {
-                let must = !kept && best == Some(written.rank);
-                kept |= must;
                 choices.push(Choice {
                     id: written.id.clone(),
                     place,
                     wordings: written.wordings.clone(),
                     rank: written.rank,
-                    pinned: written.pinned || written.kept || must,
+                    pinned: written.pinned || written.kept,
                     bullet: written.bullet,
                 });
             }
@@ -102,29 +102,6 @@ pub(crate) fn settle(content: &mut Content) -> Result<bool, AppError> {
     let fitted = fit(&sheet, &choices).map_err(unfit)?;
     content.shown = fitted.used;
     Ok(fitted.drawn.pages() <= 1)
-}
-
-/// A bullet on the page that fills too little of its last row.
-pub(crate) struct Loose {
-    pub id: String,
-    pub rows: usize,
-    /// The share of its last row that it uses.
-    pub last_row: f64,
-}
-
-pub(crate) fn loose(content: &Content) -> Result<Vec<Loose>, AppError> {
-    let drawn = draw(&sheet(content)?).map_err(unfit)?;
-    let bullet = |id: &str| content.lines.iter().any(|l| l.bullet && l.id == id);
-    Ok(drawn
-        .lines()
-        .iter()
-        .filter(|p| p.last_row < FULL_ROW && bullet(&p.id))
-        .map(|p| Loose {
-            id: p.id.clone(),
-            rows: p.rows,
-            last_row: p.last_row,
-        })
-        .collect())
 }
 
 /// Gives up as little as makes it one page: shorter wordings, then the lines of older jobs, then

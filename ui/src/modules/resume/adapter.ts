@@ -24,6 +24,8 @@ export type PageRead = { page: ResumePage; drawing: ResumeDrawing | null };
 
 export const NEW_TELL = 'new:tell';
 export const NEW_TAILOR = 'new:tailor';
+/** Where the tailoring form keeps what is typed. */
+export const tailorKey = (name: string) => `resume:tailor:${name}`;
 export const NEW_ENTRY = 'new:entry';
 
 /** What a telling is about, when it was opened from somewhere. */
