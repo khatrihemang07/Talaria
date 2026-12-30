@@ -175,6 +175,7 @@ async function kind(ref) {
       group: choice ? tidy(e.closest("fieldset")?.querySelector("legend")?.textContent) : "",
       otp: e.autocomplete === "one-time-code",
       type: (e.type ?? "").toLowerCase(),
+      searches: e.enterKeyHint === "search" && !e.form,
       checked: e.type === "checkbox" || e.type === "radio" ? e.checked : aria === null ? null : aria === "true",
       disabled: e.disabled === true || e.getAttribute("aria-disabled") === "true",
     };
@@ -649,6 +650,10 @@ async function round() {
   if (refused) return { ...(await result()), refused: `Nothing was done: ${closed ? "the page it was meant for has closed" : "a new tab has opened since"}.` };
 
   if (CFG.cmd === "do") {
+    // Enter sends a form from a text box, but for one that says it searches and is in no form.
+    for (const { ref } of CFG.actions.filter((a) => a.searches)) {
+      if (!(await state(ref))?.searches) return { ...(await result()), refused: `Nothing was done: Enter in ${ref} may send the form. Use next or submit for the button that moves on. To pick from a list, click the option.` };
+    }
     for (const [i, action] of CFG.actions.entries()) {
       const was = page.label;
       let failed = false;

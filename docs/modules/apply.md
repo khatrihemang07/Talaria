@@ -146,7 +146,7 @@ Required boxes are ticked and listed. Optional marketing is left. Long answers u
 
 ### The command
 
-The session gets a folder with the resume, the instructions and one program, `talaria-apply`, which speaks to Talaria over an owner-only socket with a token good for that session. `page [--picture]`, `do` (fill, type, select, check, upload and the other steps that send nothing), `next`, `submit`, `sign-in`, `sign-up`, `signed-in google`, `mail`, `mail <id>`, `open-link`, `done`, `stop`. Everything it prints is text from the page, the desk or a mail; never a password.
+The session gets a folder with the resume, the instructions and one program, `talaria-apply`, which speaks to Talaria over an owner-only socket with a token good for that session. `page [--picture]`, `do` (fill, type, select, check, upload and the other steps that send nothing), `next`, `submit`, `sign-in`, `sign-up`, `signed-in google`, `mail`, `mail <id>`, `open-link`, `done`, `stop`. Everything it prints is text from the page, the desk or a mail; never a password. Enter is pressed only in a list, or in a box that says it searches (`enterkeyhint="search"`) and is in no form: elsewhere it may send the form.
 
 ### Signing in
 
