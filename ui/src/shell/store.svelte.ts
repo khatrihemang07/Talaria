@@ -90,6 +90,8 @@ type Reading = {
   home: HomeView | null;
   data: Record<string, unknown>;
   broken: Record<string, string>;
+  /** The modules this reading asked, where it left the rest as they are; `null` for all. */
+  asked: string[] | null;
 };
 
 /** A module's view being read by itself: `live` once the engine's answer, or its last, is in. */
@@ -216,8 +218,15 @@ export class App {
   #views: Record<string, ViewRead> = {};
   /** Numbers every reading as it is asked for, so that an older answer never lands on a newer. */
   #asks = 0;
-  /** The newest whole reading shown, and the newest view reads that missed or reached the Mac. */
-  #shown = 0;
+  /**
+   * What the next reading still has to ask for: the modules named since a reading last landed,
+   * or `null`, everything.
+   */
+  #owed: Set<string> | null = null;
+  /** The newest reading shown of everything, and of each module by name. */
+  #shownAll = 0;
+  #shownOf: Record<string, number> = {};
+  /** The newest view reads that missed or reached the Mac. */
   #missed = 0;
   #reached = 0;
   /** When each module was last changed from this device. */
@@ -331,9 +340,9 @@ export class App {
     }, SKELETON_AFTER);
     void this.refresh().finally(() => clearTimeout(timer));
     const stops = [
-      this.client.subscribe(() => {
+      this.client.subscribe((modules) => {
         this.#unsure = Date.now();
-        void this.refresh();
+        void this.refresh(undefined, modules);
       }),
       this.client.onChecking(() => {
         // Asking again takes up to half a minute.
@@ -359,11 +368,15 @@ export class App {
   }
 
   /**
-   * Read everything, then replace what is shown in one step; `alongside` changes with it. Resolves
-   * once data at least as new as this request is in place, even if a later request brought it.
+   * Read everything, or what `modules` names, then replace what is shown in one step; `alongside`
+   * changes with it. Resolves once data at least as new as this request is in place, even if a
+   * later request brought it.
    */
-  refresh(alongside?: () => void): Promise<void> {
+  refresh(alongside?: () => void, modules: string[] | null = null): Promise<void> {
     if (alongside) this.#alongside.push(alongside);
+    // With nothing on screen to keep, or nothing sure about it, only everything will do.
+    if (!modules || !this.engine || this.offline) this.#owed = null;
+    else for (const id of modules) this.#owed?.add(id);
     this.#refreshing = ++this.#asks;
     this.#latest = this.#read(this.#refreshing);
     return this.#latest;
@@ -391,6 +404,7 @@ export class App {
     this.data = {};
     this.modules = [];
     this.#views = {};
+    this.#owed = null;
     if (joined) this.toasts.show(`Connected to ${this.engineName}.`);
   }
 
@@ -403,20 +417,23 @@ export class App {
       this.#became(device);
       if (device.role === 'none') return await this.#unconnected(turn);
       const live: Read = (method, params) => this.client.call(method, params);
-      const got = await this.#gather(device, live);
+      const got = await this.#gather(device, live, false, this.engine ? this.#owed : null);
       // A view changed since: what that asked for is newer, so it is waited for.
       await this.#viewsAfter(turn);
       if (turn !== this.#refreshing) return this.#latest;
       this.#applyAlongside();
       const behind = this.#keepViews(got, turn);
-      // A setting being saved right now is newer than what was read.
-      this.#show(got, writing === this.#writing);
-      this.#shown = turn;
+      // A setting being saved right now is newer than what was read, and a reading that did not
+      // ask for the settings has none.
+      this.#show(got, writing === this.#writing && !got.asked);
+      this.#owed = new Set();
+      if (!got.asked) this.#shownAll = turn;
+      for (const id of got.asked ?? []) this.#shownOf[id] = turn;
       // A view read asked for later has found the Mac away: the next reading will tell.
       const answers = turn > this.#missed;
       if (answers) this.offline = false;
       this.lastRead = this.clock = Date.now();
-      this.reads.refresh();
+      this.reads.refresh(got.asked);
       void this.toasts.review();
       if (this.devices.watched) void this.devices.load();
       if (this.ai.watched) void this.ai.load();
@@ -434,6 +451,7 @@ export class App {
         if (turn < this.#reached) return this.refresh();
       }
       this.#applyAlongside();
+      this.#owed = null;
       // Keep what was last known, read-only; a first load may still have the saved copy.
       this.clock = Date.now();
       if (this.engine) this.offline = true;
@@ -462,8 +480,11 @@ export class App {
     for (const [id, view] of Object.entries(this.#views)) {
       const on = got.modules.some((m) => m.id === id && m.status.state === 'on');
       if (view.turn < turn || !on) continue;
-      got.data = put(got.data, id, this.data[id]);
-      got.broken = put(got.broken, id, this.broken[id]);
+      if (got.asked) got.asked = got.asked.filter((other) => other !== id);
+      else {
+        got.data = put(got.data, id, this.data[id]);
+        got.broken = put(got.broken, id, this.broken[id]);
+      }
       behind ||= !view.live;
     }
     return behind;
@@ -474,14 +495,31 @@ export class App {
     this.modules = got.modules;
     if (settings) this.settings = got.settings;
     this.home = got.home;
-    this.data = got.data;
-    this.broken = got.broken;
+    this.#showModules(got);
     this.error = null;
     this.loading = false;
     const gone = this.noEngine || this.outdated;
     const known = this.screen === 'home' || (this.screen === 'activity' && !gone);
     if (!known && !this.places.includes(this.screen)) this.screen = 'home';
     if (this.page && this.page.module !== this.screen) this.page = null;
+  }
+
+  /** The modules' data: all of it replaced, or only that of the modules asked. */
+  #showModules({ modules, data, broken, asked }: Reading) {
+    if (!asked) {
+      this.data = data;
+      this.broken = broken;
+      return;
+    }
+    const on = new Set(modules.filter((m) => m.status.state === 'on').map((m) => m.id));
+    const merged = <T>(held: Record<string, T>, read: Record<string, T>) => {
+      let next: Record<string, T> = {};
+      for (const [id, value] of Object.entries(held)) if (on.has(id)) next[id] = value;
+      for (const id of asked) next = put(next, id, read[id]);
+      return next;
+    };
+    this.data = merged(this.data, data);
+    this.broken = merged(this.broken, broken);
   }
 
   /** On a cold start with the Mac away: what was last seen, which changes nothing about that. */
@@ -524,44 +562,55 @@ export class App {
 
   /**
    * Read the engine and its modules. A module this device does not understand is read from the
-   * saved copy, and another core contract stops at the first answer.
+   * saved copy, and another core contract stops at the first answer. With `only`, the settings
+   * are left alone, and so is each module held that it does not name.
    */
-  async #gather(device: DeviceInfo, read: Read, fromSaved = false): Promise<Reading> {
+  async #gather(
+    device: DeviceInfo,
+    read: Read,
+    fromSaved = false,
+    only: Set<string> | null = null,
+  ): Promise<Reading> {
     const engine = await read('engine_info', null);
     const companion = device.role === 'companion';
     if (companion && engine.contract !== CONTRACT) {
       const settings = await read('settings_get', null).catch(() => this.settings);
-      return { engine, modules: [], settings, home: null, data: {}, broken: {} };
+      return { engine, modules: [], settings, home: null, data: {}, broken: {}, asked: null };
     }
     // With no engine there are no modules to ask: only this device's own settings.
     const none = engine.status.state === 'no_engine';
     const [modules, settings, home] = await Promise.all([
       none ? [] : read('modules_list', null),
-      read('settings_get', null),
+      only ? this.settings : read('settings_get', null),
       none ? null : read('home', null),
     ]);
     const data: Record<string, unknown> = {};
     const broken: Record<string, string> = {};
     const saved = this.#savedReader();
-    await Promise.all(
-      modules
-        .filter((m) => m.status.state === 'on')
-        .map(async (m) => {
-          const ui = this.ui(m.id);
-          if (!ui) return;
-          const differs = companion && m.contract !== ui.contract;
-          const from = differs ? saved : read;
-          try {
-            data[m.id] = await this.#load(ui, from);
-          } catch (error) {
-            const missing = error instanceof ApiError && error.code === 'unreachable';
-            if (missing && !differs && !fromSaved) throw error;
-            // Nothing saved for it: its screen says so by being empty.
-            if (!missing && !differs) broken[m.id] = messageOf(error);
-          }
-        }),
+    const wanted = modules.filter(
+      (m) =>
+        m.status.state === 'on' &&
+        (!only || only.has(m.id) || !(m.id in this.data || m.id in this.broken)),
     );
-    return { engine, modules, settings, home, data, broken };
+    // One that is no longer on is let go of along with those asked.
+    const asked = only && [...new Set([...only, ...wanted.map((m) => m.id)])];
+    await Promise.all(
+      wanted.map(async (m) => {
+        const ui = this.ui(m.id);
+        if (!ui) return;
+        const differs = companion && m.contract !== ui.contract;
+        const from = differs ? saved : read;
+        try {
+          data[m.id] = await this.#load(ui, from);
+        } catch (error) {
+          const missing = error instanceof ApiError && error.code === 'unreachable';
+          if (missing && !differs && !fromSaved) throw error;
+          // Nothing saved for it: its screen says so by being empty.
+          if (!missing && !differs) broken[m.id] = messageOf(error);
+        }
+      }),
+    );
+    return { engine, modules, settings, home, data, broken, asked };
   }
 
   /** Connected to nothing: only what belongs to this device can be read. */
@@ -575,6 +624,7 @@ export class App {
     this.home = null;
     this.data = {};
     this.broken = {};
+    this.#owed = new Set();
     this.offline = false;
     this.error = null;
     this.loading = false;
@@ -683,7 +733,8 @@ export class App {
   async #readView(ui: UiModule, asked: ViewRead): Promise<void> {
     const { id } = ui;
     // A newer read of this view, or a whole reading already shown, has the last word.
-    const passed = () => this.#views[id] !== asked || this.#shown > asked.turn;
+    const passed = () =>
+      this.#views[id] !== asked || Math.max(this.#shownAll, this.#shownOf[id] ?? 0) > asked.turn;
     const newer = () => (this.#views[id] === asked ? undefined : this.#views[id]?.done);
     const saved = this.#savedReader();
     if (!this.offline && !this.locked(id)) {

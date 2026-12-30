@@ -40,7 +40,7 @@
   const making = $derived(kind?.page?.state === 'making');
   $effect(() => {
     if (!making) return;
-    const timer = setInterval(() => void app.refresh(), 3000);
+    const timer = setInterval(() => void app.refresh(undefined, ['resume']), 3000);
     return () => clearInterval(timer);
   });
 </script>

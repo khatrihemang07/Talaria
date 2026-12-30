@@ -24,9 +24,14 @@ export type PairControls = {
   leave(): Promise<DeviceInfo>;
 };
 
+/**
+ * What may be stale: the modules named, or everything where `null`.
+ */
+export type OnChange = (modules: string[] | null) => void;
+
 export type Transport = {
   send(method: string, params: unknown): Promise<unknown>;
-  subscribe(onChange: () => void): () => void;
+  subscribe(onChange: OnChange): () => void;
   device(): Promise<DeviceInfo>;
   saved?(method: string, params: unknown): Promise<Saved | null>;
   pair?: PairControls;
@@ -40,8 +45,8 @@ export type Transport = {
 };
 
 /** An event of the native app, as a subscription. */
-function on(event: string, run: () => void): () => void {
-  const unlisten = listen(event, () => run());
+function on<T>(event: string, run: (payload: T) => void): () => void {
+  const unlisten = listen<T>(event, (heard) => run(heard.payload));
   return () => void unlisten.then((stop) => stop());
 }
 
@@ -59,10 +64,16 @@ export function tauriTransport(): Transport {
     },
     onChecking: (listener) => on('checking', listener),
     subscribe(onChange) {
-      const stop = [on('engine-changed', onChange), on('device-changed', onChange)];
-      window.addEventListener('focus', onChange);
+      const all = () => onChange(null);
+      const stop = [
+        on<{ modules?: string[] | null } | null>('engine-changed', (said) =>
+          onChange(said?.modules ?? null),
+        ),
+        on('device-changed', all),
+      ];
+      window.addEventListener('focus', all);
       return () => {
-        window.removeEventListener('focus', onChange);
+        window.removeEventListener('focus', all);
         for (const s of stop) s();
       };
     },
@@ -95,8 +106,9 @@ export function httpTransport(fetcher: Fetcher = (input, init) => fetch(input, i
       throw JSON.parse(text);
     },
     subscribe(onChange) {
-      window.addEventListener('focus', onChange);
-      return () => window.removeEventListener('focus', onChange);
+      const all = () => onChange(null);
+      window.addEventListener('focus', all);
+      return () => window.removeEventListener('focus', all);
     },
   };
 }

@@ -5,7 +5,7 @@ export function whileBusy(app: App, busy: () => boolean) {
   const going = $derived(busy() && !app.offline);
   $effect(() => {
     if (!going) return;
-    const timer = setInterval(() => void app.refresh(), 2000);
+    const timer = setInterval(() => void app.refresh(undefined, ['money']), 2000);
     return () => clearInterval(timer);
   });
 }
