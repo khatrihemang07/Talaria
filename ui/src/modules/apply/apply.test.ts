@@ -967,6 +967,18 @@ describe('adding links', () => {
     expect(pane().getByText(`No tailoring: ${why}`)).toBeTruthy();
   });
 
+  it('takes up what Resume says when only Resume has changed', async () => {
+    const resume: { missing?: string } = {};
+    const app = await inApply(
+      { modules: ['apply', 'resume'], apply: { tailoring: true }, resume },
+      390,
+    );
+    await form(app);
+    resume.missing = 'Add an AI connection in Settings, AI.';
+    app.engine.changed(['resume']);
+    expect(await pane().findByText(`No tailoring: ${resume.missing}`)).toBeTruthy();
+  });
+
   it('tailors when asked, unless a resume of the user is chosen', async () => {
     const app = await inApply({ apply: { tailoring: true } }, 390);
     await form(app);
