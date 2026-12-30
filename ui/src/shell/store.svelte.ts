@@ -1032,9 +1032,11 @@ export class App {
       this.isOn(id)
     );
   }
-  /** Resolves once the reading under way is in place. */
-  whenRead(): Promise<void> {
-    return this.#latest;
+  /** Drops an item a screen was asked to show before its module was read. */
+  forgetAsked() {
+    const id = this.screen;
+    if (!this.pending(id) || !this.views[id]) return;
+    this.views = { ...this.views, [id]: { ...this.views[id], open: undefined, reply: undefined } };
   }
   /** The Mac is away and the saved copy holds nothing of this module. */
   unsaved(id: string): boolean {
@@ -1222,6 +1224,7 @@ export class App {
 
   async go(place: string) {
     this.closeAll();
+    if (place !== this.screen) this.forgetAsked();
     const scroller = document.getElementById('scroll');
     const wasPage = !!this.page;
     this.page = null;

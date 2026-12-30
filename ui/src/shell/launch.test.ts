@@ -98,11 +98,58 @@ describe('the first screen', () => {
     await waitFor(() => expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull());
   });
 
-  it('opens an item asked for before its module was read, once it is', async () => {
+  it('answers a press at once, and fills in the item when its module is read', async () => {
+    const { engine, release, user } = await slowModules();
+    // Opening reads the item and everything again, and both are held too.
+    const more = Array.from({ length: 8 }, () => engine.hold('module_query'));
+    await user.click(screen.getAllByRole('button', { name: /^Reply to Ada Vale/ })[0]!);
+    const item = screen.getByRole('dialog', { name: 'Reply to Ada Vale' });
+    expect(within(item).getByText('Reading')).toBeTruthy();
+    expect(within(item).queryByRole('button', { name: 'Archive' })).toBeNull();
+    for (const go of [release, ...more]) go();
+    expect(await screen.findByRole('dialog', { name: 'Lunch on Friday?' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeTruthy();
+  });
+
+  it('does not bring back an item that was closed while it was being read', async () => {
     const { release, user } = await slowModules();
     await user.click(screen.getAllByRole('button', { name: /^Reply to Ada Vale/ })[0]!);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     release();
-    expect(await screen.findByRole('dialog', { name: 'Lunch on Friday?' })).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens a form from New at once, and puts the caret in it when it can be filled', async () => {
+    window.innerWidth = 1440;
+    const engine = fakeEngine({ modules: ['apply'] });
+    const holds = [engine.hold('module_query'), engine.hold('module_query')];
+    render(App, { client: createClient(engine.transport), registry });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'New' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Add links' }));
+    expect(screen.getByRole('dialog', { name: 'Add links' })).toBeTruthy();
+    for (const release of holds) release();
+    const box = await screen.findByRole('textbox', { name: 'Links' });
+    await waitFor(() => expect(document.activeElement).toBe(box));
+  });
+
+  it('forgets a mail asked for on Mail’s screen once another place is gone to', async () => {
+    window.innerWidth = 1440;
+    const engine = fakeEngine();
+    const holds = [1, 2, 3, 4].map(() => engine.hold('module_query'));
+    render(App, { client: createClient(engine.transport), registry });
+    const user = userEvent.setup();
+    const row = await screen.findAllByRole('button', { name: /^Reply to Ada Vale/ });
+    await user.click(row[0]!);
+    expect(place(/^Mail/).getAttribute('aria-current')).toBe('page');
+    await user.click(place(/^Home/));
+    for (const release of holds) release();
+    await new Promise((r) => setTimeout(r, 60));
+    await user.click(place(/^Mail/));
+    await screen.findByRole('button', { name: 'Search' });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(screen.queryByRole('region', { name: 'Open mail' })).toBeNull();
   });
 });

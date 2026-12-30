@@ -4,6 +4,7 @@ import { ApiError } from '../lib/client/client';
 import type { Action, BodyHost, ItemView, Problem } from '../lib/modules/types';
 import { haptic } from './host';
 import { complete, type ListName, type Queue, restore, step } from './queue';
+import Reading from './Reading.svelte';
 import { screenHost } from './screen-host';
 import type { App } from './store.svelte';
 
@@ -59,6 +60,8 @@ export class ModalController {
     const { module, id } = refOf(key);
     const ui = this.app.ui(module);
     if (!ui || !this.app.isOn(module)) return null;
+    // A press answers at once: the item says it is being read until its module has been.
+    if (this.app.pending(module)) return this.#reading(key);
     return ui.item(this.app.moduleData(module), id, {
       drafts: this.app.drafts,
       wantsMain: this.wantsMain,
@@ -71,6 +74,31 @@ export class ModalController {
         return value === undefined ? undefined : String(value);
       },
     });
+  }
+
+  /** Stands for an item whose module is still being read, under what is known of its name. */
+  #reading(key: string): ItemView {
+    const { module, id } = refOf(key);
+    const title =
+      this.app.home?.waiting.find((w) => keyOf(w.item) === key)?.title ??
+      this.app.ui(module)?.newItems?.find((n) => n.id === id)?.label ??
+      'Reading';
+    return {
+      title,
+      meta: '',
+      name: title,
+      body: { component: Reading, props: {} },
+      actions: [],
+    };
+  }
+
+  /** Why there is nothing to show of an item asked for, where there is a reason to give. */
+  missed(module: string, list?: ListName) {
+    // Said only where the item could not be read: the screen may still list it.
+    if (this.app.locked(module)) {
+      this.app.toasts.show(this.app.updateLine(this.app.nameOf(module)));
+    } else if (this.app.away) this.app.toasts.show('That is not in the saved copy.');
+    else if (list === 'activity') this.app.toasts.show('That is no longer there.');
   }
 
   get guarded(): boolean {
@@ -168,13 +196,8 @@ export class ModalController {
       waiting?: string;
     } = {},
   ) {
-    // Asked for before its module was read: opened once it has been.
-    if (this.app.pending(ref.module)) {
-      void this.app.whenRead().then(() => {
-        if (!this.app.pending(ref.module)) this.open(ref, options);
-      });
-      return;
-    }
+    // Something else was asked for: what was waiting to be shown on a screen no longer is.
+    this.app.forgetAsked();
     const key = keyOf(ref);
     const asked = options.keys;
     const source = asked ? () => asked().map((id) => keyOf({ module: ref.module, id })) : null;
@@ -196,14 +219,7 @@ export class ModalController {
     }
     this.wantsMain = options.main ?? false;
     this.moved = false;
-    if (!this.view(key)) {
-      // Said only where the item could not be read: the screen may still list it.
-      if (this.app.locked(ref.module)) {
-        this.app.toasts.show(this.app.updateLine(this.app.nameOf(ref.module)));
-      } else if (this.app.away) this.app.toasts.show('That is not in the saved copy.');
-      else if (options.list === 'activity') this.app.toasts.show('That is no longer there.');
-      return;
-    }
+    if (!this.view(key)) return this.missed(ref.module, options.list);
     this.queue = queue;
     this.#walk = walk;
     this.#inside = [];
