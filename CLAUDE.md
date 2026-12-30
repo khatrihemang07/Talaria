@@ -18,7 +18,7 @@ Read `docs/architecture.md` before changing Rust or adding a module, and `design
 
 ## Working rules
 
-- 8 GB Mac: run cargo through `make` or with `CARGO_BUILD_JOBS=2`, one build at a time, prefer `cargo check`. No language servers. Stop every process you start.
+- 8 GB Mac: run cargo through `make`, and prefer `cargo check`. Build and test as much in parallel as memory allows, counting other sessions. Look at `memory_pressure` before each heavy step: at 40% free or more, `CARGO_BUILD_JOBS=4` and several builds at once; from 25% to 40%, 2 jobs; below 25%, wait. No language servers. Stop every process you start.
 - Need a worktree? Use `wt switch --create <branch>`, never `git worktree add`: it shares compiled dependencies.
 - This repo is public. Only invented data in code, tests, screenshots and issues.
 - Test on the MacBook's built-in display only, never on the external BenQ monitor: apps and browser windows alike. The BenQ is the main display, so new windows land there; place the window first, then verify.
