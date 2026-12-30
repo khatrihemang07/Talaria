@@ -7,6 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use talaria_core::{CoreSettings, Theme};
+use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::Color;
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent, Wry};
 
@@ -218,7 +219,10 @@ pub fn window<'a>(
         .theme(native_theme(settings.theme))
         .background_color(background(settings.theme))
         // Hidden until the interface has painted its first frame: see `reveal`.
-        .visible(false);
+        .visible(false)
+        // Without this WebKit suspends a page that has been covered for over four minutes, and
+        // shows an empty window when the user comes back to it.
+        .background_throttling(BackgroundThrottlingPolicy::Disabled);
     #[cfg(target_os = "macos")]
     {
         builder = builder
