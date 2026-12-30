@@ -89,6 +89,8 @@ pub(crate) fn attach(db: &Connection, dir: &Path) -> Result<bool, AppError> {
         .map_err(failed)?;
     db.query_row("PRAGMA rec.secure_delete = ON", [], |_| Ok(()))
         .map_err(failed)?;
+    db.pragma_update(Some("rec"), "cache_size", -512)
+        .map_err(failed)?;
     Ok(damaged)
 }
 
