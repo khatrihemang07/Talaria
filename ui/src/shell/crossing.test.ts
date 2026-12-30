@@ -67,3 +67,50 @@ describe('a view of a module not read yet, asked for while it is being read', ()
     expect('mail' in app.data || 'mail' in app.broken || app.unsaved('mail')).toBe(true);
   });
 });
+
+describe('the modules after the first screen', () => {
+  /** Mail's first answer is held; the rest are not. */
+  async function slowMail() {
+    const engine = fakeEngine();
+    const release = engine.hold('module_query');
+    const app = new App(createClient(engine.transport), registry);
+    app.start();
+    await waitFor(() => expect(app.pending('mail')).toBe(true));
+    return { engine, app, release };
+  }
+  const queries = (engine: Engine, from: number) =>
+    engine.calls
+      .slice(from)
+      .filter((c) => c.method === 'module_query')
+      .map((c) => (c.params as { module: string }).module);
+
+  it('land each as it arrives, not waiting for the slowest', async () => {
+    const { app, release } = await slowMail();
+    await waitFor(() => expect(app.pending('money')).toBe(false));
+    expect('money' in app.data).toBe(true);
+    expect(app.pending('mail')).toBe(true);
+    release();
+    await waitFor(() => expect(app.pending('mail')).toBe(false));
+  });
+
+  it('never put an older answer over a newer one', async () => {
+    const { engine, app, release } = await slowMail();
+    engine.mail.act('archive', { id: 'm1' });
+    engine.changed(['mail']);
+    await waitFor(() => expect(app.pending('mail')).toBe(false));
+    const shown = JSON.stringify(app.data.mail);
+    expect(shown).not.toContain('Lunch on Friday?');
+    release();
+    await later(60);
+    expect(JSON.stringify(app.data.mail)).toBe(shown);
+  });
+
+  it('read first the one that has been gone to', async () => {
+    const { engine, app, release } = await slowMail();
+    const from = engine.calls.length;
+    await app.go('money');
+    await waitFor(() => expect(queries(engine, from).length).toBeGreaterThan(0));
+    expect(queries(engine, from)[0]).toBe('money');
+    release();
+  });
+});

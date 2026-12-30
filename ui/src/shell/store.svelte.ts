@@ -24,7 +24,7 @@ import { DevicesController } from './devices.svelte';
 import { type TextSize, textSizeOf } from './fit';
 import { type Light, lightAt } from './landscape';
 import { onItsSide } from './layout';
-import { ModalController } from './modal-controller.svelte';
+import { ModalController, refOf } from './modal-controller.svelte';
 import { updateLine } from './outdated';
 import { ItemReads } from './reads.svelte';
 import { parsePane, resolvePane } from './settings-index';
@@ -105,6 +105,8 @@ type Gathering = {
   first?: string | null;
   /** A reading that has all but its remaining modules. */
   head?: Reading;
+  /** Told of each module as soon as it has been read. */
+  arrived?: (id: string, data: unknown, broken: string | undefined) => void;
 };
 
 /** A module's view being read by itself: `live` once the engine's answer, or its last, is in. */
@@ -246,6 +248,8 @@ export class App {
   #shownOf: Record<string, number> = {};
   /** Modules that are on and have not been read since the app opened. */
   #unread = $state.raw<string[]>([]);
+  /** Counts the engines read from, so that nothing of an earlier one lands. */
+  #generation = 0;
   /** The newest view reads that missed or reached the Mac. */
   #missed = 0;
   #reached = 0;
@@ -435,6 +439,7 @@ export class App {
     this.#views = {};
     this.#owed = null;
     this.#unread = [];
+    this.#generation++;
     this.unchecked = false;
     if (joined) this.toasts.show(`Connected to ${this.engineName}.`);
   }
@@ -453,11 +458,17 @@ export class App {
         await this.#showSaved(turn);
         if (turn !== this.#refreshing) return this.#latest;
       }
+      // A module not read yet is shown as it arrives, whatever becomes of the rest.
+      const generation = this.#generation;
+      const arrived: Gathering['arrived'] = (id, data, broken) => {
+        if (generation === this.#generation) this.#arrive(turn, id, data, broken);
+      };
       // With nothing on screen yet, only what the first screen needs is waited for.
       const first = this.engine ? null : this.screen;
       let got = await this.#gather(device, live, {
         only: this.engine ? this.#owed : null,
         first,
+        arrived,
       });
       // A view changed since: what that asked for is newer, so it is waited for.
       await this.#viewsAfter(turn);
@@ -467,7 +478,7 @@ export class App {
       // A setting being saved right now is newer than what was read.
       let behind = this.#land(got, turn, writing === this.#writing);
       if (got.rest.length) {
-        got = await this.#gather(device, live, { only: new Set(got.rest), head: got });
+        got = await this.#gather(device, live, { only: new Set(got.rest), head: got, arrived });
         await this.#viewsAfter(turn);
         if (turn !== this.#refreshing) return this.#latest;
         asked = got.asked;
@@ -500,6 +511,22 @@ export class App {
       } else this.error = error as ApiError;
       this.loading = false;
     }
+  }
+
+  /**
+   * One module of a reading still under way, where nothing of it is on screen: it cannot be older
+   * than what it replaces. The reading still owes it until the whole has landed.
+   */
+  #arrive(turn: number, id: string, data: unknown, broken: string | undefined) {
+    if (!this.#unread.includes(id) || !this.isOn(id)) return;
+    // A view asked for since has the last word.
+    if ((this.#views[id]?.turn ?? 0) > turn) return;
+    if (data === undefined && broken === undefined) return;
+    if (data !== undefined) this.data = put(this.data, id, data);
+    if (broken !== undefined) this.broken = put(this.broken, id, broken);
+    this.#unread = this.#unread.filter((other) => other !== id);
+    this.#shownOf[id] = turn;
+    this.reads.refresh([id]);
   }
 
   /**
@@ -647,6 +674,10 @@ export class App {
       if (first) return m.id === first;
       return !only || only.has(m.id) || !(m.id in this.data || m.id in this.broken);
     });
+    // What has been opened or gone to is asked for first.
+    const opened = this.modal.key && refOf(this.modal.key).module;
+    const rank = (m: ModuleInfo) => (m.id === opened ? 0 : m.id === this.screen ? 1 : 2);
+    wanted.sort((a, b) => rank(a) - rank(b));
     // One that is no longer on is let go of along with those asked.
     const asked = only && [...new Set([...only, ...wanted.map((m) => m.id)])];
     const rest = first ? on.filter((m) => m.id !== first).map((m) => m.id) : [];
@@ -663,6 +694,7 @@ export class App {
           // Nothing saved for it: its screen says so by being empty.
           if (!missing && !differs) broken[m.id] = messageOf(error);
         }
+        how.arrived?.(m.id, data[m.id], broken[m.id]);
       }),
     );
     return { engine, modules, settings, home, data, broken, asked, rest };
