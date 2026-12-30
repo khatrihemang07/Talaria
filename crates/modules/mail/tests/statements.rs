@@ -272,7 +272,7 @@ impl Rig {
             token: format!("{}/token", world.url),
             api: world.url.clone(),
         };
-        let mut setup = Setup::google(
+        let setup = Setup::google(
             world.documents(),
             clock.clone(),
             Arc::new(move |url: &str| {
@@ -283,9 +283,11 @@ impl Rig {
         .endpoints(endpoints)
         .pace(world.pace);
         #[cfg(feature = "invented")]
-        if invented {
-            setup = Setup::invented(world.documents(), clock);
-        }
+        let setup = if invented {
+            Setup::invented(world.documents(), clock)
+        } else {
+            setup
+        };
         let _ = invented;
         let device = Device {
             version: "0.0.0".into(),
