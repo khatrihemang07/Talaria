@@ -13,6 +13,7 @@ use talaria_core::AppError;
 
 use crate::book::Book;
 use crate::count;
+use crate::derive::Readings;
 use crate::ids::{Id, Key};
 use crate::model::{State, Statement};
 use crate::passwords::{self, Password, write_private};
@@ -403,7 +404,7 @@ fn accounts(store: &mut Store) -> Result<(), AppError> {
 
 /// What the user said about those who are paid: found by what was printed.
 fn place(store: &mut Store) -> Result<(), AppError> {
-    let book = Book::new(&store.data);
+    let book = Book::new(&store.data, &mut Readings::default());
     for item in &book.items {
         let Some(key) = &item.line.payee else {
             continue;

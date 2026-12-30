@@ -1,7 +1,7 @@
 //! Each transaction with everything its printings say.
 
 use super::brands::{self, Brand};
-use super::printed::{Instalment, Parsed, What, parse};
+use super::printed::{Instalment, Parsed, Pass, What};
 use crate::text::days;
 
 use super::{Held, MoneyAccountKind, Own, text, transfers};
@@ -30,6 +30,7 @@ impl Name {
     }
 }
 
+#[allow(clippy::struct_excessive_bools)] // What its printings say.
 pub(super) struct Row<'a> {
     pub held: &'a Held,
     pub kind: MoneyAccountKind,
@@ -52,6 +53,8 @@ pub(super) struct Row<'a> {
     billed: bool,
     /// What the row went by before newer shapes read it.
     pub former: Vec<String>,
+    /// A printing has the shape of a reversal.
+    pub reversal: bool,
 }
 
 impl Row<'_> {
@@ -96,7 +99,7 @@ pub(super) fn row_atom(label: &str) -> String {
     format!("row:{}", label.to_lowercase().replace(' ', ":"))
 }
 
-pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
+pub(super) fn read<'a>(held: &'a Held, own: &[Own], pass: &mut Pass<'_>) -> Row<'a> {
     let kind = own
         .iter()
         .find(|account| account.id == held.account)
@@ -117,6 +120,7 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
         loan: None,
         billed: false,
         former: Vec::new(),
+        reversal: false,
     };
     // A shared handle joins nothing, but may still say which brand was paid.
     let mut handle = None;
@@ -126,7 +130,8 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
         row.add(full, false, true, false);
     }
     for printed in &held.printed {
-        let parsed = parse(printed, kind == MoneyAccountKind::Card);
+        let parsed = pass.parse(printed, kind == MoneyAccountKind::Card);
+        row.reversal |= parsed.what == What::Reversal;
         // A printing with stray words in front reads as a purchase; any other may say what
         // the money in is.
         if row.what == What::Other || parsed.what == What::Receipt && !held.out {
@@ -146,15 +151,15 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
             row.remember(before);
         }
         row.billed |= parsed.bill;
-        match parsed.upi {
-            Some(id) if text::shared_id(&id) => handle = handle.or_else(|| brands::in_id(&id)),
-            Some(id) if !row.ids.contains(&id) => row.ids.push(id),
+        match &parsed.upi {
+            Some(id) if text::shared_id(id) => handle = handle.or_else(|| brands::in_id(id)),
+            Some(id) if !row.ids.contains(id) => row.ids.push(id.clone()),
             _ => {}
         }
         row.message = row
             .message
             .or_else(|| parsed.note.as_deref().and_then(text::message));
-        row.number = row.number.or(parsed.number);
+        row.number = row.number.or_else(|| parsed.number.clone());
         row.instalment = row.instalment.or(parsed.instalment);
         row.shop |= parsed.shop;
         row.refund |= parsed.refund;

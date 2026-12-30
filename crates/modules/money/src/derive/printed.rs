@@ -1,6 +1,7 @@
 //! Reading one printed row: what it is, and the name, UPI ID and words it carries. The shapes
 //! banks print are data in `formats.toml`.
 
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use regex::{Regex, RegexBuilder, RegexSet, RegexSetBuilder};
@@ -135,15 +136,57 @@ fn shapes(on: &str) -> Shapes {
     Shapes { set, each }
 }
 
-fn formats() -> &'static Formats {
-    static FORMATS: OnceLock<Formats> = OnceLock::new();
-    FORMATS.get_or_init(|| Formats {
-        strip: raw().strip.iter().filter_map(|p| one(p)).collect(),
-        account: one(&raw().account),
-        holder: one(&raw().holder),
-        bank: shapes("bank"),
-        card: shapes("card"),
-    })
+impl Formats {
+    /// Compiled for one pass and let go: compiled, they take some 20 MB.
+    fn new() -> Self {
+        Self {
+            strip: raw().strip.iter().filter_map(|p| one(p)).collect(),
+            account: one(&raw().account),
+            holder: one(&raw().holder),
+            bank: shapes("bank"),
+            card: shapes("card"),
+        }
+    }
+}
+
+/// What each printed row was read as, kept so that only a row never read before needs the
+/// patterns again.
+#[derive(Default)]
+pub(crate) struct Readings {
+    bank: HashMap<String, Parsed>,
+    card: HashMap<String, Parsed>,
+}
+
+/// One pass over all the rows. What it does not ask for is forgotten, and the patterns go with
+/// it at its end.
+pub(super) struct Pass<'a> {
+    before: Readings,
+    now: &'a mut Readings,
+    formats: Option<Formats>,
+}
+
+impl<'a> Pass<'a> {
+    pub(super) fn new(readings: &'a mut Readings) -> Self {
+        Self {
+            before: std::mem::take(readings),
+            now: readings,
+            formats: None,
+        }
+    }
+
+    pub(super) fn parse(&mut self, text: &str, card: bool) -> &Parsed {
+        let (before, now) = if card {
+            (&mut self.before.card, &mut self.now.card)
+        } else {
+            (&mut self.before.bank, &mut self.now.bank)
+        };
+        let formats = &mut self.formats;
+        now.entry(text.to_owned()).or_insert_with(|| {
+            before
+                .remove(text)
+                .unwrap_or_else(|| formats.get_or_insert_with(Formats::new).parse(text, card))
+        })
+    }
 }
 
 /// Which instalment a row is, and of how many.
@@ -183,36 +226,69 @@ const HOLDER_CUT_AT: usize = 18;
 /// No real row is longer; more is not read.
 const LONGEST: usize = 400;
 
-pub(super) fn parse(text: &str, card: bool) -> Parsed {
-    let mut parsed = shaped(text, card);
-    let nameless =
-        parsed.names.is_empty() && matches!(parsed.what, What::Account | What::Other | What::Net);
-    let holder = formats().holder.as_ref().filter(|_| nameless && !card);
-    if let Some(found) = holder.and_then(|re| re.captures(text.trim())) {
-        let name = found["name"].trim().to_owned();
-        let cut = name.chars().count() >= HOLDER_CUT_AT;
-        parsed.names.push((name, cut));
-    }
-    if !card
-        && parsed.what == What::Upi
-        && parsed.names.is_empty()
-        && let Some(name) = after_remark(text)
-    {
-        if parsed.before.is_none() {
-            parsed.before = Some(Box::new(parsed.clone()));
+impl Formats {
+    fn parse(&self, text: &str, card: bool) -> Parsed {
+        let mut parsed = self.shaped(text, card);
+        let nameless = parsed.names.is_empty()
+            && matches!(parsed.what, What::Account | What::Other | What::Net);
+        let holder = self.holder.as_ref().filter(|_| nameless && !card);
+        if let Some(found) = holder.and_then(|re| re.captures(text.trim())) {
+            let name = found["name"].trim().to_owned();
+            let cut = name.chars().count() >= HOLDER_CUT_AT;
+            parsed.names.push((name, cut));
         }
-        parsed.names.push((name, false));
-    }
-    // "ZORBA REFUND" is Zorba's money back, not another payee.
-    let mut back = false;
-    for (name, _) in &mut parsed.names {
-        if let Some(shop) = without_refund(name) {
-            *name = shop;
-            back = true;
+        if !card
+            && parsed.what == What::Upi
+            && parsed.names.is_empty()
+            && let Some(name) = after_remark(text)
+        {
+            if parsed.before.is_none() {
+                parsed.before = Some(Box::new(parsed.clone()));
+            }
+            parsed.names.push((name, false));
         }
+        // "ZORBA REFUND" is Zorba's money back, not another payee.
+        let mut back = false;
+        for (name, _) in &mut parsed.names {
+            if let Some(shop) = without_refund(name) {
+                *name = shop;
+                back = true;
+            }
+        }
+        parsed.refund |= back;
+        parsed
     }
-    parsed.refund |= back;
-    parsed
+
+    fn shaped(&self, text: &str, card: bool) -> Parsed {
+        let mut text: String = text.trim().chars().take(LONGEST).collect();
+        let account = self.account.as_ref().filter(|_| !card);
+        if let Some(found) = account.and_then(|re| re.captures(&text)) {
+            return Parsed {
+                what: What::Account,
+                number: Some(found["number"].to_owned()),
+                ..Parsed::default()
+            };
+        }
+        for strip in &self.strip {
+            if let Some(range) = strip.find(&text).map(|found| found.range()) {
+                text.replace_range(range, "");
+            }
+        }
+        let shapes = if card { &self.card } else { &self.bank };
+        let matched = shapes.set.matches(&text);
+        let mut matched = matched.iter().filter_map(|i| shapes.each.get(i));
+        let Some(first) = matched.next() else {
+            return Parsed::default();
+        };
+        let mut parsed = read(first, &text);
+        if first.1.new {
+            let older = matched.find(|(_, shape)| !shape.new);
+            parsed.before = Some(Box::new(
+                older.map_or_else(Parsed::default, |o| read(o, &text)),
+            ));
+        }
+        parsed
+    }
 }
 
 /// The characters ICICI's date-range statement keeps of the payer's remark.
@@ -251,38 +327,6 @@ fn without_refund(name: &str) -> Option<String> {
         .iter()
         .any(|word| last.eq_ignore_ascii_case(word))
         .then(|| shop.trim_end().to_owned())
-}
-
-fn shaped(text: &str, card: bool) -> Parsed {
-    let formats = formats();
-    let mut text: String = text.trim().chars().take(LONGEST).collect();
-    let account = formats.account.as_ref().filter(|_| !card);
-    if let Some(found) = account.and_then(|re| re.captures(&text)) {
-        return Parsed {
-            what: What::Account,
-            number: Some(found["number"].to_owned()),
-            ..Parsed::default()
-        };
-    }
-    for strip in &formats.strip {
-        if let Some(range) = strip.find(&text).map(|found| found.range()) {
-            text.replace_range(range, "");
-        }
-    }
-    let shapes = if card { &formats.card } else { &formats.bank };
-    let matched = shapes.set.matches(&text);
-    let mut matched = matched.iter().filter_map(|i| shapes.each.get(i));
-    let Some(first) = matched.next() else {
-        return Parsed::default();
-    };
-    let mut parsed = read(first, &text);
-    if first.1.new {
-        let older = matched.find(|(_, shape)| !shape.new);
-        parsed.before = Some(Box::new(
-            older.map_or_else(Parsed::default, |o| read(o, &text)),
-        ));
-    }
-    parsed
 }
 
 fn instalment(number: Option<String>, of: Option<String>) -> Option<Instalment> {
@@ -342,6 +386,6 @@ mod tests {
         let shared = raw().format.iter().filter(|s| s.on.is_none()).count();
         assert!(shared > 0);
         assert_eq!(read, raw().format.len() + shared);
-        assert_eq!(formats().strip.len(), raw().strip.len());
+        assert_eq!(Formats::new().strip.len(), raw().strip.len());
     }
 }

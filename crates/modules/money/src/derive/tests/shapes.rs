@@ -521,3 +521,24 @@ fn a_payee_after_the_remark_may_hold_a_slash() {
     let text = ranged("XXXshop@okx", "asha fenwiM/s Quill Books");
     assert_eq!(named(&text), "Quill Books");
 }
+
+/// What was kept from the last reading gives the same answer as reading afresh, also when a
+/// row is new or its account turns out to be a card.
+#[test]
+fn what_was_read_before_gives_the_same_answer() {
+    let text = "UPI/000000000000/REVERSALS";
+    let mut held = vec![got(1, "2026-03-04", 500, text)];
+    let mut readings = Readings::default();
+    for (account, next) in [(SAVINGS, 2), (CARD, 3), (SAVINGS, 4)] {
+        held[0].account = account;
+        for _ in 0..2 {
+            let kept = derive_keeping(&held, &own(), &choices(), &mut readings);
+            let fresh = run(&held);
+            assert_eq!(kept.lines, fresh.lines);
+            assert_eq!(kept.payees, fresh.payees);
+            // A shape the words alone would miss, and only on savings.
+            assert_eq!(kept.reversals.contains(&1), account == SAVINGS);
+        }
+        held.push(paid(next, "2026-03-05", 40, "POS 1/QUILL"));
+    }
+}
