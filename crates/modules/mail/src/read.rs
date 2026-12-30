@@ -1219,14 +1219,19 @@ fn give_up(run: &Run, mail: &Asked) -> Result<(), AppError> {
 /// Takes the codes and parcel passwords that have run out from the records.
 fn purge(run: &Run, address: &str) -> Result<(), AppError> {
     let now = run.now();
-    run.db(|db| {
+    let dropped = run.db(|db| {
         let folders = folders::all(db, address)?;
         record::drop_codes(db, Some(address), |section, state, at| {
             let code = section.is_some_and(|s| folders::holds_codes(&folders, s));
             let parcel = section == Some("shopping/arriving") && state != "delivered";
             code && now - at <= views::CODE_GOOD || parcel && now - at <= views::PARCEL_GOOD
         })
-    })
+    })?;
+    // What a phone holds a copy of still shows the code.
+    if dropped {
+        run.changed();
+    }
+    Ok(())
 }
 
 /// Adds to the figures of what sorting used.

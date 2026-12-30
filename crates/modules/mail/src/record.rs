@@ -528,7 +528,7 @@ pub(crate) fn drop_codes(
     db: &Connection,
     address: Option<&str>,
     good: impl Fn(Option<&str>, &str, i64) -> bool,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<bool> {
     let mut statement = db.prepare(
         "SELECT address, thread, facts, section, state, at FROM record
          WHERE facts LIKE '%\"code\"%' AND (?1 IS NULL OR address = ?1)",
@@ -548,13 +548,14 @@ pub(crate) fn drop_codes(
             }
         }
     }
+    let any = !gone.is_empty();
     for (address, thread, facts) in gone {
         db.execute(
             "UPDATE record SET facts = ?3 WHERE address = ?1 AND thread = ?2",
             [address, thread, facts],
         )?;
     }
-    Ok(())
+    Ok(any)
 }
 
 /// Keeps a line of the talk and gives its number, by which Undo takes it back.
