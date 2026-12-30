@@ -312,6 +312,8 @@ The screens of `design/prototypes/devices/`. What differs by device follows the 
 | Settings, Devices | The Mac first, with whether it is ready and what it lacks, then a row per device with Remove. Then Add a device and Browser access. Not connected: this device, and Connect. |
 | Add a device | A dialog. Android phone or iPad and browser. QR code dark on white in both themes, then address, code and time left. It closes itself with a toast and Undo. A code that ran out offers New code; Tailscale problems say what to do. |
 | Not answering | A banner: what age the screen is, Try again, Why?. Everything that changes something is off, this device's theme excepted. A saved copy never clears it. On the Mac itself the engine wording stays. |
+| Slow to answer | A phone opens on its saved copy with changes off and nothing said. After 1.5 s a banner in the same place says "Checking with your Mac.", the age of what is shown and that changes are off, and controls give that reason. It turns into the one above if the Mac is away, and goes when it answers. |
+| Not read yet | A module still being read after the first screen shows its header and the loading rows, never an empty state or an error. |
 | Another version | The module keeps its saved copy, read only, under a banner naming which side to update. A differing core shows only that message. |
 | Activity | Home shows the newest five and Show all. The page is off the sidebar and tabs, with Back beside its title: search, module and device filters, rows grouped by day, Load more. State comes first in the row's line, in words; the device is named only when it was not the Mac. New entries do not move what is being read. |
 

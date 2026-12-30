@@ -24,7 +24,7 @@ import { DevicesController } from './devices.svelte';
 import { type TextSize, textSizeOf } from './fit';
 import { type Light, lightAt } from './landscape';
 import { onItsSide } from './layout';
-import { ModalController } from './modal-controller.svelte';
+import { ModalController, refOf } from './modal-controller.svelte';
 import { updateLine } from './outdated';
 import { ItemReads } from './reads.svelte';
 import { parsePane, resolvePane } from './settings-index';
@@ -105,6 +105,8 @@ type Gathering = {
   first?: string | null;
   /** A reading that has all but its remaining modules. */
   head?: Reading;
+  /** Told of each module as soon as it has been read. */
+  arrived?: (id: string, data: unknown, broken: string | undefined) => void;
 };
 
 /** A module's view being read by itself: `live` once the engine's answer, or its last, is in. */
@@ -183,6 +185,8 @@ export class App {
   away = $state(false);
   /** What is shown is a saved copy, and the Mac has not yet answered for this start. */
   unchecked = $state(false);
+  /** It has been unchecked for long enough to be worth saying. */
+  overdue = $state(false);
   /** When what is shown was read, and the time now; both matter only while offline. */
   lastRead = $state(0);
   clock = $state(0);
@@ -244,6 +248,8 @@ export class App {
   #shownOf: Record<string, number> = {};
   /** Modules that are on and have not been read since the app opened. */
   #unread = $state.raw<string[]>([]);
+  /** Counts the engines read from, so that nothing of an earlier one lands. */
+  #generation = 0;
   /** The newest view reads that missed or reached the Mac. */
   #missed = 0;
   #reached = 0;
@@ -333,6 +339,10 @@ export class App {
   /** Changes are off. */
   get offline(): boolean {
     return this.away || this.unchecked;
+  }
+  /** Why changes are off is said: the usual half second of checking is not. */
+  get explains(): boolean {
+    return this.away || (this.unchecked && this.overdue);
   }
 
   /** Ask again while the last read failed and someone is looking. Returns a stop function. */
@@ -429,6 +439,7 @@ export class App {
     this.#views = {};
     this.#owed = null;
     this.#unread = [];
+    this.#generation++;
     this.unchecked = false;
     if (joined) this.toasts.show(`Connected to ${this.engineName}.`);
   }
@@ -447,24 +458,33 @@ export class App {
         await this.#showSaved(turn);
         if (turn !== this.#refreshing) return this.#latest;
       }
+      // A module not read yet is shown as it arrives, whatever becomes of the rest.
+      const generation = this.#generation;
+      const arrived: Gathering['arrived'] = (id, data, broken) => {
+        if (generation === this.#generation) this.#arrive(turn, id, data, broken);
+      };
       // With nothing on screen yet, only what the first screen needs is waited for.
       const first = this.engine ? null : this.screen;
       let got = await this.#gather(device, live, {
         only: this.engine ? this.#owed : null,
         first,
+        arrived,
       });
       // A view changed since: what that asked for is newer, so it is waited for.
       await this.#viewsAfter(turn);
       if (turn !== this.#refreshing) return this.#latest;
+      // Open items are read again for all that was asked, a view of it read since or not.
+      let asked = got.asked;
       // A setting being saved right now is newer than what was read.
       let behind = this.#land(got, turn, writing === this.#writing);
       if (got.rest.length) {
-        got = await this.#gather(device, live, { only: new Set(got.rest), head: got });
+        got = await this.#gather(device, live, { only: new Set(got.rest), head: got, arrived });
         await this.#viewsAfter(turn);
         if (turn !== this.#refreshing) return this.#latest;
+        asked = got.asked;
         behind = this.#land(got, turn, false) || behind;
       }
-      this.reads.refresh(got.asked);
+      this.reads.refresh(asked);
       void this.toasts.review();
       if (this.devices.watched) void this.devices.load();
       if (this.ai.watched) void this.ai.load();
@@ -491,6 +511,22 @@ export class App {
       } else this.error = error as ApiError;
       this.loading = false;
     }
+  }
+
+  /**
+   * One module of a reading still under way, where nothing of it is on screen: it cannot be older
+   * than what it replaces. The reading still owes it until the whole has landed.
+   */
+  #arrive(turn: number, id: string, data: unknown, broken: string | undefined) {
+    if (!this.#unread.includes(id) || !this.isOn(id)) return;
+    // A view asked for since has the last word.
+    if ((this.#views[id]?.turn ?? 0) > turn) return;
+    if (data === undefined && broken === undefined) return;
+    if (data !== undefined) this.data = put(this.data, id, data);
+    if (broken !== undefined) this.broken = put(this.broken, id, broken);
+    this.#unread = this.#unread.filter((other) => other !== id);
+    this.#shownOf[id] = turn;
+    this.reads.refresh([id]);
   }
 
   /**
@@ -596,7 +632,8 @@ export class App {
       if (typeof (data as { readAt?: unknown }).readAt === 'number')
         got.data[id] = { ...(data as object), readAt: oldest };
     this.unchecked = true;
-    this.lastRead = this.clock = oldest;
+    this.lastRead = oldest;
+    this.clock = Date.now();
     // What was not saved of is loading until the Mac has answered for it.
     this.#unread = got.modules.filter((m) => !(m.id in got.data)).map((m) => m.id);
     this.#show(got, true);
@@ -637,6 +674,10 @@ export class App {
       if (first) return m.id === first;
       return !only || only.has(m.id) || !(m.id in this.data || m.id in this.broken);
     });
+    // What has been opened or gone to is asked for first.
+    const opened = this.modal.key && refOf(this.modal.key).module;
+    const rank = (m: ModuleInfo) => (m.id === opened ? 0 : m.id === this.screen ? 1 : 2);
+    wanted.sort((a, b) => rank(a) - rank(b));
     // One that is no longer on is let go of along with those asked.
     const asked = only && [...new Set([...only, ...wanted.map((m) => m.id)])];
     const rest = first ? on.filter((m) => m.id !== first).map((m) => m.id) : [];
@@ -653,6 +694,7 @@ export class App {
           // Nothing saved for it: its screen says so by being empty.
           if (!missing && !differs) broken[m.id] = messageOf(error);
         }
+        how.arrived?.(m.id, data[m.id], broken[m.id]);
       }),
     );
     return { engine, modules, settings, home, data, broken, asked, rest };
@@ -894,7 +936,8 @@ export class App {
 
   /** Why a change was not made. */
   get offlineReason(): string {
-    if (!this.away && this.unchecked) return 'Still checking with your Mac. Try again in a moment.';
+    if (!this.explains && this.unchecked)
+      return 'Still checking with your Mac. Try again in a moment.';
     return this.isCompanion ? 'Changes are off until your Mac answers.' : OFFLINE_REASON;
   }
 
@@ -1021,9 +1064,15 @@ export class App {
       this.isOn(id)
     );
   }
-  /** Resolves once the reading under way is in place. */
-  whenRead(): Promise<void> {
-    return this.#latest;
+  /** Some module is still being read, so what can be searched is not all there. */
+  get reading(): boolean {
+    return this.modules.some((m) => this.pending(m.id));
+  }
+  /** Drops an item a screen was asked to show before its module was read. */
+  forgetAsked() {
+    const id = this.screen;
+    if (!this.pending(id) || !this.views[id]) return;
+    this.views = { ...this.views, [id]: { ...this.views[id], open: undefined, reply: undefined } };
   }
   /** The Mac is away and the saved copy holds nothing of this module. */
   unsaved(id: string): boolean {
@@ -1211,6 +1260,7 @@ export class App {
 
   async go(place: string) {
     this.closeAll();
+    if (place !== this.screen) this.forgetAsked();
     const scroller = document.getElementById('scroll');
     const wasPage = !!this.page;
     this.page = null;

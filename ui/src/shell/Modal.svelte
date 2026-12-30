@@ -22,7 +22,7 @@
   const why = $derived(
     locked
       ? `Update Talaria on ${app.updateLine('').includes('your Mac') ? 'your Mac' : `this ${app.noun}`} to change this.`
-      : app.away
+      : app.explains
         ? app.offlineReason
         : '',
   );
@@ -91,6 +91,25 @@
   });
   // The item may go while it is open, as when its data is removed. Going through what waits
   // moves on from it instead.
+  /** It was opened before its module had been read. */
+  let waited = false;
+  $effect(() => {
+    const pending = !!module && app.pending(module);
+    if (pending) {
+      waited = true;
+      return;
+    }
+    if (!waited) return;
+    waited = false;
+    untrack(() => {
+      if (!view) return modal.missed(module);
+      // Now that there is something to fill in, the caret goes where it would have.
+      void tick().then(() => {
+        if (element?.isConnected && document.activeElement === element)
+          element.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true });
+      });
+    });
+  });
   $effect(() => {
     if (queue && !view && !modal.busy && !modal.walking) modal.close();
   });

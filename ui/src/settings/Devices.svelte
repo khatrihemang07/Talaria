@@ -21,7 +21,7 @@
         : null),
   );
   const mac = $derived(app.isCompanion ? app.engineName : (app.engine?.deviceName ?? 'This Mac'));
-  const link = $derived(app.away ? 'Not answering.' : app.isCompanion ? 'Connected.' : 'This device.');
+  const link = $derived(app.away ? 'Not answering.' : app.unchecked ? 'Checking.' : app.isCompanion ? 'Connected.' : 'This device.');
   /** Whether it can do the work, and what it lacks. */
   const readiness = $derived.by(() => {
     const s = app.engine?.status;
@@ -73,7 +73,7 @@
     </div>
   {/if}
 {:else}
-  {#if app.away}<p class="sub" role="status">{app.offlineReason}</p>{/if}
+  {#if app.explains}<p class="sub" role="status">{app.offlineReason}</p>{/if}
   <div class="group">
     <div class="set" data-set={SETTING.engine} {@attach found(app, SETTING.engine)}>
       <span class="tile grey" aria-hidden="true"><Icon name="mac" /></span>

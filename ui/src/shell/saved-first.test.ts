@@ -1,7 +1,7 @@
 /** A phone opens on what it last saw, and takes the Mac's answer when it comes. */
 import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../lib/client/client';
 import { mail } from '../modules/mail';
 import { fakeEngine, PHONE } from '../test/fake-engine';
@@ -9,6 +9,8 @@ import { changes, mailInDialog, places, renderApp, waitingList } from '../test/r
 import App from './App.svelte';
 
 type Engine = ReturnType<typeof fakeEngine>;
+
+afterEach(() => vi.useRealTimers());
 
 /** A phone that has been used once, and so has a copy of what it showed. */
 async function used() {
@@ -115,6 +117,59 @@ describe('a cold start of a phone', () => {
     await waitFor(() => expect(reply()).toBeTruthy());
     engine.changed();
     await waitFor(() => expect(reply().hasAttribute('disabled')).toBe(false));
+  });
+});
+
+describe('a Mac that is slow to answer', () => {
+  const checking = () => screen.queryByText('Checking with your Mac.');
+  const slow = () => waitFor(() => expect(checking()).not.toBeNull(), { timeout: 2500 });
+  const words = (el: Element) => el.textContent?.replace(/\s+/g, ' ').trim();
+
+  it('is not spoken of at once, then is, with the age of what is shown', async () => {
+    const engine = await used();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 12 * 60_000);
+    const release = engine.hold('engine_info');
+    open(engine);
+    await waitFor(() => expect(reply()).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 800));
+    expect(checking()).toBeNull();
+    await slow();
+    expect(words(checking()!.closest('.banner')!)).toBe(
+      'Checking with your Mac. Showing what was here 12 min ago. Changes are off until it answers.',
+    );
+    release();
+    await waitFor(() => expect(checking()).toBeNull());
+  });
+
+  it('gives its reason where a control is off', async () => {
+    const engine = await used();
+    const holds = [engine.hold('engine_info'), engine.hold('engine_info')];
+    const user = open(engine);
+    await waitFor(() => expect(reply()).toBeTruthy());
+    await user.click(waitingList().getByRole('button', { name: /^Reply to Ada Vale/ }));
+    const item = await screen.findByRole('dialog', { name: 'Lunch on Friday?' });
+    expect(within(item).queryByText(/Changes are off/)).toBeNull();
+    expect(
+      await within(item).findByText(
+        'Changes are off until your Mac answers.',
+        {},
+        { timeout: 2500 },
+      ),
+    ).toBeTruthy();
+    for (const release of holds) release();
+    await waitFor(() => expect(within(item).queryByText(/Changes are off/)).toBeNull());
+  });
+
+  it('gives way to the Mac being away', async () => {
+    const engine = await used();
+    const release = engine.hold('engine_info');
+    open(engine);
+    await slow();
+    engine.drop();
+    release();
+    await waitFor(() => expect(away()).not.toBeNull());
+    expect(checking()).toBeNull();
   });
 });
 

@@ -34,7 +34,7 @@
 </div>
 {#if text.trim()}
   {#if !current}
-    <div class="f-end" role="status">{screen.host.off ? 'That is not in the saved copy.' : 'Searching'}</div>
+    <div class="f-end" role="status">{screen.host.offReason ? 'That is not in the saved copy.' : 'Searching'}</div>
   {:else if found?.items.length}
     <section aria-label="Found">
       <div class="f-h"><h3>Found</h3><span class="f-num">{found.items.length + found.more}</span><i></i></div>
