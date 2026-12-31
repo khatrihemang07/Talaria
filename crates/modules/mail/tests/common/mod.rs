@@ -1032,8 +1032,13 @@ impl World {
         assert_eq!(status, 200);
     }
 
+    /// Loaded, and the check that loaded it over: when it was checked is stored just after.
     pub fn ready(&self) {
-        until(|| (self.status()["state"] == "ready").then_some(()));
+        until(|| {
+            let mailbox = self.list("all")["mailbox"].clone();
+            let over = mailbox["status"]["state"] == "ready" && !mailbox["checkedAt"].is_null();
+            over.then_some(())
+        });
     }
 
     /// Asks for a check and waits for what it brings.

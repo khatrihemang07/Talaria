@@ -243,6 +243,7 @@ fn one_bill_from_two_senders_is_one_need_which_its_payment_closes() {
         mail(2, APP, "Payment received", paid),
     ]);
     placed(&before, "t1");
+    placed(&before, "t2");
     assert!(needs(&before).is_empty(), "{:?}", needs(&before));
 }
 

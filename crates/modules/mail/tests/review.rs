@@ -180,7 +180,11 @@ fn a_bill_and_its_payment_are_one_thing_however_they_are_read() {
         mail(1, BANK, "Statement", due),
         mail(2, BANK, "Payment", paid),
     ]);
-    until(|| (record(&world, "t1")["how"] == "rule").then_some(()));
+    // Both: the newer may not be held yet when the older is read.
+    until(|| {
+        let read = |id| record(&world, id)["how"] == "rule";
+        (read("t1") && read("t2")).then_some(())
+    });
     assert_eq!(needs(&world), 0, "{}", record(&world, "t1"));
 }
 
