@@ -124,7 +124,15 @@ stub adb <<'EOF'
 echo "adb $*" >>"$STUB/calls"
 case "$*" in
   devices) echo "List of devices attached"; cat "$STUB/devices" ;;
-  *install*) sed -n 2p "${@: -1}" >"$STUB/phone-version" ;;
+  *install*)
+    # A cable that drops: fails as many times as the file has lines.
+    if [ -s "$STUB/adb-drops" ]; then
+      sed -i '' 1d "$STUB/adb-drops"
+      echo "adb: failed to read copy: EOF" >&2
+      exit 1
+    fi
+    sed -n 2p "${@: -1}" >"$STUB/phone-version"
+    ;;
   *dumpsys*)
     [ -f "$STUB/phone-version" ] && echo "    versionName=$(cat "$STUB/phone-version")" ||
       echo "Unable to find package: ${@: -1}"
@@ -858,6 +866,26 @@ case_217() { # a development build started while quitting stops the install
   installed 1.0.0
   [ ! -e "$TALARIA_BACKUPS/before-1.0.1" ] || fail "the data was backed up while in use"
   called "open $TALARIA_APP"
+}
+
+case_218() { # a phone whose connection drops once is tried again
+  NAME="a phone whose connection drops once is tried again"
+  echo drop >"$STUB/adb-drops"
+  PHONE=1 release
+  passes
+  [ "$(cat "$STUB/phone-version")" = 1.0.1 ] || fail "the phone was not updated"
+}
+
+case_219() { # a phone that fails twice stops the release, and the next run finishes it
+  NAME="a phone that fails twice stops the release, and the next run finishes it"
+  printf 'drop\ndrop\n' >"$STUB/adb-drops"
+  PHONE=1 release
+  fails
+  says "installing on the phone failed"
+  not_called "gh release create"
+  release
+  passes
+  [ "$(cat "$STUB/phone-version")" = 1.0.1 ] || fail "the phone was not updated"
 }
 
 make_world

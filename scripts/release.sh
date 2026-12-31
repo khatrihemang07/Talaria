@@ -537,7 +537,12 @@ phone_version() {
 }
 
 put_on_phone() { # <version>: installs $APK, which holds it
-  "$ADB" -s "$DEVICE" install -r "$APK" || die "installing on the phone failed"
+  # A USB connection can drop during the copy, so it gets a second try.
+  "$ADB" -s "$DEVICE" install -r "$APK" || {
+    echo "The phone did not take it. Trying once more."
+    sleep "$POLL_SECONDS"
+    "$ADB" -s "$DEVICE" install -r "$APK" || die "installing on the phone failed"
+  }
   [ "$(phone_version)" = "$1" ] || die "the phone does not report version $1"
 }
 

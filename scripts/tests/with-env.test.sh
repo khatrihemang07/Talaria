@@ -100,6 +100,40 @@ check "it runs after the first ends" until_true logged "end cargo test second"
 wait "$holder" "$queued"
 check "it said so once only" test "$(grep -c waiting "$T/err")" = 1
 
+# --- first come, first served, also against one that asks again at once
+reset
+hold "one repo"
+waiting=""
+for name in a b c d; do
+  queue two cargo test "in-line-$name"
+  waiting="$waiting $queued"
+  until_true test -e "$HEAVY_STEP_LOCK.queue/$queued"
+done
+touch "$T/release"
+wait "$holder"
+run "one repo" cargo test asks-again 2>/dev/null
+wait $waiting
+check "they run in the order they came" test \
+  "$(sed -n 's/^start cargo test \([^ ]*\) .*/\1/p' "$STUB_LOG" | tr '\n' ' ')" = \
+  "in-line-a in-line-b in-line-c in-line-d asks-again "
+
+# --- one that is killed while it waits does not hold up the line
+reset
+hold "one repo"
+queue two cargo test killed
+killed=$queued
+until_true test -e "$HEAVY_STEP_LOCK.queue/$killed"
+queue two cargo test behind
+kill -KILL "$killed"
+wait "$killed" 2>/dev/null
+# A process that is something else now, as when a number is used again.
+: >"$HEAVY_STEP_LOCK.queue/1"
+touch -t 202001010000 "$HEAVY_STEP_LOCK.queue/1"
+touch "$T/release"
+check "the one behind a killed one runs" until_true logged "end cargo test behind"
+wait "$holder" "$queued"
+check "and no ticket is left" test -z "$(ls "$HEAVY_STEP_LOCK.queue")"
+
 
 # --- which commands are heavy: they alone get the lock, and 8 jobs
 for stub in "$T/bin/pnpm" "$T/bin/adb" "$T/bin/uv" "$T/bin/gradlew" "$T/one repo/scripts/verify.sh"; do
@@ -204,13 +238,14 @@ waiting_ends() {
   set -m
   queue two cargo test never
   set +m
-  until_true pgrep -P "$queued" lockf
-  waiter=$(pgrep -P "$queued" lockf)
+  until_true grep -q waiting "$T/err"
+  waiter=$(pgrep -P "$queued" sleep)
   kill -"$signal" "$queued"
   check "SIG$signal ends a waiting script quickly" until_true gone "$queued"
   wait "$queued"
   check "with status $status" test $? = "$status"
   check "and leaves no waiter" until_true gone "$waiter"
+  check "and leaves the line" test ! -e "$HEAVY_STEP_LOCK.queue/$queued"
   touch "$T/release"
   wait "$holder"
   check "and never runs the command" bash -c "! grep -q never '$STUB_LOG'"
