@@ -12,7 +12,8 @@ one of our crates: cargo builds again whatever it finds missing, and never uses 
 Also deleted: files with a name of ours that no fingerprint knows, app bundles and APKs other than
 the newest of each, and target/release-out/ of all versions but the newest.
 
-Without --yes nothing is deleted.
+Without --yes nothing is deleted. With it, the Mac-wide heavy-step lock of scripts/with-env.sh is
+held, so that no build runs meanwhile.
 """
 
 import argparse
@@ -24,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -215,18 +217,39 @@ def old_products():
     return found + versions[:-1]
 
 
-def busy(profile):
-    """Takes cargo's lock on a profile; true when a build holds it."""
-    try:
-        handle = os.open(profile / ".cargo-lock", os.O_RDWR | os.O_NOFOLLOW)
-    except OSError:
-        return False
+def wait_for_heavy_steps():
+    """Takes the lock under which scripts/with-env.sh builds, unless a parent holds it."""
+    if os.environ.get("HEAVY_STEP_HELD"):
+        return
+    path = Path(os.environ.get("HEAVY_STEP_LOCK") or Path.home() / "Library/Caches/heavy-step.lock")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        os.close(handle)
-        return True
-    return False  # kept open, and so locked, until this ends
+        holder = read(path).split("\n")[0]
+        print(f"trim: waiting for another heavy step: {holder}", flush=True)
+        fcntl.flock(handle, fcntl.LOCK_EX)
+    line = f"pid {os.getpid()}, {ROOT}, trim, since {time.strftime('%H:%M:%S')}\n"
+    os.ftruncate(handle, 0)
+    os.pwrite(handle, line.encode(), 0)
+    # Kept open, and so locked, until this ends.
+
+
+def busy(profile):
+    """Takes cargo's locks on a profile; true when a build holds one."""
+    for name in (".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"):
+        try:
+            handle = os.open(profile / name, os.O_RDWR | os.O_NOFOLLOW)
+        except OSError:
+            continue
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(handle)
+            return True
+        # Kept open, and so locked, until this ends.
+    return False
 
 
 def shown(bytes_):
@@ -243,6 +266,8 @@ def main():
     if not TARGET.is_dir():
         print("trim: there is no target/")
         return
+    if args.yes:
+        wait_for_heavy_steps()
     try:
         packages, stems = our_names()
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as error:

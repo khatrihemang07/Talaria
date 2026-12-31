@@ -3,12 +3,14 @@
     python3 scripts/tests/trim_test.py
 """
 
+import fcntl
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -34,7 +36,10 @@ class Trim(unittest.TestCase):
         cargo = stubs / "cargo"
         cargo.write_text(f'#!/bin/sh\nexec cat "{stubs}/metadata.json"\n')
         cargo.chmod(0o755)
-        self.env = dict(os.environ, PATH=f"{stubs}:{os.environ['PATH']}")
+        self.heavy = Path(self.tmp.name) / "heavy.lock"
+        self.env = dict(os.environ, PATH=f"{stubs}:{os.environ['PATH']}",
+                        HEAVY_STEP_LOCK=str(self.heavy))
+        self.env.pop("HEAVY_STEP_HELD", None)
         self.clock = 1_000_000
         self.number = 0
 
@@ -172,6 +177,47 @@ class Trim(unittest.TestCase):
         os.symlink(outside, self.root / "target/release-out")
         self.trim("--yes")
         self.assertEqual(len(list(outside.iterdir())), 2)
+
+    def held(self, path):
+        handle = open(path, "a")
+        self.addCleanup(handle.close)
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        return handle
+
+    def test_waits_for_the_heavy_step_lock(self):
+        old = self.unit("talaria-core", "talaria_core")
+        self.unit("talaria-core", "talaria_core")
+        lock = self.held(self.heavy)
+        running = subprocess.Popen(
+            [sys.executable, str(self.root / "scripts/trim.py"), "--yes"], env=self.env,
+            stdout=subprocess.PIPE, text=True)
+        self.addCleanup(running.kill)
+        self.assertIn("waiting", running.stdout.readline())
+        time.sleep(0.3)
+        self.kept(old)
+        lock.close()
+        out, _ = running.communicate(timeout=20)
+        self.assertEqual(running.returncode, 0, out)
+        self.gone(old)
+
+    def test_a_dry_run_and_a_holder_of_the_lock_do_not_wait(self):
+        old = self.unit("talaria-core", "talaria_core")
+        self.unit("talaria-core", "talaria_core")
+        self.held(self.heavy)
+        self.trim()
+        self.env["HEAVY_STEP_HELD"] = "1"
+        self.trim("--yes")
+        self.gone(old)
+
+    def test_a_profile_that_cargo_has_locked_is_left_alone(self):
+        for name in (".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"):
+            profile = f"target/{name[1:]}"
+            old = self.unit("talaria-core", "talaria_core", profile=profile)
+            self.unit("talaria-core", "talaria_core", profile=profile)
+            lock = self.held(self.root / profile / name)
+            self.assertIn("a build is running", self.trim("--yes"))
+            self.kept(old)
+            lock.close()
 
     def test_a_target_that_is_a_link_is_refused(self):
         os.symlink(self.tmp.name, self.root / "target")

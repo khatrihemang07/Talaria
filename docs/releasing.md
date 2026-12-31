@@ -25,9 +25,15 @@ Released on GitHub only: no Apple or Play account, no notarising, no auto-update
    ```
    `DRY_RUN=1` builds and checks signatures, then stops. `PHONE=1` builds the phone app whatever changed.
 
-It checks the state of the folder, the versions and the installed app; builds; checks signatures; waits up to 15 minutes while Auto Apply, AI or a mail being sent is at work; quits the app, backs it and its data up to `~/.talaria/before-X.Y.Z`, installs; updates a connected phone; tags and publishes. Backups are never deleted by it; they are APFS clones, so they take little space until the originals change (`du` counts them in full).
+It checks the folder, the versions and the installed app; builds; checks signatures; waits up to 15 minutes while Auto Apply, AI or a mail being sent is at work, or another process has the app's databases open (`make dev`, for one); quits the app, backs it and its data up to `~/.talaria/before-X.Y.Z`, installs; updates a connected phone; tags and publishes. Backups are never deleted by it; they are APFS clones, so they take little space until the originals change (`du` counts them in full).
 
 Last, after the summary, it compiles the tests and lint in the main folder, so that new worktrees copy a warm `target/`. The release is done by then: a failure there is only a warning (`target/release-out/X.Y.Z/warm.log`).
+
+It stops rather than guess:
+
+- Untracked files that are not ignored under `src-tauri/`, `crates/`, `helpers/` or `ui/` would be built into a public app: they are listed.
+- The installed app is compared by its program, not only its version, with what was recorded after the last install (`~/.talaria/installed`), or else with the last release's disk image. It is compared again just before it is replaced.
+- Everything is built from one commit. If `HEAD` or a tracked file changes meanwhile, it stops; and nothing is built later from a newer `HEAD`, so bump the version then.
 
 If it fails, run the same command again: it carries on (state in `target/release-out/X.Y.Z/`), or says what to do. If the app was busy or would not quit, the release is published but **not installed**: run the command again when it is free.
 

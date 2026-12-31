@@ -27,6 +27,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT"
 APP=${TALARIA_APP:-/Applications/Talaria.app}
 ASIDE="$APP.before-update"
+TRASH="$APP.old-to-delete"
 DATA=${TALARIA_DATA_DIR:-$HOME/Library/Application Support/com.hemang.talaria}
 BACKUPS=${TALARIA_BACKUPS:-$HOME/.talaria}
 WAIT_SECONDS=${TALARIA_WAIT_SECONDS:-900}
@@ -69,6 +70,65 @@ certificate() { # <apk>: the SHA-256 of the certificate that signed it, after ve
   printf '%s\n' "$out" | sed -n 's/.*certificate SHA-256 digest: *//p' | head -n 1 | grep .
 }
 
+# The SHA-256 of an app's program: two builds can carry the same version number.
+program_of() { # <app>
+  local name
+  name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$1/Contents/Info.plist" 2>/dev/null) || return 1
+  [ -f "$1/Contents/MacOS/$name" ] || return 1
+  shasum -a 256 "$1/Contents/MacOS/$name" | awk '{ print $1 }'
+}
+
+record_installed() {
+  echo "$VERSION $(program_of "$APP")" >"$BACKUPS/installed"
+}
+
+detach_release() {
+  [ -n "$MOUNT" ] || return 0
+  hdiutil detach "$MOUNT" >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" >/dev/null 2>&1 || true
+  rm -f "$DOWNLOAD"/*.dmg
+  rmdir "$MOUNT" "$DOWNLOAD" 2>/dev/null || true
+  MOUNT=""
+}
+
+# Sets RELEASED to the SHA-256 of the program in a release's disk image.
+released_program() { # <version>
+  local name=Talaria-$1-macos-aarch64.dmg
+  DOWNLOAD=$(mktemp -d)
+  gh release download "v$1" --pattern "$name" --dir "$DOWNLOAD" || die "cannot download $name to compare the installed app with"
+  MOUNT=$DOWNLOAD/mount
+  mkdir "$MOUNT"
+  hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$MOUNT" "$DOWNLOAD/$name" >/dev/null ||
+    die "cannot open $name to compare the installed app with"
+  RELEASED=$(program_of "$MOUNT/Talaria.app") || RELEASED=""
+  detach_release
+  [ -n "$RELEASED" ] || die "there is no program in $name"
+}
+
+# Untracked files where the apps are built from would be built in, and the apps are public.
+no_untracked_inputs() {
+  local found
+  found=$(git ls-files --others --exclude-standard -- src-tauri crates helpers ui \
+    ':(exclude)ui/node_modules' ':(exclude)ui/dist') || die "cannot list the untracked files"
+  [ -z "$found" ] ||
+    die "untracked files would get into the app. Remove, commit or ignore them:"$'\n'"$found"
+}
+
+# What is built, and tagged, is COMMIT and nothing else.
+same_source() {
+  [ "$(git rev-parse HEAD)" = "$COMMIT" ] ||
+    die "HEAD moved from ${COMMIT:0:9} during the release. Run again once main is settled."
+  [ -z "$(git status --porcelain --untracked-files=no)" ] ||
+    die "tracked files changed during the release. Undo the change and run again."
+  no_untracked_inputs
+}
+
+must_build_from_commit() { # <what>
+  [ "$(git rev-parse HEAD)" = "$COMMIT" ] ||
+    die "$1 cannot be built again: HEAD is not ${COMMIT:0:9}, which $VERSION is made from. Bump the version, merge, and release that; to install $VERSION itself, take the disk image from its release."
+}
+
+whole() { app_version "$1" >/dev/null && codesign --verify --deep --strict "$1" >/dev/null 2>&1; }
+
 # The commit a tag stands for, here and on GitHub; nothing when there is none.
 local_tag() { git rev-parse -q --verify "refs/tags/$1^{commit}" || true; }
 remote_tag() {
@@ -100,6 +160,7 @@ preflight() {
   [ "$git_dir" = "$common" ] || die "this is a worktree; release from the main folder"
   [ "$(git branch --show-current)" = main ] || die "not on branch main"
   [ -z "$(git status --porcelain --untracked-files=no)" ] || die "tracked files are changed"
+  no_untracked_inputs
   git fetch --quiet --tags origin main || die "git fetch failed"
   head=$(git rev-parse HEAD)
   [ "$head" = "$(git rev-parse refs/remotes/origin/main)" ] || die "HEAD is not origin/main"
@@ -147,8 +208,16 @@ preflight() {
     [ -z "$tagged" ] || [ "$tagged" = "$COMMIT" ] || die "the tag $TAG is on another commit"
   done
 
-  [ ! -e "$ASIDE" ] ||
-    die "an earlier install was cut off. Put the old app back, then run again: rm -rf '$APP' && mv '$ASIDE' '$APP'"
+  if [ -e "$ASIDE" ] || [ -e "$TRASH" ]; then
+    if whole "$APP"; then
+      rm -rf "$ASIDE" "$TRASH"
+      echo "Removed the old app that an earlier install left behind."
+    elif [ -e "$ASIDE" ]; then
+      die "an earlier install was cut off. Put the old app back, then run again: rm -rf '$APP' && mv '$ASIDE' '$APP'"
+    else
+      die "$APP is not whole. Install it again from its release, or from $BACKUPS, then run again."
+    fi
+  fi
   INSTALLED=$(app_version "$APP") || die "cannot read the version of $APP"
   left=$(cat "$BACKUPS/left-behind" 2>/dev/null || true)
   if [ "$INSTALLED" = "$LAST" ]; then
@@ -162,6 +231,21 @@ preflight() {
   else
     die "$APP is $INSTALLED, not the last release, $LAST. Another session may have installed an unmerged build."
   fi
+
+  # The same number does not make it the same app.
+  local recorded expected
+  INSTALLED_PROGRAM=$(program_of "$APP") || die "cannot read the program of $APP"
+  recorded=$(cat "$BACKUPS/installed" 2>/dev/null || true)
+  if [ "${recorded%% *}" = "$INSTALLED" ]; then
+    expected=${recorded#* }
+  elif [ "$INSTALLED" = "$VERSION" ]; then
+    expected=$(program_of "$OUT/Talaria.app") || die "there is nothing to compare the installed $VERSION with"
+  else
+    released_program "$INSTALLED"
+    expected=$RELEASED
+  fi
+  [ "$INSTALLED_PROGRAM" = "$expected" ] ||
+    die "$APP says $INSTALLED but is not the program of the $INSTALLED that was released or installed by this script. Another session may have installed an unmerged build. Once you know it can go, install $INSTALLED from its release, delete $BACKUPS/installed and run again."
 
   local free
   free=$(df -Pk "$ROOT" | awk 'NR == 2 { print $4 }')
@@ -192,6 +276,8 @@ print(next((a["name"] for a in d["assets"] if re.fullmatch(r"Talaria-\d+\.\d+\.\
 
   PHONE_BUILD=$(state_get phone)
   if [ "${PHONE:-}" = 1 ]; then
+    [ "$(git rev-parse HEAD)" = "$COMMIT" ] ||
+      die "PHONE=1 cannot build: HEAD is not ${COMMIT:0:9}, which $VERSION is made from. Run without PHONE=1; for a new phone app, bump the version and release again."
     PHONE_BUILD=build
     echo "PHONE=1: the phone app is built."
   elif [ -z "$PHONE_BUILD" ]; then
@@ -222,8 +308,10 @@ build() {
     echo "The Mac app is built already."
   else
     local dmg=target/release/bundle/dmg/Talaria_${VERSION}_aarch64.dmg
+    must_build_from_commit "the Mac app"
     rm -f "$dmg"
     CI=true make build
+    same_source
     rm -rf "$OUT/Talaria.app"
     ditto "$MAC_APP_OUT" "$OUT/Talaria.app"
     cp "$dmg" "$DMG"
@@ -239,8 +327,10 @@ build() {
   elif [ "$(state_get built_apk)" = 1 ] && [ -f "$APK" ]; then
     echo "The phone app is built already."
   else
+    must_build_from_commit "the phone app"
     rm -f "$APK_BUILT"
     make android
+    same_source
     cp "$APK_BUILT" "$APK"
     state_set built_apk 1
   fi
@@ -292,12 +382,31 @@ work() {
     echo "Auto Apply jobs running: $jobs, AI requests in progress: $asked, mails being sent: $mails"
 }
 
+# Processes other than the installed app that have the data's databases open, such as a
+# development build, which has the same data folder.
+others_using_data() {
+  local lsof file dbs=() users mine
+  while IFS= read -r file; do dbs+=("$file"); done < <(find "$DATA" -type f -name '*.db' 2>/dev/null)
+  [ ${#dbs[@]} -gt 0 ] || return 1
+  lsof=$(command -v lsof || echo /usr/sbin/lsof)
+  [ -x "$lsof" ] || die "lsof was not found"
+  users=$("$lsof" -t -- "${dbs[@]}" 2>/dev/null || true)
+  [ -n "$users" ] || return 1
+  mine=$(pgrep -f '/Talaria\.app/Contents/MacOS/' 2>/dev/null || true)
+  printf '%s\n' "$users" | grep -qvxF -e "${mine:-none}"
+}
+
 # Waits until nothing has been at work twice in a row, or gives up.
 wait_until_idle() {
   local until=$((SECONDS + WAIT_SECONDS)) quiet=0 doing said=""
-  while running; do
-    doing=$(work)
+  while :; do
+    doing=""
+    if running; then doing=$(work); fi
+    if others_using_data; then
+      doing+="Another process is using the app's data (a development build?)."
+    fi
     if [ -z "$doing" ]; then
+      running || return 0
       quiet=$((quiet + 1))
       [ "$quiet" -lt 2 ] || return 0
     else
@@ -319,9 +428,28 @@ quit_app() {
   done
 }
 
+already_installed() {
+  [ "$(app_version "$APP")" = "$VERSION" ] && [ "$(program_of "$APP")" = "$(program_of "$OUT/Talaria.app")" ]
+}
+
+# Still the app the checks looked at.
+app_unchanged() {
+  [ "$(app_version "$APP")" = "$INSTALLED" ] && [ "$(program_of "$APP")" = "$INSTALLED_PROGRAM" ] && return 0
+  CHANGED=1
+  NOT_INSTALLED="$APP changed since the checks; another session may have installed a build"
+  echo "Not installing: $NOT_INSTALLED."
+  return 1
+}
+
+reopen() {
+  [ "$REOPEN" = 1 ] || return 0
+  REOPEN=0
+  open "$APP" || echo "WARNING: the app did not open; open it yourself."
+}
+
 wait_for_work() {
   NOT_INSTALLED=""
-  [ "$(app_version "$APP")" = "$VERSION" ] && return 0
+  already_installed && return 0
   wait_until_idle || NOT_INSTALLED="work was still running after $((WAIT_SECONDS / 60)) minutes"
 }
 
@@ -358,10 +486,12 @@ install_mac() {
     echo "Not installing: $NOT_INSTALLED."
     return
   fi
-  if [ "$(app_version "$APP")" = "$VERSION" ]; then
+  if already_installed; then
+    record_installed
     echo "$VERSION is installed already."
     return
   fi
+  app_unchanged || return 0
   if running; then
     REOPEN=1
     if ! quit_app; then
@@ -371,15 +501,28 @@ install_mac() {
       return
     fi
   fi
+  if others_using_data; then
+    NOT_INSTALLED="another process is using the app's data"
+    echo "Not installing: $NOT_INSTALLED."
+    reopen
+    return
+  fi
   back_up
+  app_unchanged || {
+    reopen
+    return
+  }
   state_set mac_installing 1
   SWAPPING=1
   mv "$APP" "$ASIDE"
   ditto "$OUT/Talaria.app" "$APP" || die "copying the new app failed; the old one is put back"
   [ "$(app_version "$APP")" = "$VERSION" ] && codesign --verify --deep --strict "$APP" ||
     die "the copied app is not right; the old one is put back"
+  record_installed
   SWAPPING=0
-  rm -rf "$ASIDE"
+  # Renamed first: a half-deleted app must never look like one to put back.
+  mv "$ASIDE" "$TRASH"
+  rm -rf "$TRASH"
   rm -f "$BACKUPS/left-behind"
   REOPEN=0
   open "$APP" || echo "WARNING: the app did not open; open it yourself."
@@ -438,20 +581,27 @@ install_phone() {
 # --- 7. Tag and publish
 
 publish() {
-  local json have file missing=()
+  local json have file size digest wrong=()
   json=$(release_of "$TAG")
   if [ -z "$json" ]; then
+    [ -n "$(local_tag "$TAG")$(remote_tag "$TAG")" ] || same_source
     [ -n "$(local_tag "$TAG")" ] || git tag -a "$TAG" -m "Talaria $VERSION" "$COMMIT"
     [ -n "$(remote_tag "$TAG")" ] || git push --quiet origin "refs/tags/$TAG"
     gh release create "$TAG" --title "Talaria $VERSION" --notes-file "$NOTES" "$DMG" "$APK"
     return
   fi
-  have=$(printf '%s\n' "$json" | json 'print("\n".join(a["name"] for a in d["assets"]))')
+  # An upload that broke off leaves a file of the right name: compare what it holds.
   for file in "$DMG" "$APK"; do
-    printf '%s\n' "$have" | grep -qxF "$(basename "$file")" || missing+=("$file")
+    size=$(stat -f %z "$file")
+    digest=sha256:$(shasum -a 256 "$file" | awk '{ print $1 }')
+    have=$(printf '%s\n' "$json" | json "
+for a in d['assets']:
+    if a['name'] == '$(basename "$file")':
+        print(a.get('size'), a.get('digest') or '$digest')")
+    [ "$have" = "$size $digest" ] || wrong+=("$file")
   done
-  if [ ${#missing[@]} -gt 0 ]; then
-    gh release upload "$TAG" "${missing[@]}"
+  if [ ${#wrong[@]} -gt 0 ]; then
+    gh release upload "$TAG" "${wrong[@]}" --clobber
   fi
   if [ "$(printf '%s\n' "$json" | json 'print(d.get("isDraft", False))')" = True ]; then
     gh release edit "$TAG" --draft=false
@@ -468,7 +618,10 @@ summary() {
   echo "  total: ${SECONDS}s"
   echo "GitHub: $TAG published with $(basename "$DMG") and $(basename "$APK")"
   echo "Phone: $PHONE_SAID"
-  if [ -n "$NOT_INSTALLED" ]; then
+  if [ "$CHANGED" = 1 ]; then
+    echo "Mac: NOT INSTALLED, because $NOT_INSTALLED."
+    echo "     Find out what is installed there, then run the same command again."
+  elif [ -n "$NOT_INSTALLED" ]; then
     echo "$(app_version "$APP") $VERSION" >"$BACKUPS/left-behind"
     echo "Mac: NOT INSTALLED, because $NOT_INSTALLED. $APP is still $(app_version "$APP")."
     echo "     When the app is free, run the same command again to install it."
@@ -501,11 +654,14 @@ TIMES=""
 STEP=""
 SWAPPING=0
 REOPEN=0
+CHANGED=0
+MOUNT=""
 
 finish() {
   local status=$?
   trap - EXIT
   set +e
+  detach_release
   [ "$SWAPPING" = 1 ] && [ -e "$ASIDE" ] && put_old_back
   [ "$REOPEN" = 1 ] && open "$APP"
   if [ "$status" != 0 ] && [ -n "$STEP" ]; then

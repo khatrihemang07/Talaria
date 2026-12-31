@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests of scripts/release.sh at its command line. Everything it could touch is invented and in a
 # temporary folder: the repository and its origin, HOME, the installed app, its data, the backups,
-# and stubs of gh, make, adb, codesign, apksigner, osascript, open, pgrep, df, ditto and cargo.
+# and stubs of gh, make, adb, codesign, apksigner, osascript, open, pgrep, lsof, hdiutil,
+# df, ditto and cargo.
 # The real scripts/with-env.sh runs the stub cargo, with a lock of its own.
 set -uo pipefail
 
@@ -38,7 +39,7 @@ case $cmd in
     /usr/bin/python3 -I - "$dir" <<'PY'
 import hashlib, json, os, sys
 d = sys.argv[1]
-assets = [{"name": n, "digest": "sha256:" + hashlib.sha256(open(os.path.join(d, n), "rb").read()).hexdigest()}
+assets = [{"name": n, "size": os.path.getsize(os.path.join(d, n)), "digest": "sha256:" + hashlib.sha256(open(os.path.join(d, n), "rb").read()).hexdigest()}
           for n in sorted(os.listdir(d))]
 print(json.dumps({"tagName": os.path.basename(d), "assets": assets, "isDraft": False}))
 PY
@@ -54,7 +55,19 @@ PY
     [ -f "$STUB/gh-$cmd-fails" ] && exit 1
     mkdir -p "$dir"
     while [ $# -gt 0 ]; do
-      case $1 in --title | --notes-file) shift ;; *) cp "$1" "$dir/" ;; esac
+      case $1 in
+        --title | --notes-file) shift ;;
+        --clobber) ;;
+        *)
+          # An upload that breaks off leaves a part of the first file behind.
+          if [ -f "$STUB/gh-breaks-off" ]; then
+            head -c 2 "$1" >"$dir/$(basename "$1")"
+            echo "$tag" >"$STUB/latest"
+            exit 1
+          fi
+          cp "$1" "$dir/"
+          ;;
+      esac
       shift
     done
     echo "$tag" >"$STUB/latest"
@@ -68,6 +81,10 @@ echo "make $* CI=${CI:-}" >>"$STUB/calls"
 # Something that outlives the release must not keep its lock.
 [ -f "$STUB/linger" ] && { "$TOOLS/lingering" >/dev/null 2>&1 & }
 version=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' src-tauri/tauri.conf.json)
+# What another session does to the folder or the installed app while a build runs.
+[ -f "$STUB/$1-moves-head" ] && git commit -q --allow-empty -m "another session"
+[ -f "$STUB/$1-changes-a-file" ] && echo other >>ui/app.ts
+[ -f "$STUB/$1-installs-another" ] && echo "another build" >"$TALARIA_APP/Contents/MacOS/talaria-app"
 case $1 in
   build)
     mkdir -p target/release/bundle/dmg
@@ -82,8 +99,23 @@ esac
 EOF
 
 stub codesign <<'EOF'
-[ "$1" = -dvv ] && echo "Authority=$(cat "$STUB/authority")" >&2
-exit 0
+if [ "$1" = -dvv ]; then
+  echo "Authority=$(cat "$STUB/authority")" >&2
+else
+  [ -f "${@: -1}/Contents/MacOS/talaria-app" ]
+fi
+EOF
+stub hdiutil <<'EOF'
+echo "hdiutil $*" >>"$STUB/calls"
+[ "$1" = attach ] || { rm -rf "${@: -1}"/Talaria.app; exit 0; }
+while [ $# -gt 1 ]; do
+  [ "$1" = -mountpoint ] && at=$2
+  shift
+done
+"$TOOLS/app" "$at/Talaria.app" "$(awk '{ print $2 }' "$1")"
+EOF
+stub lsof <<'EOF'
+[ -f "$STUB/db-users" ] && cat "$STUB/db-users"
 EOF
 stub apksigner <<'EOF'
 echo "Signer #1 certificate SHA-256 digest: $(head -n 1 "${@: -1}")"
@@ -100,11 +132,17 @@ case "$*" in
 esac
 EOF
 stub pgrep <<'EOF'
-[ -f "$STUB/running" ]
+[ -f "$STUB/running" ] && echo 100
 EOF
 stub osascript <<'EOF'
 echo "osascript quit" >>"$STUB/calls"
 [ -f "$STUB/wont-quit" ] || rm -f "$STUB/running"
+# An app that has quit holds no database.
+[ -f "$STUB/running" ] || { grep -qx 100 "$STUB/db-users" 2>/dev/null && rm "$STUB/db-users"; }
+# A development build started, or a commit made, while the app was quitting.
+[ -f "$STUB/quit-starts-dev" ] && echo 4242 >"$STUB/db-users"
+[ -f "$STUB/quit-moves-head" ] && git commit -q --allow-empty -m "another session"
+exit 0
 EOF
 stub open <<'EOF'
 echo "open $*" >>"$STUB/calls"
@@ -132,8 +170,9 @@ EOF
 # An invented app of a version.
 cat >"$TMP/app" <<'EOF'
 #!/bin/bash
-mkdir -p "$1/Contents"
-printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>%s</string></dict></plist>\n' "$2" >"$1/Contents/Info.plist"
+mkdir -p "$1/Contents/MacOS"
+echo "program $2" >"$1/Contents/MacOS/talaria-app"
+printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>talaria-app</string><key>CFBundleShortVersionString</key><string>%s</string></dict></plist>\n' "$2" >"$1/Contents/Info.plist"
 EOF
 printf '#!/bin/bash\nsleep 20\n' >"$TMP/lingering"
 chmod +x "$TMP/app" "$TMP/lingering"
@@ -164,7 +203,7 @@ make_world() {
   echo "Fixes: an invented one." >"$w/notes.md"
   echo v1.0.0 >"$w/stub/latest"
   printf 'CERT\n1.0.0\n' >"$w/stub/releases/v1.0.0/Talaria-1.0.0-android-arm64.apk"
-  echo dmg >"$w/stub/releases/v1.0.0/Talaria-1.0.0-macos-aarch64.dmg"
+  echo "dmg 1.0.0" >"$w/stub/releases/v1.0.0/Talaria-1.0.0-macos-aarch64.dmg"
   echo CERT >"$w/stub/certificate"
   echo "Talaria Dev" >"$w/stub/authority"
   echo 99999999 >"$w/stub/free"
@@ -212,6 +251,18 @@ installed() {
   local found
   found=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$TALARIA_APP/Contents/Info.plist")
   [ "$found" = "$1" ] || fail "installed $found, wanted $1"
+}
+program() { cat "$TALARIA_APP/Contents/MacOS/talaria-app"; }
+sum() { shasum -a 256 "$1" | awk '{ print $1 }'; }
+# A release that was published while work was running.
+published_only() {
+  touch "$STUB/running"
+  sqlite3 "$TALARIA_DATA_DIR/ai.db" "INSERT INTO request (outcome) VALUES (NULL)"
+  release
+  passes
+  says "NOT INSTALLED"
+  rm "$STUB/running"
+  : >"$STUB/calls"
 }
 published() { [ -f "$STUB/releases/v1.0.1/$1" ] || fail "not published: $1"; }
 untouched() {
@@ -619,6 +670,194 @@ case_105() { # a failed warm-up only warns
   warmed
   says "WARNING: the warm-up failed"
   installed 1.0.1
+}
+
+case_200() { # an unmerged build with the same version is not overwritten
+  NAME="an unmerged build with the same version is not overwritten"
+  echo "unmerged" >"$TALARIA_APP/Contents/MacOS/talaria-app"
+  refused "is not the program of"
+  called "hdiutil attach -readonly -nobrowse"
+  called "hdiutil detach"
+  [ "$(program)" = unmerged ] || fail "the app was overwritten"
+}
+
+case_201() { # an install is recorded, and the next release compares with the record
+  NAME="an install is recorded, and the next release compares with the record"
+  release
+  passes
+  [ "$(cat "$TALARIA_BACKUPS/installed")" = "1.0.1 $(sum "$TALARIA_APP/Contents/MacOS/talaria-app")" ] || fail "not recorded"
+  versions 1.0.2 1.0.2
+  commit next
+  : >"$STUB/calls"
+  release
+  passes
+  not_called "hdiutil"
+  installed 1.0.2
+}
+
+case_202() { # an app that differs from the record stops the release
+  NAME="an app that differs from the record stops the release"
+  mkdir -p "$TALARIA_BACKUPS"
+  echo "1.0.0 0000" >"$TALARIA_BACKUPS/installed"
+  refused "is not the program of"
+}
+
+case_203() { # an app installed during the build is left, and said
+  NAME="an app installed during the build is left, and said"
+  touch "$STUB/android-installs-another"
+  release
+  passes
+  says "NOT INSTALLED, because $TALARIA_APP changed since the checks"
+  [ "$(program)" = "another build" ] || fail "the app was overwritten"
+  [ ! -f "$TALARIA_BACKUPS/left-behind" ] || fail "recorded as left behind"
+}
+
+case_204() { # build moves-head: the result is not kept
+  NAME="build moves-head: the result is not kept"
+  touch "$STUB/build-moves-head"
+  release
+  fails
+  says "during the release"
+  untouched
+  ! grep -q "^built_mac 1" target/release-out/1.0.1/state || fail "the build was kept as good"
+}
+
+case_205() { # android changes-a-file: the result is not kept
+  NAME="android changes-a-file: the result is not kept"
+  touch "$STUB/android-changes-a-file"
+  release
+  fails
+  says "during the release"
+  untouched
+  ! grep -q "^built_apk 1" target/release-out/1.0.1/state || fail "the build was kept as good"
+}
+
+case_206() { # a commit made before tagging stops it
+  NAME="a commit made before tagging stops it"
+  touch "$STUB/running" "$STUB/quit-moves-head"
+  release
+  fails
+  says "during the release"
+  not_called "release create"
+  [ -z "$(git tag -l v1.0.1)" ] || fail "a tag was made"
+}
+
+case_207() { # PHONE=1 never builds from a newer HEAD
+  NAME="PHONE=1 never builds from a newer HEAD"
+  phone_unchanged
+  published_only
+  git commit -q --allow-empty -m newer && git push -q origin main
+  export PHONE=1
+  release
+  fails
+  says "without PHONE=1"
+  not_called "^make"
+  not_called "release upload"
+  unset PHONE
+  release
+  passes
+  not_called "^make"
+  installed 1.0.1
+}
+
+case_208() { # files that are gone are not built again from a newer HEAD
+  NAME="files that are gone are not built again from a newer HEAD"
+  published_only
+  git commit -q --allow-empty -m newer && git push -q origin main
+  rm -rf target/release-out/1.0.1/Talaria.app
+  release
+  fails
+  says "cannot be built again"
+  not_called "^make"
+}
+
+case_209() { # a half-deleted old app is removed, not put back
+  NAME="a half-deleted old app is removed, not put back"
+  mkdir -p "$TALARIA_APP.old-to-delete/Contents"
+  release
+  passes
+  [ ! -e "$TALARIA_APP.old-to-delete" ] || fail "not removed"
+  installed 1.0.1
+}
+
+case_210() { # an old app left aside beside a whole new one is removed
+  NAME="an old app left aside beside a whole new one is removed"
+  "$TOOLS/app" "$TALARIA_APP.before-update" 0.9.0
+  release
+  passes
+  [ ! -e "$TALARIA_APP.before-update" ] || fail "not removed"
+  case "$OUT" in *"Put the old app back"*) fail "advises putting the old app back" ;; esac
+  installed 1.0.1
+}
+
+case_211() { # an app that is not whole can be put back
+  NAME="an app that is not whole can be put back"
+  "$TOOLS/app" "$TALARIA_APP.before-update" 1.0.0
+  rm "$TALARIA_APP/Contents/MacOS/talaria-app"
+  refused "Put the old app back"
+  [ -e "$TALARIA_APP.before-update" ] || fail "the old app was removed"
+}
+
+case_212() { # untracked files that would be built in are listed
+  NAME="untracked files that would be built in are listed"
+  mkdir -p ui/src crates helpers src-tauri design
+  echo x >ui/src/private-notes.txt
+  echo x >helpers/scratch.py
+  refused "ui/src/private-notes.txt"
+  says "helpers/scratch.py"
+}
+
+case_213() { # untracked files elsewhere are fine
+  NAME="untracked files elsewhere are fine"
+  mkdir -p design .commandcode ui/node_modules ui/dist
+  echo x >design/a && echo x >.commandcode/b && echo x >ui/node_modules/c && echo x >ui/dist/d
+  release
+  passes
+}
+
+case_214() { # a broken upload is replaced
+  NAME="a broken upload is replaced"
+  touch "$STUB/gh-breaks-off"
+  release
+  fails
+  rm "$STUB/gh-breaks-off"
+  release
+  passes
+  called "release upload v1.0.1 .*--clobber"
+  for file in target/release-out/1.0.1/Talaria-1.0.1-*; do
+    cmp -s "$file" "$STUB/releases/v1.0.1/$(basename "$file")" || fail "wrong on GitHub: $(basename "$file")"
+  done
+}
+
+case_215() { # a development build using the data is work
+  NAME="a development build using the data is work"
+  echo 4242 >"$STUB/db-users"
+  release
+  passes
+  says "NOT INSTALLED, because work was still running"
+  says "using the app's data"
+  installed 1.0.0
+  [ ! -e "$TALARIA_BACKUPS/before-1.0.1" ] || fail "the data was backed up while in use"
+}
+
+case_216() { # the app's own use of its data is not work
+  NAME="the app's own use of its data is not work"
+  touch "$STUB/running"
+  echo 100 >"$STUB/db-users"
+  release
+  passes
+  installed 1.0.1
+}
+
+case_217() { # a development build started while quitting stops the install
+  NAME="a development build started while quitting stops the install"
+  touch "$STUB/running" "$STUB/quit-starts-dev"
+  release
+  passes
+  says "NOT INSTALLED"
+  installed 1.0.0
+  [ ! -e "$TALARIA_BACKUPS/before-1.0.1" ] || fail "the data was backed up while in use"
+  called "open $TALARIA_APP"
 }
 
 make_world
