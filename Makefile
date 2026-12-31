@@ -1,5 +1,5 @@
-# Talaria tasks. Everything runs through scripts/with-env.sh, which lets one heavy step run at a
-# time on the whole Mac (docs/building.md) and kills the whole child process tree on exit or Ctrl-C.
+# Talaria tasks. Builds and tests run through scripts/with-env.sh, which lets one heavy step run at
+# a time on the whole Mac (docs/building.md) and kills the child process tree on exit or Ctrl-C.
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
@@ -16,15 +16,17 @@ READER := PYTHONDONTWRITEBYTECODE=1 $(RUN) uv --directory helpers/statement-read
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[1m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-verify: ## Every check side by side: run this before merging
+verify: ## Every check, in the fastest safe order: run this before merging
 	@$(RUN) ./scripts/verify.sh
 
 release: ## Build, install and publish, in the main folder after merging (NOTES=file, DRY_RUN=1, PHONE=1)
 	@./scripts/release.sh "$(NOTES)"
 
-test-scripts: ## Tests of the scripts themselves
-	@set -e; for t in scripts/tests/*.test.sh; do echo "== $$t"; bash "$$t"; done; \
-	for t in scripts/tests/*_test.py; do echo "== $$t"; PYTHONDONTWRITEBYTECODE=1 python3 "$$t"; done
+test-scripts: ## Tests of the scripts themselves: the release's, the longest, beside the others
+	@bash scripts/tests/release.test.sh & release=$$!; status=0; \
+	for t in $(filter-out %/release.test.sh,$(wildcard scripts/tests/*.test.sh)); do bash "$$t" || status=1; done; \
+	for t in $(wildcard scripts/tests/*_test.py); do PYTHONDONTWRITEBYTECODE=1 python3 "$$t" || status=1; done; \
+	wait $$release || status=1; exit $$status
 
 test: test-rust test-ui $(if $(shell command -v uv),test-reader) ## Rust, interface and (with uv) reader tests
 

@@ -119,11 +119,17 @@ step lint-ui make lint-ui &
 if command -v uv >/dev/null; then
   step test-reader make test-reader &
 fi
+# The scripts' own tests, where the scripts differ from main. Last and alone: they time things.
+if ! git diff --quiet origin/main -- scripts Makefile 2>/dev/null; then
+  wait
+  step test-scripts make test-scripts &
+fi
 wait
 
 failed=""
-for name in rust-tests lint-rust test-ui lint-ui test-reader; do
-  [ -e "$LOGS/$name.failed" ] || continue
+for mark in "$LOGS"/*.failed; do
+  [ -e "$mark" ] || continue
+  name=$(basename "$mark" .failed)
   failed="$failed $name"
   printf '\n--- %s failed, the end of %s ---\n' "$name" "$LOGS/$name.log"
   tail -n 40 "$LOGS/$name.log"
