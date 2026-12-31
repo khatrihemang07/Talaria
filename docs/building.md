@@ -19,7 +19,7 @@ A new worktree with a one-line change now takes 17 s to compile the tests, 10 s 
 
 ## One heavy step at a time
 
-`scripts/with-env.sh` takes one lock for the whole Mac, `~/Library/Caches/heavy-step.lock`, before cargo builds, checks and tests, Gradle and the interface tests. What stays open (`make serve`, `make dev`) and short steps such as the interface build do not wait. It says who holds the lock, and frees it however it ends. Whoever has it uses 8 jobs. Another repo joins by using the same lock file in its own wrapper.
+`scripts/with-env.sh` takes one lock for the whole Mac, `~/Library/Caches/heavy-step.lock`, before cargo builds, checks and tests, Gradle and the interface tests. What stays open (`make serve`, `make dev`) and short steps such as the interface build do not wait. Who comes first goes first. It says who holds the lock, and frees it however it ends. Whoever has it uses 8 jobs. Another repo joins by using the same lock file in its own wrapper.
 
 Free memory alone does not say whether there is room: it still read 45% while the load was 95 on 8 cores.
 

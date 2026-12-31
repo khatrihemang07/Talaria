@@ -10,6 +10,9 @@
 # TALARIA_POLL_SECONDS and TALARIA_QUIT_SECONDS.
 set -euo pipefail
 
+# In braces, so that bash reads all of it before it runs any: a pull may change this file
+# while it waits.
+{
 usage() { sed -n '2,7s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 die() {
   echo "release: $*" >&2
@@ -537,7 +540,12 @@ phone_version() {
 }
 
 put_on_phone() { # <version>: installs $APK, which holds it
-  "$ADB" -s "$DEVICE" install -r "$APK" || die "installing on the phone failed"
+  # A USB connection can drop during the copy, so it gets a second try.
+  "$ADB" -s "$DEVICE" install -r "$APK" || {
+    echo "The phone did not take it. Trying once more."
+    sleep "$POLL_SECONDS"
+    "$ADB" -s "$DEVICE" install -r "$APK" || die "installing on the phone failed"
+  }
   [ "$(phone_version)" = "$1" ] || die "the phone does not report version $1"
 }
 
@@ -711,3 +719,5 @@ trap : TERM
   exec 9>&-
   main
 )
+exit $?
+}
