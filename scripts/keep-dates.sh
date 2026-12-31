@@ -4,19 +4,26 @@
 # tracked file with the same content as in the main worktree gets the date it has there, so cargo
 # judges it as it would in the main worktree. Every other tracked file is dated now, which is
 # newer than anything in the copied target/, so cargo always compiles it.
-# Two kinds are dated now although they are the same, because what was built from them names
+# Three kinds are dated now although they are the same, because what was built from them names
 # the main worktree's folder:
 #   - build.rs: Tauri's build script tells cargo to watch files by absolute path.
 #   - Rust that mentions CARGO_MANIFEST_DIR: env! compiles the folder in, and a test would read,
 #     or write, the main worktree's files.
+#   - Rust that includes a file from outside its own package (serve.rs, tauri.conf.json): cargo
+#     records such a file by absolute path, so it would watch the main worktree's copy and never
+#     see an edit made here.
 # The main worktree is only read.
 set -euo pipefail
 
 exec python3 -I - <<'PYTHON'
 import os
+import re
 import stat
 import subprocess
 import sys
+
+# include!, include_str! and include_bytes! of a literal path.
+INCLUDED = re.compile(rb'\binclude(?:_str|_bytes)?!\s*\(\s*"([^"\\]*)"')
 
 
 def git(*args):
@@ -73,7 +80,20 @@ def names_folders(name, path):
     if not name.endswith(".rs"):
         return False
     with open(path, "rb") as file:
-        return b"CARGO_MANIFEST_DIR" in file.read()
+        text = file.read()
+    return b"CARGO_MANIFEST_DIR" in text or includes_outside(name, text)
+
+
+def includes_outside(name, text):
+    """Whether this Rust file includes a file that is not in its package's folder."""
+    package = os.path.dirname(name)
+    while package and not os.path.isfile(os.path.join(here, package, "Cargo.toml")):
+        package = os.path.dirname(package)
+    for literal in INCLUDED.findall(text):
+        target = os.path.normpath(os.path.join(os.path.dirname(name), os.fsdecode(literal)))
+        if target.startswith("..") or (package and not target.startswith(package + os.sep)):
+            return True
+    return False
 
 
 kept = differing = folders = 0
@@ -96,6 +116,6 @@ for raw in git("-C", here, "ls-files", "-z").split(b"\0"):
 
 say(
     f"{kept} files got the main worktree's date; {differing} differ or are missing there, "
-    f"and {folders} name build folders: these keep a new date"
+    f"and {folders} name folders outside their package: these keep a new date"
 )
 PYTHON

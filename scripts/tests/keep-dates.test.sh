@@ -37,6 +37,14 @@ echo 'fn main() {}' >build.rs
 echo 'const HERE: &str = env!(
     "CARGO_MANIFEST_DIR"
 );' >paths.rs
+# A crate that includes files from outside its own folder, and one from inside it.
+mkdir -p crates/a/src crates/a/fixtures shared
+echo '[package]' >crates/a/Cargo.toml
+echo '{}' >shared/x.json
+echo '{}' >crates/a/fixtures/y.json
+echo 'const X: &str = include_str!("../../../shared/x.json");' >crates/a/src/outside.rs
+printf 'const X: &[u8] = include_bytes!(\n    "../../../shared/x.json"\n);\n' >crates/a/src/lines.rs
+echo 'const Y: &str = include_str!("../fixtures/y.json");' >crates/a/src/inside.rs
 i=0
 while [ $i -lt 3000 ]; do echo $i >"many/$i"; i=$((i + 1)); done
 echo '/target/' >.gitignore
@@ -85,8 +93,12 @@ check "a file edited in main, not committed, keeps a new date" fresh edited.txt
 check "a file missing in main keeps a new date" fresh gone.txt
 check "a build script keeps a new date" fresh build.rs
 check "so does code that bakes in its folder" fresh paths.rs
+check "code that includes a file outside its package keeps a new date" fresh crates/a/src/outside.rs
+check "also when the include spans lines" fresh crates/a/src/lines.rs
+check "code that includes a file of its own package does not" kept crates/a/src/inside.rs
+check "the included file itself gets main's date" kept shared/x.json
 check "it prints one line with the counts" test "$out" = \
-  "keep-dates: 3003 files got the main worktree's date; 3 differ or are missing there, and 2 name build folders: these keep a new date"
+  "keep-dates: 3007 files got the main worktree's date; 3 differ or are missing there, and 4 name folders outside their package: these keep a new date"
 check "the main worktree is not touched" test "$(snapshot)" = "$before"
 
 # --- a date that is already old in the new tree, on a file that differs, becomes new
