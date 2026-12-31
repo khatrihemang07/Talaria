@@ -492,7 +492,11 @@ impl Phone {
 
     /// A phone already paired with `mac`, its change stream open.
     pub fn paired(mac: &Mac) -> Self {
-        let phone = Self::new();
+        Self::paired_at(mac, pace())
+    }
+
+    pub fn paired_at(mac: &Mac, pace: Pace) -> Self {
+        let phone = Self::with(false, pace);
         let (link, _) = mac.show_code();
         phone.companion.pair_link(&link).unwrap();
         mac.wait(|v| {
