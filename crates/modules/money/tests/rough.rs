@@ -165,6 +165,38 @@ fn sixty_files_at_once_are_all_read() {
     assert_eq!(w.holdings()["statements"].as_array().unwrap().len(), 61);
 }
 
+const ROUNDS: usize = 5;
+
+fn timed(work: impl FnOnce()) -> Duration {
+    let start = Instant::now();
+    work();
+    start.elapsed()
+}
+
+/// Work of a fixed size and of the sort a read does: text made, sorted, written as JSON and
+/// read back. Six times over, to take about as long as working 5000 transactions out, so that
+/// other programs cut into both alike.
+fn reference() {
+    for _ in 0..6 {
+        let mut names = std::collections::BTreeMap::new();
+        for n in 0..5000_u32 {
+            let shop = n.wrapping_mul(2_654_435_761);
+            let name = format!("POS {shop}/ZORBA STORE {}", n % 300);
+            names.insert(
+                name.to_lowercase(),
+                json!({"n": n, "name": name, "amount": -100}),
+            );
+        }
+        let rows: Vec<&Value> = names.values().collect();
+        let written = serde_json::to_string(&rows).unwrap();
+        let read: Value = serde_json::from_str(&written).unwrap();
+        assert_eq!(
+            std::hint::black_box(read).as_array().map(Vec::len),
+            Some(5000)
+        );
+    }
+}
+
 #[test]
 fn five_thousand_transactions_are_quick() {
     let w = World::new();
@@ -188,20 +220,29 @@ fn five_thousand_transactions_are_quick() {
         })
         .collect();
     w.first("all.pdf", &harbour("2026-01-01", "2026-11-30", &lines));
-    // The first read after a change works everything out; time that too.
-    w.act("note", json!({"id": w.rows()[0]["id"], "text": "x"}));
-    let allowed = Duration::from_millis(if cfg!(debug_assertions) { 1000 } else { 50 });
-    for round in ["worked out again", "from memory"] {
-        let start = Instant::now();
-        w.overview();
-        let overview = start.elapsed();
-        let start = Instant::now();
-        w.list(json!({}));
-        let list = start.elapsed();
-        println!("{round}: overview {overview:?}, list {list:?}");
-        assert!(
-            overview < allowed && list < allowed,
-            "{round}: {overview:?} {list:?}"
-        );
+    let id = w.rows()[0]["id"].clone();
+    // The best of several rounds, each beside work of a fixed size timed in the same moment: a
+    // busy Mac slows both, a slower program only one of them.
+    let mut unit = Duration::MAX;
+    // Overview and list, first as worked out again after a change, then from memory.
+    let mut best = [[Duration::MAX; 2]; 2];
+    for round in 0..ROUNDS {
+        w.act("note", json!({"id": id, "text": format!("x{round}")}));
+        for [overview, list] in &mut best {
+            unit = unit.min(timed(reference));
+            *overview = (*overview).min(timed(|| drop(w.overview())));
+            *list = (*list).min(timed(|| drop(w.list(json!({})))));
+        }
+    }
+    println!("reference {unit:?}, [overview, list] worked out again and from memory {best:?}");
+    // Only the first read after a change works everything out; the rest are quick.
+    let [[worked_out, list], [again, list_again]] = best;
+    assert!(worked_out < unit * 3, "{worked_out:?} against {unit:?}");
+    for quick in [list, again, list_again] {
+        assert!(quick < unit / 4, "{quick:?} against {unit:?}");
+    }
+    if !cfg!(debug_assertions) {
+        let slowest = [worked_out, list, again, list_again].into_iter().max();
+        assert!(slowest.unwrap() < Duration::from_millis(50), "{slowest:?}");
     }
 }
