@@ -350,8 +350,16 @@ fn only_the_newest_two_hundred_other_answers_are_kept_beside_the_lists() {
 
 #[test]
 fn what_is_too_large_is_refused_in_both_directions() {
-    let mac = Mac::new();
-    let phone = Phone::paired(&mac);
+    // Megabytes go through TLS here, which takes long on a busy Mac and unoptimised.
+    let mut patient = pace();
+    patient.request = Duration::from_mins(1);
+    patient.answer = Duration::from_mins(1);
+    patient.unread = Duration::from_mins(1);
+    let mac = Mac::with(MacSetup {
+        pace: patient.clone(),
+        ..MacSetup::default()
+    });
+    let phone = Phone::paired_at(&mac, patient);
     let error = phone.add(&"x".repeat(1024 * 1024)).unwrap_err();
     assert_eq!(error.message, "That is too large to send.");
     assert_eq!(added(&mac), 0);

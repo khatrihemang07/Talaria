@@ -31,6 +31,8 @@ export default defineConfig(({ command, mode }) => {
       // Measured on the 8 GB Mac: more workers gain little and make it swap (docs/building.md).
       pool: 'threads',
       maxWorkers: 4,
+      // Only a hang should reach it: on a busy Mac a sound test takes several times its usual time.
+      testTimeout: 30_000,
     },
   };
 });

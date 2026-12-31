@@ -282,14 +282,20 @@ fn open(dir: &Path, fake: &Arc<Fake>) -> Engine {
 }
 
 /// Looks again until there is something to see.
-fn until<T>(mut look: impl FnMut() -> Option<T>) -> T {
-    let end = Instant::now() + Duration::from_secs(20);
+fn until<T>(look: impl FnMut() -> Option<T>) -> T {
+    until_every(Duration::from_millis(5), look)
+}
+
+/// The same for what costs much to look at: looking too often would hold up what is waited for.
+/// Only a hang reaches the limit.
+fn until_every<T>(pause: Duration, mut look: impl FnMut() -> Option<T>) -> T {
+    let end = Instant::now() + Duration::from_mins(2);
     loop {
         if let Some(seen) = look() {
             return seen;
         }
         assert!(Instant::now() < end, "nothing happened");
-        std::thread::sleep(Duration::from_millis(5));
+        std::thread::sleep(pause);
     }
 }
 

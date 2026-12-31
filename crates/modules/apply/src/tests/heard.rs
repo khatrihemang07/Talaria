@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use talaria_core::{AppError, ErrorCode, Manifest, Module, ModuleContext, OfferWork, Offered};
 
-use super::{NOW, World, fill, name, page, until};
+use super::{NOW, World, fill, name, page, until, until_every};
 use crate::messages::Intent;
 use crate::reach::{Brief, Desk, Gate, Halt};
 
@@ -497,7 +497,10 @@ fn every_mail_of_a_first_switch_on_arrives_page_by_page() {
         })
         .collect();
     world.delivers(mails);
-    until(|| (world.job(&ids[0])["mails"].as_array().unwrap().len() == 500).then_some(()));
+    // A job with 500 mails is much to look at, and each look holds the module's lock.
+    until_every(Duration::from_millis(100), || {
+        (world.job(&ids[0])["mails"].as_array().unwrap().len() == 500).then_some(())
+    });
     let asked = world.mailbox().asked.lock().unwrap();
     let befores: Vec<&Value> = asked.iter().rev().take(6).map(|a| &a["before"]).collect();
     // Six pages, the first with no end: each of the rest begins where the last one ended.

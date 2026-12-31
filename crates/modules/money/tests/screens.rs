@@ -57,11 +57,15 @@ fn each_file_that_fails_has_its_own_entry() {
         "second.pdf",
         r#"{"version":2,"outcome":"no_table","diagnostics":{}}"#,
     );
-    let failed: Vec<Value> = w
-        .activity()
-        .into_iter()
-        .filter(|e| e["title"] == "A file was not read")
-        .collect();
+    let entries = || -> Vec<Value> {
+        w.activity()
+            .into_iter()
+            .filter(|e| e["title"] == "A file was not read")
+            .collect()
+    };
+    // An entry is written just after its file has left the queue.
+    w.until("both entries", || entries().len() >= 2);
+    let failed = entries();
     assert_eq!(failed.len(), 2, "{failed:?}");
     assert!(
         failed[1]["detail"]

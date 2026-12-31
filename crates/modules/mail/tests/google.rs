@@ -1784,17 +1784,20 @@ fn a_draft_the_user_deleted_after_a_lost_answer_is_never_called_sent() {
     });
     assert_eq!(mail["delivery"]["reason"], UNSURE);
     assert!(world.google().sent.is_empty());
+    // The mail says it failed just before Activity does.
+    let unsure = || {
+        let titles = world.titles();
+        titles
+            .iter()
+            .filter(|t| *t == "May not have been sent")
+            .count()
+    };
+    until(|| (unsure() >= 2).then_some(()));
+    assert_eq!(unsure(), 2);
     let titles = world.titles();
     assert!(
         !titles.iter().any(|t| t == "Replied" || t == "Not sent"),
         "{titles:?}"
-    );
-    assert_eq!(
-        titles
-            .iter()
-            .filter(|t| *t == "May not have been sent")
-            .count(),
-        2
     );
     assert_eq!(waiting(&world)[0]["title"], "May not have been sent");
     // Trying again looks first, then sends it once.

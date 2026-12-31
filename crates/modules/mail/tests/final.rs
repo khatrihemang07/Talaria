@@ -89,6 +89,8 @@ fn still_owed(bill: (&str, &str), receipt: (&str, &str)) -> [bool; 2] {
         mail(1, bill.0, "Statement", &due(bill.1)),
         mail(2, receipt.0, "Receipt", &paid(receipt.1)),
     ]);
+    // Both, or the bill may be asked about before its receipt is read.
+    until(|| (!record(&together, "t2")["place"].is_null()).then_some(()));
     let first = owed(&together);
     // The receipt comes after the bill was read.
     let later = ruled(vec![mail(1, bill.0, "Statement", &due(bill.1))]);
