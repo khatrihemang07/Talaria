@@ -18,8 +18,11 @@ Read `docs/architecture.md` before changing Rust or adding a module, and `design
 
 ## Working rules
 
-- 8 GB Mac: run cargo through `make`, and prefer `cargo check`. Build and test as much in parallel as memory allows, counting other sessions. Look at `memory_pressure` and `uptime` before each heavy step. With 40% memory free or more and a load below 8 (one per core), start another build with `CARGO_BUILD_JOBS=4`; with 25% to 40% free or a load of 8 to 16, let what runs finish first; beyond that, start nothing. A test that fails under load is run again alone before the code is blamed. No language servers. Stop every process you start.
-- Need a worktree? Use `wt switch --create <branch>`, never `git worktree add`: it shares compiled dependencies.
+- 8 GB Mac: one heavy step at a time across all sessions and repos. Build and test only through `make` or `./scripts/with-env.sh cargo …`, which wait their turn. Why: `docs/building.md`.
+- Test what you changed while working; run `make verify` once before merging.
+- Release with `make release` in the main folder after merging: `docs/releasing.md`. Never delete that folder's `target/`; free disk with `make trim YES=1`.
+- Worktrees: `wt switch --create <branch>`, never `git worktree add`. Remove them once merged.
+- No language servers. Stop every process you start.
 - This repo is public. Only invented data in code, tests, screenshots and issues.
 - Test on the MacBook's built-in display only, never on the external BenQ monitor: apps and browser windows alike. The BenQ is the main display, so new windows land there; place the window first, then verify.
 - Test in the Sandbox only. Never open System Settings or change permissions.

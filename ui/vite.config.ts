@@ -28,7 +28,9 @@ export default defineConfig(({ command, mode }) => {
       environment: 'jsdom',
       include: ['src/**/*.test.ts'],
       setupFiles: ['src/test/setup.ts'],
-      maxWorkers: 2,
+      // Measured on the 8 GB Mac: more workers gain little and make it swap (docs/building.md).
+      pool: 'threads',
+      maxWorkers: 4,
     },
   };
 });

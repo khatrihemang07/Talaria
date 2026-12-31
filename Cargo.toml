@@ -3,7 +3,9 @@ resolver = "3"
 members = ["crates/modules/apply", "crates/modules/mail", "crates/modules/money", "crates/modules/resume", "crates/talaria-ai", "crates/talaria-core", "crates/talaria-link", "crates/talaria-sandbox", "src-tauri"]
 
 [workspace.package]
-version = "0.16.0"
+# Never bumped: a new version here recompiles every crate of ours and leaves about 3 GB behind.
+# The app's version is in src-tauri/tauri.conf.json and ui/package.json.
+version = "0.0.0"
 edition = "2024"
 rust-version = "1.95"
 license = "UNLICENSED"

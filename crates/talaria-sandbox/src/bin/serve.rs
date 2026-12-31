@@ -10,6 +10,16 @@ use talaria_sandbox::SampleAi;
 use talaria_sandbox::serve::Server;
 
 const PORT: u16 = 47832;
+/// Where the app's version is; the crates' own stays at 0.0.0.
+const APP_CONF: &str = include_str!("../../../../src-tauri/tauri.conf.json");
+
+/// The version the apps report, which the interface compares with its own.
+fn app_version() -> Result<String, String> {
+    serde_json::from_str::<serde_json::Value>(APP_CONF)
+        .ok()
+        .and_then(|conf| conf.get("version")?.as_str().map(str::to_owned))
+        .ok_or_else(|| "no version in tauri.conf.json".into())
+}
 
 struct Options {
     port: u16,
@@ -71,7 +81,7 @@ fn run() -> Result<(), String> {
         } else {
             Platform::Other
         },
-        env!("CARGO_PKG_VERSION"),
+        &app_version()?,
         "this Mac",
         ai,
     )

@@ -6,7 +6,8 @@ use std::sync::Arc;
 use talaria_ai::Runner;
 use talaria_core::{AiRunner, AppError, Engine, Platform};
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// From tauri.conf.json, by build.rs.
+const VERSION: &str = env!("TALARIA_VERSION");
 
 const PLATFORM: Platform = if cfg!(target_os = "android") {
     Platform::Android

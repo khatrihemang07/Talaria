@@ -1,5 +1,5 @@
-# Talaria tasks. Every build runs with CARGO_BUILD_JOBS=2 (8 GB dev machine) through
-# scripts/with-env.sh, which kills the whole child process tree on exit or Ctrl-C.
+# Talaria tasks. Everything runs through scripts/with-env.sh, which lets one heavy step run at a
+# time on the whole Mac (docs/building.md) and kills the whole child process tree on exit or Ctrl-C.
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
@@ -11,10 +11,20 @@ UI = if [ -f ui/package.json ]; then $(RUN) pnpm -C ui $(1); fi
 # The statement reader, run without leaving caches in the source that the app bundles.
 READER := PYTHONDONTWRITEBYTECODE=1 $(RUN) uv --directory helpers/statement-reader run --frozen
 
-.PHONY: help test test-rust test-ui test-reader check-private test-browser lint lint-rust lint-ui fmt bindings serve check-android trim
+.PHONY: help verify release test-scripts test test-rust test-ui test-reader check-private test-browser lint lint-rust lint-ui fmt bindings serve check-android trim
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[1m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+verify: ## Every check side by side: run this before merging
+	@$(RUN) ./scripts/verify.sh
+
+release: ## Build, install and publish, in the main folder after merging (NOTES=file, DRY_RUN=1, PHONE=1)
+	@./scripts/release.sh "$(NOTES)"
+
+test-scripts: ## Tests of the scripts themselves
+	@set -e; for t in scripts/tests/*.test.sh; do echo "== $$t"; bash "$$t"; done; \
+	for t in scripts/tests/*_test.py; do echo "== $$t"; PYTHONDONTWRITEBYTECODE=1 python3 "$$t"; done
 
 test: test-rust test-ui $(if $(shell command -v uv),test-reader) ## Rust, interface and (with uv) reader tests
 
@@ -60,8 +70,8 @@ check-android: ## Check the Rust crates compile for Android
 	export CC_aarch64_linux_android="$$ndk/aarch64-linux-android24-clang" AR_aarch64_linux_android="$$ndk/llvm-ar"; \
 	$(RUN) cargo check --target aarch64-linux-android -p talaria-core -p talaria-ai -p talaria-link -p talaria-mail -p talaria-money -p talaria-sandbox
 
-trim: ## Free disk, keeping compiled dependencies
-	@rm -rf target/*/incremental target/*/*/incremental target/doc target/*/doc; du -sh target 2>/dev/null || true
+trim: ## Delete old builds of our own crates, keeping compiled dependencies (YES=1 deletes)
+	@$(RUN) python3 -I scripts/trim.py $(if $(YES),--yes)
 
 # --- The apps (src-tauri). Android needs the git-ignored .env.local (ANDROID_HOME, NDK_HOME, JAVA_HOME).
 

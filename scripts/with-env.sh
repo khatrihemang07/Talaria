@@ -1,12 +1,52 @@
 #!/usr/bin/env bash
 # Runs a command from the repo root, then guarantees nothing it started is left running.
-#   - CARGO_BUILD_JOBS=2 keeps the 8 GB dev machine out of swap.
+#   - Heavy commands (builds, checks, tests) run one at a time across the whole Mac: they wait
+#     for one lock that every repo shares. Commands that stay open (cargo run, dev) do not.
+#   - CARGO_BUILD_JOBS is 8 under the lock and 2 without it; a value set by the caller wins.
 #   - On exit, Ctrl-C or SIGTERM the whole descendant tree is killed (cargo, serve, vite...).
 set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-2}
+is_heavy_cargo() {
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --color | --config | -C | -Z) shift ;;
+      +* | -*) ;;
+      *) break ;;
+    esac
+    [ $# -gt 0 ] && shift
+  done
+  case ${1:-} in
+    build | test | check | clippy | doc) return 0 ;;
+    tauri) [ "${2:-}" = build ] || { [ "${2:-}" = android ] && [ "${3:-}" = build ]; } ;;
+    *) return 1 ;;
+  esac
+}
+
+is_heavy_pnpm() {
+  while [ $# -gt 0 ]; do
+    case $1 in
+      -C | --dir | -F | --filter) shift ;;
+      -* | run | exec) ;;
+      *) break ;;
+    esac
+    [ $# -gt 0 ] && shift
+  done
+  case ${1:-} in
+    test | check | vitest) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+is_heavy() {
+  case ${1:-} in
+    cargo) shift && is_heavy_cargo "$@" ;;
+    pnpm) shift && is_heavy_pnpm "$@" ;;
+    */gradlew | scripts/verify.sh | */scripts/verify.sh) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 # Recursively kill a process and everything under it, children first.
 kill_tree() {
@@ -18,18 +58,50 @@ kill_tree() {
 }
 
 child=""
+waiter=""
 cleanup() {
   trap - EXIT INT TERM
+  if [ -n "$waiter" ]; then
+    kill -TERM "$waiter" 2>/dev/null || true
+  fi
   if [ -n "$child" ] && kill -0 "$child" 2>/dev/null; then
     kill_tree "$child"
     sleep 1
     kill -KILL "$child" 2>/dev/null || true
   fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+
+# The lock belongs to descriptor 9 of this script, so it is freed however the script ends,
+# kill -9 included. The command is started without that descriptor.
+take_lock() {
+  local lock=${HEAVY_STEP_LOCK:-$HOME/Library/Caches/heavy-step.lock}
+  mkdir -p "$(dirname "$lock")"
+  exec 9>>"$lock" || exit 1
+  if ! /usr/bin/lockf -s -t 0 9; then
+    echo "with-env: waiting for another heavy step: $(head -n 1 "$lock")" >&2
+    # In the background, so that a signal is handled at once.
+    /usr/bin/lockf -s 9 &
+    waiter=$!
+    wait "$waiter" || exit 1
+    waiter=""
+  fi
+  printf 'pid %s, %s, %s, since %s\n' "$$" "$PWD" "$*" "$(date '+%H:%M:%S')" >"$lock"
+  export HEAVY_STEP_HELD=1
+}
+
+# A parent that holds the lock says so, and nested calls do not wait for themselves.
+if [ -z "${HEAVY_STEP_HELD:-}" ] && is_heavy "$@"; then
+  take_lock "$@"
+fi
+
+if [ -n "${HEAVY_STEP_HELD:-}" ]; then jobs=8; else jobs=2; fi
+export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-$jobs}
 
 # <&0 keeps the terminal attached (async commands otherwise get /dev/null).
-"$@" <&0 &
+"$@" <&0 9>&- &
 child=$!
 wait "$child"
 status=$?
