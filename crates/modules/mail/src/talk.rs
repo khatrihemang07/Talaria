@@ -210,7 +210,6 @@ fn follow(
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    run.ring();
     Ok(())
 }
 

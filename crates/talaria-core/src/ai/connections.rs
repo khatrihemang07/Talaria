@@ -14,6 +14,7 @@ use super::types::{
     AiChoice, AiConnection, AiDraft, AiFound, AiModuleChoice, AiRequestPage, AiTarget, AiTool,
     AiUsageView, AiView,
 };
+use crate::Touched;
 use crate::engine::{Engine, lock};
 use crate::{AppError, Caller, ErrorCode, Note, Outcome};
 
@@ -357,7 +358,7 @@ impl Engine {
     pub fn ai_connection_test(&self, id: &str) -> Result<AiView, AppError> {
         self.require_engine()?;
         if self.start_test(id)? {
-            self.changed();
+            self.changed(Touched::Everything);
         }
         Ok(self.ai_view())
     }

@@ -343,7 +343,8 @@ export type UiModule<Data = unknown> = {
   /** Read the module's data through `module_query`. */
   load(
     query: (name: string, input?: unknown) => Promise<unknown>,
-    view?: { filter: string; pages: number; state?: unknown },
+    /** `saved`: the answers are a saved copy's, so nothing may be done on the word of them. */
+    view?: { filter: string; pages: number; state?: unknown; saved?: boolean },
   ): Promise<Data>;
   /** The engine does the filtering and the paging, so changing either reads again. */
   queried?: boolean;
@@ -355,6 +356,11 @@ export type UiModule<Data = unknown> = {
    * hills, and it scrolls in its own panes.
    */
   fills?: true;
+  /**
+   * Stands for its screen until it has been read, `children` being the loading rows. Only a screen
+   * that draws its own header needs one.
+   */
+  waiting?: Component<{ host: ScreenHost; children: Snippet }>;
   /**
    * It shows its items on its own screen, not in the dialog: the view that does. `main`: the item
    * was opened to do its main thing.

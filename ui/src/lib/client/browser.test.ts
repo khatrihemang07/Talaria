@@ -345,6 +345,30 @@ describe('the browser client', () => {
     stop();
   });
 
+  it('passes on which modules changed, also where the line arrives in two pieces', async () => {
+    vi.useFakeTimers();
+    const mac = server();
+    const transport = browserTransport(mac.fetcher);
+    const changed = vi.fn();
+    await transport.device();
+    const stop = transport.subscribe(changed);
+    await vi.advanceTimersByTimeAsync(0);
+    const says = async (text: string) => {
+      mac.say(text);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    await says('event: changed\ndata: {"state":"1","mod');
+    expect(changed).not.toHaveBeenCalled();
+    await says('ules":["mail"]}\n\n');
+    expect(changed).toHaveBeenLastCalledWith(['mail']);
+    await says('event: changed\ndata: {"state":"2"}\n\n');
+    expect(changed).toHaveBeenLastCalledWith(null);
+    await says('event: changed\ndata: {"state":"3","modules":null}\n\n');
+    expect(changed).toHaveBeenLastCalledWith(null);
+    expect(changed).toHaveBeenCalledTimes(3);
+    stop();
+  });
+
   it('is still a companion when the Mac answers nothing at first, and listens once it does', async () => {
     const mac = server();
     let up = false;

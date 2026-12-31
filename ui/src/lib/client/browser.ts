@@ -3,7 +3,7 @@
  * pairing by cookie. Where there is no /hello this is the Sandbox's dev server instead.
  */
 import { DEFAULT_SETTINGS } from './defaults';
-import { type DeviceInfo, httpTransport, type Transport } from './transport';
+import { type DeviceInfo, httpTransport, type OnChange, type Transport } from './transport';
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -79,6 +79,16 @@ const requestNumber = () =>
     b.toString(16).padStart(2, '0'),
   ).join('');
 
+/** The modules a `data:` line names; `null`, everything, where it names none. */
+function named(line: string): string[] | null {
+  try {
+    const { modules } = JSON.parse(line.slice('data:'.length));
+    return Array.isArray(modules) ? modules : null;
+  } catch {
+    return null;
+  }
+}
+
 export function browserTransport(
   fetcher: Fetcher = (input, init) => fetch(input, init),
 ): Transport {
@@ -90,7 +100,7 @@ export function browserTransport(
   let settings: Record<string, unknown> = DEFAULT_SETTINGS;
   let dev: Transport | null = null;
   let found: Promise<void> | null = null;
-  let changed: (() => void) | null = null;
+  let changed: OnChange | null = null;
   let stopStream: (() => void) | null = null;
   const checking = new Set<() => void>();
   const silent = new Set<() => void>();
@@ -317,16 +327,18 @@ export function browserTransport(
           const response = await fetcher('/changes', { signal: abort.signal });
           if (response.status === 401) {
             lose();
-            changed?.();
+            changed?.(null);
             break;
           }
           if (!response.ok || !response.body) throw unreachable;
           backoff = 1000;
-          if (interrupted) changed?.();
+          if (interrupted) changed?.(null);
           interrupted = false;
           const reader = response.body.getReader();
           const decoder = new TextDecoder();
           let rest = '';
+          // The modules are named on the line after the event.
+          let naming = false;
           for (;;) {
             const { value, done } = await reader.read();
             if (done) break;
@@ -334,11 +346,15 @@ export function browserTransport(
             const lines = (rest + decoder.decode(value, { stream: true })).split('\n');
             rest = lines.pop() ?? '';
             for (const line of lines) {
-              if (line === 'event: changed') changed?.();
+              if (naming) {
+                naming = false;
+                changed?.(named(line));
+              }
+              if (line === 'event: changed') naming = true;
               else if (line === 'event: removed') {
                 lose();
                 removed = true;
-                changed?.();
+                changed?.(null);
               }
             }
           }
@@ -397,11 +413,12 @@ export function browserTransport(
     },
     subscribe(onChange) {
       changed = onChange;
+      const all = () => onChange(null);
       // The dev server has no stream: it is asked again when the window is focused.
-      window.addEventListener('focus', onChange);
+      window.addEventListener('focus', all);
       void settled().then(listen, () => {});
       return () => {
-        window.removeEventListener('focus', onChange);
+        window.removeEventListener('focus', all);
         changed = null;
         stopStream?.();
       };

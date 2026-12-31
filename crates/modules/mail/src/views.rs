@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use talaria_core::{AppError, Figure, FreshRow, HomeContribution, ItemRef, Timed, WaitingItem};
 
 use crate::fetch::{self, Job};
-use crate::run::{Run, wall};
+use crate::run::{Held, Run, wall};
 use crate::service::{Letter, Part};
 use crate::store::{self, Entry, Kind, Phase};
 use crate::types::{
@@ -250,25 +250,21 @@ pub(crate) fn mailbox(run: &Run) -> Result<Mailbox, AppError> {
     })
 }
 
-/// The held conversations, newest first, each with its mails.
-fn conversations(run: &Run) -> Result<Vec<(String, Vec<Letter>)>, AppError> {
-    let heads = run.db(store::heads)?;
-    let mut at: HashMap<String, usize> = HashMap::new();
-    let mut threads: Vec<(String, Vec<Letter>)> = Vec::new();
-    for letter in heads {
-        let index = *at.entry(letter.thread.clone()).or_insert_with(|| {
-            threads.push((letter.thread.clone(), Vec::new()));
-            threads.len() - 1
-        });
-        threads[index].1.push(letter);
-    }
-    threads.retain(|(_, letters)| !letters.iter().all(|l| l.has(marks::TRASH)));
+/// One held conversation: its id and its mails.
+type Thread<'a> = (&'a str, &'a [Letter]);
+
+/// The held conversations, newest first.
+fn conversations(held: &Held) -> Vec<Thread<'_>> {
+    let mut threads: Vec<Thread> = held
+        .iter()
+        .map(|(id, letters)| (id.as_str(), letters.as_slice()))
+        .collect();
     threads.sort_by(|a, b| key(b).cmp(&key(a)));
-    Ok(threads)
+    threads
 }
 
-fn key(thread: &(String, Vec<Letter>)) -> (i64, &str) {
-    (thread.1.last().map_or(0, |l| l.at), &thread.0)
+fn key<'a>(thread: &Thread<'a>) -> (i64, &'a str) {
+    (thread.1.last().map_or(0, |l| l.at), thread.0)
 }
 
 fn any(letters: &[Letter], label: &str) -> bool {
@@ -304,8 +300,8 @@ pub(crate) fn list(run: &Run, input: MailListInput) -> Result<MailList, AppError
     let mailbox = mailbox(run)?;
     if let Some(place) = input.place {
         let (items, next) = shelf::list(run, place.word(), input.before.as_deref())?;
-        let unread = conversations(run)?;
-        let unread = unread.iter().filter(|(_, l)| unread_in_inbox(l)).count();
+        let held = run.heads()?;
+        let unread = held.values().filter(|l| unread_in_inbox(l)).count();
         return Ok(MailList {
             mailbox,
             unread: u32::try_from(unread).unwrap_or(u32::MAX),
@@ -321,7 +317,8 @@ pub(crate) fn list(run: &Run, input: MailListInput) -> Result<MailList, AppError
         .filter(|e| e.kind == Kind::Send && matches!(e.state, Phase::Failed | Phase::Held))
         .map(|e| e.target)
         .collect();
-    let threads = conversations(run)?;
+    let held = run.heads()?;
+    let threads = conversations(&held);
     let unread = threads.iter().filter(|(_, l)| unread_in_inbox(l)).count();
     let before = input.before.as_deref().and_then(|b| {
         let (at, id) = b.split_once(':')?;
@@ -612,10 +609,7 @@ fn since(run: &Run, at: i64) -> String {
 }
 
 /// The mails that failed for good: they cannot move on without the user. One a conversation.
-fn not_sent(
-    run: &Run,
-    threads: &[(String, Vec<Letter>)],
-) -> Result<Vec<Timed<WaitingItem>>, AppError> {
+fn not_sent(run: &Run, threads: &[Thread]) -> Result<Vec<Timed<WaitingItem>>, AppError> {
     let failed: HashMap<String, &str> = run
         .db(store::outbox)?
         .into_iter()
@@ -641,7 +635,7 @@ fn not_sent(
             Some(Timed {
                 at: moment(run, letter.at),
                 value: WaitingItem {
-                    item: ItemRef::new("mail", id.as_str()),
+                    item: ItemRef::new("mail", id),
                     title: title.into(),
                     subtitle: format!("{}, {}", to.join(", "), letter.head.subject),
                     since: since(run, letter.at),
@@ -662,7 +656,8 @@ pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
     let Some(me) = run.known_address() else {
         return Ok(HomeContribution::default());
     };
-    let threads = conversations(run)?;
+    let held = run.heads()?;
+    let threads = conversations(&held);
     if let Some(mut sorted) = shelf::home(run)? {
         sorted.waiting = not_sent(run, &threads)?;
         return Ok(sorted);
@@ -695,7 +690,7 @@ pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
                 .iter()
                 .take(3)
                 .map(|(id, letters)| FreshRow {
-                    item: ItemRef::new("mail", id.as_str()),
+                    item: ItemRef::new("mail", id),
                     title: who(letters, &me),
                     subtitle: letters
                         .first()

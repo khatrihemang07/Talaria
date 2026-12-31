@@ -126,6 +126,19 @@ fn a_full_mailbox_is_read_in_under_a_tenth_of_a_second() {
         world.act("star", json!({"ids": [thing], "on": true}));
         println!("star a thing: {:?}", from.elapsed());
     }
+    // What one refresh of the interface asks for, after something changed.
+    let mut refreshes: Vec<Duration> = (0..7)
+        .map(|n| {
+            world.act("star", json!({"ids": ["t5"], "on": n % 2 == 0}));
+            let from = Instant::now();
+            world.query("overview", Value::Null);
+            world.query("inbox", Value::Null);
+            world.call("home", Value::Null);
+            from.elapsed()
+        })
+        .collect();
+    refreshes.sort();
+    println!("overview + inbox + home: median {:?}", refreshes[3]);
     // Asked for by the user and not at every change: printed, not held to the same.
     for (name, input) in [
         ("sorting", Value::Null),

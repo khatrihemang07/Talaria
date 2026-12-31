@@ -1,6 +1,7 @@
 //! The engine side of the link: listeners, routes, pairing, the device store, browser access.
 
 mod app;
+mod changed;
 mod gate;
 mod reply;
 mod serve;
@@ -22,8 +23,8 @@ use rustls::ServerConfig;
 use serde::Deserialize;
 use serde_json::Value;
 use talaria_core::{
-    AppError, BrowserAccess, BrowserState, Caller, DeviceKind, DevicesView, Engine, ErrorCode,
-    Note, PairedDevice, PairingCode, api,
+    AppError, BrowserAccess, BrowserState, Caller, Changes, DeviceKind, DevicesView, Engine,
+    ErrorCode, Note, PairedDevice, PairingCode, api,
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::watch;
@@ -90,8 +91,10 @@ struct Inner {
     contracts: HashMap<String, String>,
     handle: Handle,
     state: Mutex<State>,
-    /// Counts changes to what the engine holds.
-    version: AtomicU64,
+    /// The changes to what the engine holds.
+    changes: Mutex<changed::Log>,
+    /// Counts what the change streams must say besides: devices, pairing, access.
+    tells: AtomicU64,
     /// Moves when the change streams have something to say.
     signal: watch::Sender<u64>,
     /// Counts removals.
@@ -168,10 +171,11 @@ impl Link {
             .map_err(|e| internal(START_FAILED, e))?;
         let boot = random::<16>().ok_or_else(|| internal(START_FAILED, "no randomness"))?;
         let contract = engine.info().contract;
+        // Not `modules`, which waits for them to start: the link must not.
         let contracts = engine
-            .modules()
+            .module_contracts()
             .into_iter()
-            .map(|m| (m.id, m.contract))
+            .map(|(id, contract)| (id.to_owned(), contract.to_owned()))
             .collect();
         let listeners = Listeners::default();
         let inner = Arc::new(Inner {
@@ -193,7 +197,8 @@ impl Link {
                 open: HashMap::new(),
                 stopped: false,
             }),
-            version: AtomicU64::new(0),
+            changes: Mutex::default(),
+            tells: AtomicU64::new(0),
             signal: watch::channel(0).0,
             revoked: watch::channel(0).0,
             stopping: watch::channel(false).0,
@@ -239,10 +244,11 @@ impl Link {
         self.inner.pairing_text(&self.inner.state())
     }
 
-    /// The host calls this from the engine's change listener.
-    pub fn changed(&self) {
+    /// The host calls this from the engine's change listener, with what it was told. Several
+    /// heard at once may be given together.
+    pub fn changed(&self, changes: impl Into<Changes>) {
         // Counted before it is said, so that whoever hears it reads the new count.
-        self.inner.version.fetch_add(1, Ordering::SeqCst);
+        self.inner.changes().add(changes.into());
         self.inner.signal.send_modify(|n| *n += 1);
     }
 
@@ -368,9 +374,17 @@ impl Inner {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn changes(&self) -> MutexGuard<'_, changed::Log> {
+        self.changes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// What the engine holds now: this start of it, and the changes counted since.
     fn data_state(&self) -> String {
-        format!("{}.{}", self.boot, self.version.load(Ordering::SeqCst))
+        self.state_at(self.changes().count())
+    }
+
+    fn state_at(&self, count: u64) -> String {
+        format!("{}.{count}", self.boot)
     }
 
     fn connection(&self) -> Connection<'_> {
@@ -408,6 +422,7 @@ impl Inner {
 
     /// Tells the change streams and the host.
     fn tell(&self) {
+        self.tells.fetch_add(1, Ordering::SeqCst);
         self.signal.send_modify(|n| *n += 1);
         let _ = self.notify.send(());
     }

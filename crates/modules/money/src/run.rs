@@ -18,6 +18,7 @@ use talaria_core::{AppError, Asker, ModuleContext, Note};
 
 use crate::book::Book;
 use crate::count;
+use crate::derive::Readings;
 use crate::from_mail::Post;
 use crate::ids::Id;
 use crate::intake::Halves;
@@ -34,6 +35,8 @@ use crate::undo::Step;
 pub(crate) struct Inner {
     pub store: Store,
     book: Option<Arc<Book>>,
+    /// What the printed rows were read as, for the next time the book is made.
+    readings: Readings,
     pub reader: MoneyReader,
     /// The statement being read.
     pub reading: Option<u64>,
@@ -56,7 +59,7 @@ impl Inner {
             self.store.changed = false;
         }
         self.book
-            .get_or_insert_with(|| Arc::new(Book::new(&self.store.data)))
+            .get_or_insert_with(|| Arc::new(Book::new(&self.store.data, &mut self.readings)))
             .clone()
     }
 
@@ -255,6 +258,7 @@ impl Run {
         let inner = Inner {
             store,
             book: None,
+            readings: Readings::default(),
             reader: MoneyReader {
                 state: MoneyReaderState::SettingUp,
                 reason: None,

@@ -12,7 +12,6 @@ use crate::store::{self, Entry, Kind, Phase};
 use crate::{marks, send, sync};
 
 pub(crate) const LONGEST: Duration = Duration::from_mins(10);
-const IDLE: Duration = Duration::from_secs(1);
 /// The most mails Gmail changes in one call.
 const MOST: usize = 1000;
 
@@ -38,7 +37,7 @@ impl Drop for Unstick<'_> {
 pub(crate) fn step(run: &Arc<Run>) -> Duration {
     let _unstick = Unstick(run);
     if !run.connected() {
-        return IDLE;
+        return run.nap();
     }
     match next(run) {
         Ok(Due::Proven(entry, id, thread)) => {
@@ -59,10 +58,10 @@ pub(crate) fn step(run: &Arc<Run>) -> Duration {
                 }
                 return Duration::ZERO;
             }
-            IDLE
+            run.nap()
         }
         Ok(Due::In(wait)) => wait,
-        Err(_) => IDLE,
+        Err(_) => run.tick(),
     }
 }
 
@@ -85,7 +84,7 @@ fn next(run: &Run) -> Result<Due, AppError> {
             }
         }
         let mut held = HashSet::new();
-        let mut wait = IDLE;
+        let mut wait = run.nap();
         let mut found = None;
         let waiting = |e: &&Entry| matches!(e.state, Phase::Queued | Phase::Looking);
         for entry in entries.iter().filter(waiting) {

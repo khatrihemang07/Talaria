@@ -19,10 +19,10 @@ use talaria_core::{AiStop, AppError, ItemRef, ModuleContext, Note};
 
 use crate::ai::Asked;
 use crate::fetch::Job;
-use crate::service::Service;
+use crate::service::{Letter, Service};
 use crate::setup::Setup;
 use crate::talk::{Asking, Preview};
-use crate::{icons, read, record, store, sync};
+use crate::{icons, marks, read, record, store, sync};
 
 /// How the fetching of headers for mail held without a bulk mark stands.
 #[derive(Default, Clone)]
@@ -79,9 +79,79 @@ pub(crate) struct Memory {
     pub statement_due: Option<i64>,
 }
 
+/// The mails held, without their bodies, by conversation and oldest first; none of a
+/// conversation that is all in the trash.
+pub(crate) type Held = HashMap<String, Vec<Letter>>;
+
+/// How long the heads stay after they were last asked for.
+const KEPT: Duration = Duration::from_secs(10);
+
+/// One load of the heads, shared by what one refresh of the interface asks for.
+struct Heads {
+    /// What had been written when they were read.
+    at: u64,
+    used: Instant,
+    held: Arc<Held>,
+}
+
+/// Drops the heads once nothing has asked for them for a while.
+fn let_go(heads: &Mutex<Option<Heads>>) {
+    loop {
+        let left = {
+            let mut heads = lock(heads);
+            let Some(used) = heads.as_ref().map(|h| h.used) else {
+                return;
+            };
+            let left = KEPT.saturating_sub(used.elapsed());
+            if left.is_zero() {
+                *heads = None;
+                return;
+            }
+            left
+        };
+        thread::sleep(left);
+    }
+}
+
 struct State {
     db: Option<Connection>,
     memory: Memory,
+}
+
+/// The longest a worker sleeps with nothing to wait for: a safety net for what rings nothing,
+/// such as time passing or AI becoming ready. Shortened with `pace.minute`.
+const NAP: Duration = Duration::from_mins(1);
+/// How long after a setting was accepted it may still not be stored, and how soon a worker that
+/// looked within that time looks again.
+const SETTLING: Duration = Duration::from_secs(1);
+const SOON: Duration = Duration::from_millis(100);
+
+/// What of the memory is work for a worker.
+#[derive(Clone, Copy)]
+struct Work {
+    jobs: usize,
+    pictures: usize,
+    check: bool,
+    statement: Option<i64>,
+}
+
+impl Work {
+    fn of(memory: &Memory) -> Self {
+        Self {
+            jobs: memory.jobs.len(),
+            pictures: memory.pictures.len(),
+            check: memory.check_now,
+            statement: memory.statement_due,
+        }
+    }
+
+    /// Whether there is work that was not there before.
+    fn more_than(self, before: Self) -> bool {
+        self.jobs > before.jobs
+            || self.pictures > before.pictures
+            || self.check && !before.check
+            || self.statement.is_some() && self.statement != before.statement
+    }
 }
 
 pub(crate) struct Run {
@@ -89,6 +159,10 @@ pub(crate) struct Run {
     pub ctx: ModuleContext,
     pub service: Arc<dyn Service>,
     state: Mutex<State>,
+    /// Taken only while `state` is held, or by the thread that drops them.
+    heads: Arc<Mutex<Option<Heads>>>,
+    /// Until when a setting that was just accepted may not be stored yet.
+    settling: Mutex<Option<Instant>>,
     rung: Mutex<u64>,
     bell: Condvar,
     stopped: AtomicBool,
@@ -169,7 +243,9 @@ impl Run {
                 db: Some(db),
                 memory: Memory::default(),
             }),
+            settling: Mutex::new(None),
             rung: Mutex::new(0),
+            heads: Arc::default(),
             bell: Condvar::new(),
             stopped: AtomicBool::new(false),
         });
@@ -210,19 +286,22 @@ impl Run {
         }
         #[cfg(not(feature = "invented"))]
         let _ = seed;
-        self.spawn("sync", sync::worker(checked))?;
-        self.spawn("outbox", crate::outbox::step)?;
-        self.spawn("images", crate::fetch::images_step)?;
-        self.spawn("files", crate::fetch::files_step)?;
-        self.spawn("reading", read::worker())?;
-        self.spawn("headers", crate::sync::headers_step)?;
-        self.spawn("icons", icons::step)
+        self.spawn("sync", false, sync::worker(checked))?;
+        self.spawn("outbox", false, crate::outbox::step)?;
+        self.spawn("images", false, crate::fetch::images_step)?;
+        self.spawn("files", false, crate::fetch::files_step)?;
+        self.spawn("reading", true, read::worker())?;
+        self.spawn("headers", true, sync::headers_worker())?;
+        self.spawn("icons", true, icons::worker())
     }
 
-    /// Runs `step` again and again, after the wait it asks for or when something rings.
+    /// Runs `step` again and again, after the wait it asks for or when something rings. One that
+    /// `scans` what is held hears no ring for a moment after it, so that a run of writes, as in
+    /// the first load, does not have it scan without a pause.
     fn spawn(
         self: &Arc<Self>,
         name: &str,
+        scans: bool,
         mut step: impl FnMut(&Arc<Run>) -> Duration + Send + 'static,
     ) -> Result<(), AppError> {
         let run = self.clone();
@@ -231,12 +310,28 @@ impl Run {
             .spawn(move || {
                 while !run.stopped() {
                     let heard = *lock(&run.rung);
+                    let began = Instant::now();
                     // A fault must not leave Mail silently dead.
                     let wait = catch_unwind(AssertUnwindSafe(|| step(&run))).unwrap_or_else(|_| {
                         run.broke();
-                        run.setup.pace.retry
+                        // No ring cuts this short: the step may have rung before it failed.
+                        run.sleep(None, run.setup.pace.retry);
+                        Duration::ZERO
                     });
-                    run.sleep(heard, wait);
+                    // Counted from when the look began: however long it and the rest after
+                    // it take, one that may have read the old setting is followed by another.
+                    let wait = if run.unsettled(began) {
+                        wait.min(SOON)
+                    } else {
+                        wait
+                    };
+                    let rest = if scans && wait >= run.tick() {
+                        run.tick()
+                    } else {
+                        Duration::ZERO
+                    };
+                    run.sleep(None, rest);
+                    run.sleep(Some(heard), wait.saturating_sub(rest));
                 }
             })
             .map(drop)
@@ -253,10 +348,11 @@ impl Run {
         self.changed();
     }
 
-    fn sleep(&self, heard: u64, wait: Duration) {
+    /// Waits, but not past a ring after the one numbered `heard`, when one is given.
+    fn sleep(&self, heard: Option<u64>, wait: Duration) {
         let end = Instant::now() + wait;
         let mut rung = lock(&self.rung);
-        while *rung == heard && !self.stopped() {
+        while heard.is_none_or(|heard| *rung == heard) && !self.stopped() {
             let left = end.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
@@ -269,8 +365,29 @@ impl Run {
         }
     }
 
+    /// Whether a look that began then may have been too early for what `look_again` told of.
+    fn unsettled(&self, began: Instant) -> bool {
+        lock(&self.settling).is_some_and(|until| began < until)
+    }
+
+    /// The longest a worker sleeps.
+    pub fn nap(&self) -> Duration {
+        NAP.min(self.setup.pace.minute)
+    }
+
+    /// The shortest pause between two looks of a worker that has nothing to do.
+    pub fn tick(&self) -> Duration {
+        Duration::from_secs(1).min(self.setup.pace.retry)
+    }
+
+    /// The workers look now, and again soon: what they are to see may not be there yet.
+    pub fn look_again(&self) {
+        *lock(&self.settling) = Some(Instant::now() + SETTLING);
+        self.ring();
+    }
+
     /// Wakes the threads: there is something to do.
-    pub fn ring(&self) {
+    fn ring(&self) {
         *lock(&self.rung) += 1;
         self.bell.notify_all();
     }
@@ -290,6 +407,7 @@ impl Run {
                 cancel.store(true, Ordering::SeqCst);
             }
             state.db = None;
+            *lock(&self.heads) = None;
             let memory = &mut state.memory;
             let asked = memory.asking.values_mut().filter_map(|a| a.stop.take());
             let preview = memory.preview.take().and_then(|p| p.stop);
@@ -301,17 +419,67 @@ impl Run {
         self.ring();
     }
 
-    /// Does `work` on the database and the memory, unless Mail has stopped.
+    /// Does `work` on the database and the memory, unless Mail has stopped. The workers are woken
+    /// when it wrote something or left them work.
     pub fn with<T>(
         &self,
         work: impl FnOnce(&Connection, &mut Memory) -> rusqlite::Result<T>,
     ) -> Result<T, AppError> {
-        let mut state = lock(&self.state);
-        let State { db, memory } = &mut *state;
-        let Some(db) = db else {
-            return Err(AppError::validation("Mail is turned off."));
+        let (done, ring) = {
+            let mut state = lock(&self.state);
+            let State { db, memory } = &mut *state;
+            let Some(db) = db else {
+                return Err(AppError::validation("Mail is turned off."));
+            };
+            let before = (db.total_changes(), Work::of(memory));
+            let done = work(db, memory);
+            let wrote = db.total_changes() != before.0;
+            (done, wrote || Work::of(memory).more_than(before.1))
         };
-        work(db, memory).map_err(unreadable)
+        // With the lock let go, so that who wakes does not wait for it.
+        if ring {
+            self.ring();
+        }
+        done.map_err(unreadable)
+    }
+
+    /// How many rows were written since Mail opened: the same while nothing changed.
+    pub fn changes(&self) -> Result<u64, AppError> {
+        self.db(|db| Ok(db.total_changes()))
+    }
+
+    /// The heads of the mails held, as they are now: read again only when something was written.
+    pub fn heads(&self) -> Result<Arc<Held>, AppError> {
+        self.db(|db| {
+            let at = db.total_changes();
+            let mut heads = lock(&self.heads);
+            if let Some(kept) = heads.as_mut().filter(|kept| kept.at == at) {
+                kept.used = Instant::now();
+                return Ok(kept.held.clone());
+            }
+            let mut held = Held::new();
+            for letter in store::heads(db)? {
+                held.entry(letter.thread.clone()).or_default().push(letter);
+            }
+            held.retain(|_, letters| !letters.iter().all(|l| l.has(marks::TRASH)));
+            let held = Arc::new(held);
+            // Kept only where something will drop them again.
+            let dropped = heads.is_some() || {
+                let heads = self.heads.clone();
+                thread::Builder::new()
+                    .name("talaria-mail-heads".into())
+                    .spawn(move || let_go(&heads))
+                    .is_ok()
+            };
+            if dropped {
+                *heads = Some(Heads {
+                    at,
+                    used: Instant::now(),
+                    held: held.clone(),
+                });
+            }
+            Ok(held)
+        })
     }
 
     pub fn db<T>(

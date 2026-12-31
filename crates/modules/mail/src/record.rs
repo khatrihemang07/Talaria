@@ -89,6 +89,8 @@ pub(crate) fn attach(db: &Connection, dir: &Path) -> Result<bool, AppError> {
         .map_err(failed)?;
     db.query_row("PRAGMA rec.secure_delete = ON", [], |_| Ok(()))
         .map_err(failed)?;
+    db.pragma_update(Some("rec"), "cache_size", -512)
+        .map_err(failed)?;
     Ok(damaged)
 }
 
@@ -526,7 +528,7 @@ pub(crate) fn drop_codes(
     db: &Connection,
     address: Option<&str>,
     good: impl Fn(Option<&str>, &str, i64) -> bool,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<bool> {
     let mut statement = db.prepare(
         "SELECT address, thread, facts, section, state, at FROM record
          WHERE facts LIKE '%\"code\"%' AND (?1 IS NULL OR address = ?1)",
@@ -538,17 +540,22 @@ pub(crate) fn drop_codes(
         let state: String = r.get(4)?;
         if !good(section.as_deref(), &state, r.get(5)?) {
             let mut facts: Vec<(String, String)> = json(r.get(2)?);
+            let held = facts.len();
             facts.retain(|(label, _)| !label.eq_ignore_ascii_case("code"));
-            gone.push((r.get::<_, String>(0)?, r.get::<_, String>(1)?, text(&facts)));
+            // A row written as it was still counts as a change, and wakes the workers.
+            if facts.len() < held {
+                gone.push((r.get::<_, String>(0)?, r.get::<_, String>(1)?, text(&facts)));
+            }
         }
     }
+    let any = !gone.is_empty();
     for (address, thread, facts) in gone {
         db.execute(
             "UPDATE record SET facts = ?3 WHERE address = ?1 AND thread = ?2",
             [address, thread, facts],
         )?;
     }
-    Ok(())
+    Ok(any)
 }
 
 /// Keeps a line of the talk and gives its number, by which Undo takes it back.

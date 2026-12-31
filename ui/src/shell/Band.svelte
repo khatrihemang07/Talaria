@@ -17,9 +17,12 @@
   const home = $derived(!activity && (app.screen === 'home' || !app.places.includes(app.screen)));
   const ui = $derived(home ? undefined : app.ui(app.screen));
   const page = $derived(app.page);
+  const pending = $derived(app.pending(app.screen));
+  // Kept while the module is read: without them the title would move when they came.
   const Tools = $derived(page || !ready || !app.isOn(app.screen) ? undefined : ui?.tools);
   const view = $derived(
     ui &&
+      !pending &&
       app.isOn(app.screen) &&
       !app.broken[app.screen] &&
       !(app.locked(app.screen) && !app.data[app.screen]) &&

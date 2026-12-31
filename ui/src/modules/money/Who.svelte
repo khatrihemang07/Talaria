@@ -70,7 +70,7 @@
       <h2>{next.face.name}</h2>
       <p class="sub">{rupees(next.total)} in {plural(next.payments, 'payment')} since {monthName(next.since)}</p>
     </div>
-    {#if host.off}<p class="sub off" role="status">{host.offReason}</p>{/if}
+    {#if host.offReason}<p class="sub off" role="status">{host.offReason}</p>{/if}
     <div class="pays">
       {#each next.latest as pay, i (i)}
         <div class="pay">

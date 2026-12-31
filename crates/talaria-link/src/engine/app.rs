@@ -2,6 +2,7 @@
 //! `/hello` and `/pair`, and only while an Android code shows.
 
 use std::convert::Infallible;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use http_body_util::{BodyExt, Limited};
@@ -417,9 +418,46 @@ fn name_state(response: &mut Response<Reply>, state: &str) {
     }
 }
 
-fn changed(state: &str) -> Bytes {
-    let data = json!({ "state": state });
+/// `modules` names what alone changed; without it, anything may have.
+fn changed(state: &str, modules: Option<Vec<String>>) -> Bytes {
+    let mut data = json!({ "state": state });
+    if let Some(modules) = modules {
+        data["modules"] = json!(modules);
+    }
     format!("event: changed\ndata: {data}\n\n").into()
+}
+
+/// What one change stream has said so far.
+struct Said {
+    count: u64,
+    tells: u64,
+}
+
+impl Said {
+    fn now(inner: &Inner) -> Self {
+        Self {
+            tells: inner.tells.load(Ordering::SeqCst),
+            count: inner.changes().count(),
+        }
+    }
+
+    /// The event for what has happened since, if anything has.
+    fn next(&mut self, inner: &Inner) -> Option<Bytes> {
+        let tells = inner.tells.load(Ordering::SeqCst);
+        let (count, since) = {
+            let log = inner.changes();
+            (log.count(), log.since(self.count))
+        };
+        if (count, tells) == (self.count, self.tells) {
+            return None;
+        }
+        // What the streams are told besides is in no list of modules.
+        let modules = since
+            .modules()
+            .filter(|_| tells == self.tells && count != self.count);
+        *self = Self { count, tells };
+        Some(changed(&inner.state_at(count), modules))
+    }
 }
 
 const REMOVED: &[u8] = b"event: removed\ndata: {}\n\n";
@@ -463,7 +501,8 @@ pub(crate) fn changes(
     let mut revoked = inner.revoked.subscribe();
     let mut stopping = inner.stopping.subscribe();
     // Read once subscribed, so that no change falls between.
-    let state = inner.data_state();
+    let mut said = Said::now(&inner);
+    let state = inner.state_at(said.count);
     let (out, events) = mpsc::channel::<Bytes>(8);
     tokio::spawn(async move {
         let _open = open;
@@ -479,7 +518,9 @@ pub(crate) fn changes(
                 return;
             }
             event = tokio::select! {
-                Ok(()) = signal.changed() => changed(&inner.data_state()),
+                Ok(()) = signal.changed() => said
+                    .next(&inner)
+                    .unwrap_or_else(|| Bytes::from_static(ALIVE)),
                 Ok(()) = revoked.changed() => Bytes::from_static(ALIVE),
                 () = tokio::time::sleep(inner.config.pace.heartbeat) => {
                     inner.seen(&id);

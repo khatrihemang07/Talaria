@@ -136,7 +136,9 @@ fn connect(path: &Path) -> Result<Connection, Option<rusqlite::Error>> {
     }
     db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     // A last click is on disk before it is made, and what is deleted is gone.
-    db.execute_batch("PRAGMA synchronous = FULL; PRAGMA secure_delete = ON")?;
+    db.execute_batch(
+        "PRAGMA synchronous = FULL; PRAGMA secure_delete = ON; PRAGMA cache_size = -512",
+    )?;
     let sound: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
     if sound != "ok" {
         return Err(Some(rusqlite::Error::InvalidQuery));

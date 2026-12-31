@@ -95,7 +95,7 @@ fn sender(run: &Run) -> Result<String, AppError> {
 }
 
 pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, AppError> {
-    let changed = match name {
+    match name {
         "opened" => opened(run, &read::<MailIdInput>(value)?.id),
         "archive" => file_or(run, read(value)?, false),
         "to_inbox" => file_or(run, read(value)?, true),
@@ -163,9 +163,7 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
             ))
         }
         _ => Err(AppError::not_found(format!("Mail cannot {name}."))),
-    };
-    run.ring();
-    changed
+    }
 }
 
 /// One conversation as before, or many as one change.
@@ -312,9 +310,7 @@ fn file_away(run: &Run, id: &str, to_inbox: bool) -> Result<Change, AppError> {
 pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
     let late = || AppError::not_found("That can no longer be undone.");
     if token.starts_with("u:") {
-        let undone = undo::apply(run, token);
-        run.ring();
-        return undone;
+        return undo::apply(run, token);
     }
     let (kind, id) = token.split_once(':').ok_or_else(late)?;
     let change_back = match kind {
@@ -335,7 +331,6 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         "send" => hold(run, id)?,
         _ => return Err(late()),
     };
-    run.ring();
     Ok(change_back)
 }
 
@@ -762,11 +757,15 @@ fn finish(run: &Run, sign_in: SignIn, cancel: &Arc<AtomicBool>) {
     }
     match result {
         Ok(address) => {
-            let _ = run.set_meta("address", Some(&address));
-            let _ = run.set_meta("signed_out", None);
-            let _ = run.memory(|m| m.check_now = true);
+            // At once, so that the workers never see the account without the check it asks for,
+            // and check the mailbox twice.
+            let _ = run.with(|db, m| {
+                store::set_meta(db, "address", Some(&address))?;
+                store::set_meta(db, "signed_out", None)?;
+                m.check_now = true;
+                Ok(())
+            });
             run.note("action", "Connected", &address, None, false);
-            run.ring();
         }
         Err(Some(reason)) => {
             let key = if matches!(run.meta("signed_out"), Ok(Some(_))) {

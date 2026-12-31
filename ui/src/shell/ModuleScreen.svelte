@@ -4,7 +4,8 @@
   import ItemRow from '../home/ItemRow.svelte';
   import type { ListAction } from '../lib/modules/types';
   import { screenHost } from './screen-host';
-  import { useApp } from './store.svelte';
+  import Skeleton from './Skeleton.svelte';
+  import { SKELETON_AFTER, useApp } from './store.svelte';
 
   let { id }: { id: string } = $props();
   const app = useApp();
@@ -16,8 +17,21 @@
   const ui = $derived(app.ui(id));
   const retrying = $derived(app.retrying.includes(id));
   const locked = $derived(app.locked(id));
+  const pending = $derived(app.pending(id));
+  /** Said only of a wait long enough to be noticed. */
+  let late = $state(false);
+  $effect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => {
+      late = true;
+    }, SKELETON_AFTER);
+    return () => {
+      clearTimeout(timer);
+      late = false;
+    };
+  });
   const view = $derived(
-    ui && !failed
+    ui && !failed && !pending
       ? ui.list(app.moduleData(id), app.filters[id] ?? '', { onEngine: app.device.role === 'engine', today: app.now.date })
       : null,
   );
@@ -55,12 +69,23 @@
   }
 </script>
 
-{#if locked}
+{#if locked && !pending}
   <div class="banner" role="status">
     <span class="grow"><b>{app.updateLine(app.nameOf(id))}</b> {app.data[id] ? 'This is what was here before the update; changes are off.' : `${app.nameOf(id)} keeps working on your Mac, and everything else works here.`}</span>
   </div>
 {/if}
-{#if locked && !(ui && app.data[id])}
+{#snippet rows()}
+  {#if late}<Skeleton />{/if}
+{/snippet}
+
+{#if pending}
+  {#if ui?.waiting}
+    {@const Waiting = ui.waiting}
+    <Waiting host={screenHost(app, id)} children={rows} />
+  {:else}
+    {@render rows()}
+  {/if}
+{:else if locked && !(ui && app.data[id])}
   <!-- Nothing saved to show beneath the message. -->
 {:else if app.unsaved(id)}
   <div class="empty">
@@ -108,7 +133,7 @@
     </section>
   {/each}
   {#if view.loading}
-    <p class="quiet" role="status">{app.offline ? 'That is not in the saved copy.' : view.loading}</p>
+    <p class="quiet" role="status">{app.away ? 'That is not in the saved copy.' : view.loading}</p>
   {:else if view.sections.every((s) => !s.rows.length)}
     <div class="empty">
       <h2>{view.empty.title}</h2>

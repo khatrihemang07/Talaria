@@ -148,8 +148,9 @@
         {#if command.step}<Icon name="chevron" />{:else if command.key && app.keyHints}<span class="kbd">{command.key}</span>{/if}
       </button>
     {:else}
-      <p class="quiet">Nothing matches. Try fewer letters.</p>
+      {#if !app.reading}<p class="quiet">Nothing matches. Try fewer letters.</p>{/if}
     {/each}
+    {#if app.reading && !step}<p class="quiet" role="status">Still reading.</p>{/if}
   </div>
   {#if app.keyHints}
     <div class="cfoot"><span>↑ ↓ to move</span><span>Return to run</span><span>Esc to close</span></div>

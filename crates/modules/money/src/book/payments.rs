@@ -81,7 +81,7 @@ fn returned(book: &Book, since: i64) -> HashSet<u64> {
                     && !undone.contains(&i.id)
             })
         };
-        let said = || back.printed.iter().any(|p| says_returned(&p.1));
+        let said = || back.reversal || back.printed.iter().any(|p| says_returned(&p.1));
         let found = paid().find(|(_, i)| carries(back, i)).or_else(|| {
             // Newest first, as held: the latest one before it.
             said().then(|| paid().next()).flatten()

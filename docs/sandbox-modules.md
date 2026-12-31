@@ -77,7 +77,7 @@ It has no settings.
 
 ## For hosts
 
-`talaria_sandbox::engine(data_dir, platform, version, device_name)` builds the whole Sandbox engine, on the Mac and on Android. Call `Engine::on_change` to be told when to refresh and `Engine::shutdown` at quit. Pass `Caller::here(&engine)` to `api::dispatch` for the host's own window.
+`talaria_sandbox::engine(data_dir, platform, version, device_name)` builds the whole Sandbox engine and starts its modules. The apps, on the Mac and on Android, call `open` and later `start` in its place, so that the window need not wait for the modules. Call `Engine::on_change` to be told when to refresh and `Engine::shutdown` at quit. Pass `Caller::here(&engine)` to `api::dispatch` for the host's own window.
 
 ## Dev server
 

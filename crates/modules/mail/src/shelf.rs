@@ -2,6 +2,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use rusqlite::Connection;
 use talaria_core::{AppError, ComingUp, Figure, FreshRow, HomeContribution, ItemRef};
@@ -15,7 +16,7 @@ use crate::items::{
 };
 use crate::place::{OVERDUE, OWED};
 use crate::record::{Need, Record};
-use crate::run::Run;
+use crate::run::{Held, Run};
 use crate::service::Letter;
 use crate::store::{Kind, Phase};
 use crate::{icons, place, read, record, store, talk, views};
@@ -56,7 +57,7 @@ struct Shelf<'a> {
     records: HashMap<String, Record>,
     things: HashMap<String, Thing>,
     /// Held conversations, without what is in the trash.
-    held: HashMap<String, Vec<Letter>>,
+    held: Arc<Held>,
     /// Mails of the user's that could not be sent.
     failed: HashSet<String>,
     ignored: Vec<String>,
@@ -165,16 +166,20 @@ impl<'a> Shelf<'a> {
             .filter(|e| e.kind == Kind::Send && matches!(e.state, Phase::Failed | Phase::Held))
             .map(|e| e.target)
             .collect();
-        let mut held: HashMap<String, Vec<Letter>> = HashMap::new();
-        for letter in run.db(store::heads)? {
-            held.entry(letter.thread.clone()).or_default().push(letter);
-        }
-        held.retain(|_, letters| !letters.iter().all(|l| l.has("TRASH")));
-        run.db(|db| {
-            if !address.is_empty() {
+        let held = run.heads()?;
+        let moved = if address.is_empty() {
+            false
+        } else {
+            run.db(|db| {
                 folders::start(db, &address)?;
-                place::settle(db, &address, &today)?;
-            }
+                place::settle(db, &address, &today)
+            })?
+        };
+        // A read can be the first to see a new day: a phone's copy is told of what it moved.
+        if moved {
+            run.changed();
+        }
+        run.db(|db| {
             let records = records(db, &address)?
                 .into_iter()
                 .map(|r| (r.thread.clone(), r))

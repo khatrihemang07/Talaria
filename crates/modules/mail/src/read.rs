@@ -17,7 +17,7 @@ use crate::dates::{self, Date, WEEKDAYS};
 use crate::folders::{self, Folder};
 use crate::place::{self, Reading, Source, Step, ThingKey};
 use crate::record::{self, Application, Need, Record};
-use crate::run::{Run, backoff};
+use crate::run::{Held as Heads, Run, backoff};
 use crate::service::Letter;
 use crate::{ai, compose, icons, marks, parse, rules, store, views};
 
@@ -103,29 +103,31 @@ struct Due {
     at: i64,
 }
 
-fn due(db: &Connection, address: &str, now: i64) -> rusqlite::Result<Vec<Due>> {
-    let mut held: BTreeMap<String, Vec<Letter>> = BTreeMap::new();
-    for letter in store::heads(db)? {
-        if !letter.id.starts_with("local-") {
-            held.entry(letter.thread.clone()).or_default().push(letter);
-        }
-    }
+fn due(db: &Connection, heads: &Heads, address: &str, now: i64) -> rusqlite::Result<Vec<Due>> {
+    // By conversation, so that two of one moment are always taken in one order.
+    let held: BTreeMap<&str, Vec<&Letter>> = heads
+        .iter()
+        .map(|(thread, letters)| {
+            let sent = letters.iter().filter(|l| !l.id.starts_with("local-"));
+            (thread.as_str(), sent.collect())
+        })
+        .collect();
     let read: HashMap<String, String> = record::read_to(db, address)?.into_iter().collect();
     let doubts = record::flags(db, address, "doubt:")?;
     Ok(held
         .into_iter()
         .filter(|(_, letters)| !letters.iter().all(|l| l.has(marks::TRASH)))
         .filter_map(|(thread, letters)| {
-            let newest = letters.last()?;
-            let theirs = place::theirs(&letters, address)?;
+            let newest = *letters.last()?;
+            let theirs = *letters.iter().rev().find(|l| !l.mine(address))?;
             let in_doubt =
-                doubts.get(&thread) == Some(&newest.id) && now - newest.at.div_euclid(1000) > DOUBT;
-            (read.get(&thread) != Some(&newest.id) || in_doubt).then(|| Due {
+                doubts.get(thread) == Some(&newest.id) && now - newest.at.div_euclid(1000) > DOUBT;
+            (read.get(thread) != Some(&newest.id) || in_doubt).then(|| Due {
                 newest: newest.id.clone(),
                 theirs: theirs.id.clone(),
                 sender: theirs.head.from.address.clone(),
                 at: newest.at,
-                thread,
+                thread: thread.into(),
             })
         })
         .collect())
@@ -325,7 +327,8 @@ fn on_the_mac(
 ) -> Result<Vec<Due>, AppError> {
     let mut left = Vec::new();
     let now = run.now();
-    let mut all = run.db(|db| due(db, address, now))?;
+    let heads = run.heads()?;
+    let mut all = run.db(|db| due(db, &heads, address, now))?;
     all.sort_by_key(|d| std::cmp::Reverse(d.at));
     let mut changed = false;
     for one in all {
@@ -1213,17 +1216,26 @@ fn give_up(run: &Run, mail: &Asked) -> Result<(), AppError> {
     unreadable()
 }
 
-/// Takes the codes and parcel passwords that have run out from the records.
-fn purge(run: &Run, address: &str) -> Result<(), AppError> {
+/// Takes the codes and parcel passwords that have run out from the records, and moves what the
+/// day has moved on, whether or not anything is being read.
+fn tend(run: &Run, address: &str) -> Result<(), AppError> {
     let now = run.now();
-    run.db(|db| {
+    let today: String = run.local(now).chars().take(10).collect();
+    let changed = run.db(|db| {
+        let moved = place::settle(db, address, &today)?;
         let folders = folders::all(db, address)?;
-        record::drop_codes(db, Some(address), |section, state, at| {
+        let dropped = record::drop_codes(db, Some(address), |section, state, at| {
             let code = section.is_some_and(|s| folders::holds_codes(&folders, s));
             let parcel = section == Some("shopping/arriving") && state != "delivered";
             code && now - at <= views::CODE_GOOD || parcel && now - at <= views::PARCEL_GOOD
-        })
-    })
+        })?;
+        Ok(moved || dropped)
+    })?;
+    // What a phone holds a copy of would go on showing it as it was.
+    if changed {
+        run.changed();
+    }
+    Ok(())
 }
 
 /// Adds to the figures of what sorting used.
@@ -1268,6 +1280,8 @@ struct Reader {
     /// Requests that failed in a row.
     failures: u32,
     resume: Option<Instant>,
+    /// Mails wait for `resume`.
+    waits: bool,
     /// Failures of one mail alone, by conversation and mail.
     strikes: HashMap<(String, String), u32>,
     /// A mail whose request the service did not answer: it counts once another is answered,
@@ -1293,21 +1307,34 @@ impl Reader {
         self.resume = Some(Instant::now() + wait);
     }
 
+    /// How long to sleep when there is nothing to do: until a pause that holds mails back ends.
+    fn idle(&self, run: &Run) -> Duration {
+        match self.resume {
+            Some(at) if self.waits => at
+                .saturating_duration_since(Instant::now())
+                .max(Duration::from_millis(1))
+                .min(run.nap()),
+            _ => run.nap(),
+        }
+    }
+
     /// One pass. `true` when there may be more to do at once.
     #[allow(clippy::too_many_lines)] // One pass, told in order.
     fn step(&mut self, run: &Arc<Run>) -> Result<bool, AppError> {
+        self.waits = false;
         let Some(address) = run.known_address().map(|a| a.to_lowercase()) else {
             return Ok(false);
         };
         let minute = run.now().div_euclid(60);
         if self.purged != Some(minute) {
-            purge(run, &address)?;
+            tend(run, &address)?;
             self.purged = Some(minute);
         }
         let on = switched_on(run, "reading");
         let started = run.db(|db| Ok(record::flag(db, &address, STARTED)?.is_some()))?;
         let ready = on && started && run.ctx.ai().ready().is_ok();
-        let changes = run.db(|db| Ok(db.total_changes()))?;
+        // Taken before the look, so that what is written during it brings another one.
+        let changes = run.changes()?;
         let loaded = run.meta("loaded")?.as_deref() == Some("1");
         let waiting = self.resume.is_some_and(|at| Instant::now() < at);
         let now = run.now();
@@ -1322,13 +1349,7 @@ impl Reader {
             noted(run)?;
         }
         if left.is_empty() || !ready {
-            self.seen = Some((
-                run.db(|db| Ok(db.total_changes()))?,
-                ready,
-                loaded,
-                overdue,
-                hour,
-            ));
+            self.seen = Some((changes, ready, loaded, overdue, hour));
             return Ok(false);
         }
         // Not before it is known whether each was sent to many, unless Gmail has long been silent.
@@ -1338,6 +1359,7 @@ impl Reader {
         }
         if waiting {
             self.seen = None;
+            self.waits = true;
             return Ok(false);
         }
         // What failed alone goes last.
@@ -1353,13 +1375,7 @@ impl Reader {
         let (asked, full) = batch(run, &address, &left, most)?;
         // During the first load only full requests go: the rest may still fill them.
         if asked.is_empty() || (!loaded && !full && most == MAILS) {
-            self.seen = Some((
-                run.db(|db| Ok(db.total_changes()))?,
-                ready,
-                loaded,
-                overdue,
-                hour,
-            ));
+            self.seen = Some((changes, ready, loaded, overdue, hour));
             return Ok(false);
         }
         self.seen = None;
@@ -1486,16 +1502,13 @@ fn ask(run: &Arc<Run>, request: AiRequest) -> Result<Option<Result<AiAnswer, App
 
 pub(crate) fn worker() -> impl FnMut(&Arc<Run>) -> Duration + Send {
     let mut reader = Reader::default();
-    move |run| {
-        let tick = Duration::from_secs(1).min(run.setup.pace.retry);
-        match reader.step(run) {
-            Ok(true) => Duration::from_millis(1),
-            Ok(false) => tick,
-            // Mail is stopping, or what it holds cannot be read just now.
-            Err(_) => {
-                reader.pause(run);
-                tick
-            }
+    move |run| match reader.step(run) {
+        Ok(true) => Duration::from_millis(1),
+        Ok(false) => reader.idle(run),
+        // Mail is stopping, or what it holds cannot be read just now.
+        Err(_) => {
+            reader.pause(run);
+            run.tick()
         }
     }
 }

@@ -5,6 +5,9 @@
 //! while taking the other. A change is stored in Activity before the module's lock is taken, so
 //! waiting for the same request number holds no lock, and is completed while it is held.
 //!
+//! The modules start apart from opening the engine, so that a window need not wait for them.
+//! Until they have, whatever needs a module waits; settings, Activity and the AI record do not.
+//!
 //! AI has two locks of its own. The runs lock (`ai/hub.rs`) is taken after a module's lock and
 //! before the state lock. The AI edit lock is taken before both, holds no module's lock, and lets
 //! one change to the connections happen at a time. A request to AI runs on its own thread with no
@@ -13,13 +16,16 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
 
 use serde_json::Value;
 
 use crate::activity::{Filter, Log};
 use crate::ai::{self, Ai, Hub, NoAi, Record, SampleUse};
 use crate::contracts;
+use crate::launch::Launch;
 use crate::offers;
 use crate::settings::Store;
 use crate::slot::{Listener, Running, Signal, Slot};
@@ -27,7 +33,7 @@ use crate::{
     ActivityPage, AiRunner, AppError, Caller, CoreSettings, EngineInfo, EngineStatus, ErrorCode,
     Fresh, HomeView, Manifest, Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleLink,
     ModuleState, Note, Now, Offers, Platform, Prerequisite, PrerequisiteDef, SettingControl,
-    SettingDef, SettingValue, SettingValues,
+    SettingDef, SettingValue, SettingValues, Touched,
 };
 
 const FRESH_LIMIT: usize = 3;
@@ -65,6 +71,9 @@ pub struct Engine {
     pub(crate) ai: Arc<Hub>,
     tidings: Arc<offers::Tidings>,
     first_launch: bool,
+    launch: Launch,
+    /// Quitting: what has not started yet stays so.
+    closing: AtomicBool,
 }
 
 pub(crate) fn lock(store: &Mutex<Store>) -> MutexGuard<'_, Store> {
@@ -89,6 +98,29 @@ impl Engine {
         device: Device,
         runner: Arc<dyn AiRunner>,
     ) -> Result<Self, AppError> {
+        let engine = Self::open_with_ai(data_dir, modules, device, runner)?;
+        engine.start_modules();
+        Ok(engine)
+    }
+
+    /// As [`Self::open_with_ai`], offering no AI.
+    pub fn open(
+        data_dir: impl Into<PathBuf>,
+        modules: Vec<Box<dyn Module>>,
+        device: Device,
+    ) -> Result<Self, AppError> {
+        Self::open_with_ai(data_dir, modules, device, Arc::new(NoAi))
+    }
+
+    /// Opens the data folder, its settings, Activity and AI record, and starts no module.
+    /// Whoever opens it this way must call [`Self::start_modules`]: what needs a module waits
+    /// until that is done.
+    pub fn open_with_ai(
+        data_dir: impl Into<PathBuf>,
+        modules: Vec<Box<dyn Module>>,
+        device: Device,
+        runner: Arc<dyn AiRunner>,
+    ) -> Result<Self, AppError> {
         let data_dir = data_dir.into();
         let manifests: Vec<_> = modules.into_iter().map(|m| (m.manifest(), m)).collect();
         let sections: Vec<_> = ["core", "ai"]
@@ -104,21 +136,22 @@ impl Engine {
         let slots = manifests
             .into_iter()
             .map(|(manifest, module)| Slot {
+                signal: Arc::new(Signal {
+                    module: manifest.id,
+                    flags: Mutex::default(),
+                    listener: listener.clone(),
+                }),
                 manifest,
                 running: Mutex::new(Running {
                     module,
                     state: ModuleState::Off,
-                }),
-                signal: Arc::new(Signal {
-                    listener: listener.clone(),
-                    ..Signal::default()
                 }),
                 ai: hub.clone(),
             })
             .collect();
         let slots = Arc::new(slots);
         let log = Arc::new(Log::open(&data_dir));
-        let engine = Self {
+        Ok(Self {
             log,
             data_dir,
             device: Arc::new(device),
@@ -128,32 +161,84 @@ impl Engine {
             ai: hub,
             tidings: Arc::default(),
             first_launch,
-        };
-        // Those that offer something start first: one that asks may ask as soon as it starts.
-        let mut order: Vec<_> = engine.slots.iter().collect();
-        order.sort_by_key(|slot| slot.manifest.offers.is_empty());
-        for slot in order.into_iter().filter(|_| engine.device.can_be_engine) {
-            let enabled = lock(&engine.store)
+            launch: Launch::default(),
+            closing: AtomicBool::new(false),
+        })
+    }
+
+    /// Starts the modules that were on, side by side, and returns when all have. It does so
+    /// once; then the listener is told that everything may have changed.
+    pub fn start_modules(&self) {
+        self.start_modules_then(|| {});
+    }
+
+    /// As [`Self::start_modules`], running `last` once they have started and before anything
+    /// that waits for them goes on.
+    pub fn start_modules_then(&self, last: impl FnOnce()) {
+        if !self.launch.begin() {
+            return;
+        }
+        {
+            let _finishing = self.launch.finishing();
+            self.start_enabled();
+            last();
+        }
+        self.changed(Touched::Everything);
+    }
+
+    /// Whether the modules have started.
+    #[must_use]
+    pub fn started(&self) -> bool {
+        self.launch.is_over()
+    }
+
+    fn start_enabled(&self) {
+        if !self.device.can_be_engine {
+            return;
+        }
+        let enabled = |slot: &&Slot| {
+            lock(&self.store)
                 .table(slot.manifest.id)
                 .and_then(|t| t.get("enabled"))
-                .and_then(toml::Value::as_bool);
-            if enabled == Some(true) {
-                slot.with(|running| engine.start(slot, running));
+                .and_then(toml::Value::as_bool)
+                == Some(true)
+        };
+        let mut order: Vec<_> = self.slots.iter().filter(enabled).collect();
+        // Those that offer something first: one that asks may ask as soon as it starts.
+        order.sort_by_key(|slot| slot.manifest.offers.is_empty());
+        thread::scope(|scope| {
+            for (at, &slot) in order.iter().enumerate() {
+                // Only ever those before it, so that no two wait for each other.
+                let givers: Vec<_> = order[..at]
+                    .iter()
+                    .map(|giver| giver.manifest.id)
+                    .filter(|id| slot.manifest.takes.iter().any(|take| take.from == *id))
+                    .collect();
+                scope.spawn(move || {
+                    let _ending = self.launch.ending(slot.manifest.id);
+                    for giver in givers {
+                        self.launch.wait_for(giver);
+                    }
+                    slot.with(|running| {
+                        if !self.closing.load(Ordering::SeqCst) {
+                            self.start(slot, running);
+                        }
+                    });
+                });
             }
-        }
-        Ok(engine)
+        });
     }
 
     /// Sets the one callback that tells the host to refresh. The engine holds none of its locks
     /// while calling it, so it may call back.
-    pub fn on_change(&self, listener: impl Fn() + Send + Sync + 'static) {
+    pub fn on_change(&self, listener: impl Fn(Touched) + Send + Sync + 'static) {
         // Only the first listener is kept.
         let _ = self.listener.set(Box::new(listener));
     }
 
-    pub(crate) fn changed(&self) {
+    pub(crate) fn changed(&self, touched: Touched) {
         if let Some(listener) = self.listener.get() {
-            listener();
+            listener(touched);
         }
     }
 
@@ -164,6 +249,8 @@ impl Engine {
 
     /// Stops every running module and request to AI, at quit.
     pub fn shutdown(&self) {
+        // Before any lock is taken, so that a module not yet started is left so.
+        self.closing.store(true, Ordering::SeqCst);
         self.ai.close();
         for slot in self.slots.iter() {
             slot.with(|running| {
@@ -175,6 +262,8 @@ impl Engine {
             });
         }
         self.ai.finish();
+        // Whoever still waits for a start finds its module off.
+        self.launch.finish();
     }
 
     fn prerequisites(&self, defs: &[PrerequisiteDef], module: Option<&str>) -> Vec<Prerequisite> {
@@ -359,8 +448,23 @@ impl Engine {
         }
     }
 
+    /// Every registered module's id and contract, which need no module to have started.
+    #[must_use]
+    pub fn module_contracts(&self) -> Vec<(&'static str, &'static str)> {
+        self.slots
+            .iter()
+            .map(|s| (s.manifest.id, s.manifest.contract))
+            .collect()
+    }
+
+    /// Waits until the modules have started.
+    pub(crate) fn wait_started(&self) {
+        self.launch.wait();
+    }
+
     /// Every registered module.
     pub fn modules(&self) -> Vec<ModuleInfo> {
+        self.wait_started();
         self.slots
             .iter()
             .map(|slot| ModuleInfo {
@@ -403,6 +507,7 @@ impl Engine {
 
     /// What running modules offer Home, merged.
     pub fn home(&self) -> HomeView {
+        self.wait_started();
         let core = self.settings();
         let (mut waiting, mut figures) = (Vec::new(), Vec::new());
         let (mut fresh, mut coming_up) = (Vec::new(), Vec::new());
@@ -450,6 +555,7 @@ impl Engine {
     /// Reads from a module.
     pub fn query(&self, module: &str, name: &str, input: Value) -> Result<Value, AppError> {
         self.require_engine()?;
+        self.wait_started();
         self.slot(module)?.call(|m| m.query(name, input))
     }
 
@@ -472,6 +578,11 @@ impl Engine {
     pub fn sample_enable(&self, id: &str) -> Result<(), AppError> {
         self.require_sandbox()?;
         let slot = self.slot(id)?;
+        if !self.launch.begun() {
+            // `start_modules` starts it with the others.
+            return self.save_enabled(slot, true);
+        }
+        self.wait_started();
         slot.with(|running| self.switch(slot, running, true))
     }
 

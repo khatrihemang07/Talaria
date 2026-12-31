@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use talaria_core::{
     AppError, Caller, Change, Device, Engine, ErrorCode, Manifest, Module, ModuleContext, Now,
-    OfferWork, Offered, Platform, Progress, SettingControl, SettingDef, Take, Tell, api,
+    OfferWork, Offered, Platform, Progress, SettingControl, SettingDef, Take, Tell, Touched, api,
 };
 
 /// What the giver does when asked.
@@ -42,6 +43,8 @@ struct Shared {
     told: Mutex<Vec<String>>,
     /// Held by a test to keep the taker busy with what it is told.
     gate: Mutex<()>,
+    /// Held by a test to keep the giver starting.
+    starting: Mutex<()>,
 }
 
 struct Giver(Arc<Shared>);
@@ -73,6 +76,7 @@ impl Module for Giver {
     }
 
     fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
+        drop(self.0.starting.lock().unwrap());
         *self.0.giving.lock().unwrap() = Some(ctx);
         Ok(())
     }
@@ -158,6 +162,12 @@ struct World {
 }
 
 fn open(dir: &Path, giver: &Arc<Shared>, ctx: &Arc<Mutex<Option<ModuleContext>>>) -> Engine {
+    let engine = unstarted(dir, giver, ctx);
+    engine.start_modules();
+    engine
+}
+
+fn unstarted(dir: &Path, giver: &Arc<Shared>, ctx: &Arc<Mutex<Option<ModuleContext>>>) -> Engine {
     let device = Device {
         version: "0".into(),
         sandbox: false,
@@ -175,7 +185,7 @@ fn open(dir: &Path, giver: &Arc<Shared>, ctx: &Arc<Mutex<Option<ModuleContext>>>
         Box::new(Giver(giver.clone())),
         Box::new(Taker(ctx.clone(), giver.clone())),
     ];
-    Engine::new(dir, modules, device).unwrap()
+    Engine::open(dir, modules, device).unwrap()
 }
 
 impl World {
@@ -474,4 +484,49 @@ fn several_in_a_row_are_one_and_the_giver_waits_for_nobody() {
     }
     drop(gate);
     world.hears(3);
+}
+
+#[test]
+fn an_ask_says_that_both_modules_may_have_changed() {
+    let world = World::new();
+    world.allow(true);
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let kept = told.clone();
+    world
+        .engine
+        .on_change(move |touched| kept.lock().unwrap().push(touched));
+    world.ask(SOON).unwrap();
+    // The asker's is said after its `done`, on that thread.
+    let end = Instant::now() + SOON;
+    for module in ["giver", "taker"] {
+        while !told.lock().unwrap().contains(&Touched::Module(module)) {
+            assert!(Instant::now() < end, "{:?}", told.lock().unwrap());
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// The taker asks, or looks, as soon as it starts: the giver has started by then.
+#[test]
+fn a_giver_has_started_before_whoever_takes_from_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let giver = Arc::new(Shared::default());
+    let ctx: Arc<Mutex<Option<ModuleContext>>> = Arc::default();
+    fs::write(
+        dir.path().join("settings.toml"),
+        "version = 1\n[giver]\nenabled = true\n[taker]\nenabled = true\n",
+    )
+    .unwrap();
+    // Held by the giver's start: a taker that did not wait would get there first.
+    let slow = giver.starting.lock().unwrap();
+    let engine = Arc::new(unstarted(dir.path(), &giver, &ctx));
+    let starting = {
+        let engine = engine.clone();
+        thread::spawn(move || engine.start_modules())
+    };
+    thread::sleep(Duration::from_millis(100));
+    assert!(ctx.lock().unwrap().is_none(), "the taker did not wait");
+    drop(slow);
+    starting.join().unwrap();
+    assert!(ctx.lock().unwrap().is_some());
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Skeleton from './Skeleton.svelte';
   import { useApp } from './store.svelte';
 
   const app = useApp();
@@ -23,10 +24,5 @@
     <button type="button" class="btn primary" onclick={() => app.retry()}>{app.isCompanion ? 'Try again' : 'Retry'}</button>
   </div>
 {:else if app.slow}
-  <div role="status" aria-label="Loading">
-    {#each [62, 48, 55, 40, 58] as w (w)}
-      <div class="skel" aria-hidden="true"><i></i><i style="width:{w}%"></i></div>
-    {/each}
-    <p class="quiet">Reaching your engine</p>
-  </div>
+  <Skeleton />
 {/if}

@@ -26,6 +26,7 @@ import { replyTo } from './reply';
 import Screen from './Screen.svelte';
 import { standing } from './states';
 import { CONTRACT } from './types';
+import Waiting from './Waiting.svelte';
 import { mailWhen, nameOf } from './words';
 
 const EXAMPLES: Record<string, string> = {
@@ -197,6 +198,7 @@ export const mail = defineModule<MailData>({
   keeps: (key) => key.startsWith('mail:') && key !== 'mail:screen',
   screen: Screen,
   fills: true,
+  waiting: Waiting,
   show: (id, main) => ({ open: id, reply: main }),
   queried: true,
   settings: MailSettings,

@@ -500,7 +500,8 @@ fn passed_bills(
     folders: &[folders::Folder],
 ) -> rusqlite::Result<()> {
     let (Some(statements), Some(today)) = (
-        folders::place(folders, "banking/statements"),
+        // Merged into what is owed, a bill has nowhere to go.
+        folders::place(folders, "banking/statements").filter(|s| *s != "banking/to-pay"),
         Date::parse(today),
     ) else {
         return Ok(());
@@ -571,19 +572,20 @@ fn passed_bills(
 pub(crate) const OWED: i64 = 7;
 pub(crate) const OVERDUE: i64 = 45;
 
-/// Moves what the day has moved on: a trip that is over, a bill long past.
-pub(crate) fn settle(db: &Connection, address: &str, today: &str) -> rusqlite::Result<()> {
+/// Moves what the day has moved on: a trip that is over, a bill long past. `true` when something
+/// moved.
+pub(crate) fn settle(db: &Connection, address: &str, today: &str) -> rusqlite::Result<bool> {
+    let before = db.total_changes();
     let folders = folders::all(db, address)?;
     passed_bills(db, address, today, &folders)?;
-    let Some(past) = folders::place(&folders, "travel/past") else {
-        return Ok(());
-    };
-    db.execute(
-        "UPDATE record SET section = ?2 WHERE address = ?1 AND section = 'travel/coming'
-         AND how != 'user' AND day IS NOT NULL AND substr(day, 1, 10) < ?3",
-        [address, past, today],
-    )?;
-    Ok(())
+    if let Some(past) = folders::place(&folders, "travel/past") {
+        db.execute(
+            "UPDATE record SET section = ?2 WHERE address = ?1 AND section = 'travel/coming'
+             AND section != ?2 AND how != 'user' AND day IS NOT NULL AND substr(day, 1, 10) < ?3",
+            [address, past, today],
+        )?;
+    }
+    Ok(db.total_changes() != before)
 }
 
 #[cfg(test)]

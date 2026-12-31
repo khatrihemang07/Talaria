@@ -173,6 +173,19 @@ pub fn payments_app(lines: &[Line]) -> String {
     .to_string()
 }
 
+fn copy(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let there = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &there);
+        } else {
+            fs::copy(entry.path(), there).unwrap();
+        }
+    }
+}
+
 pub struct World {
     pub dir: tempfile::TempDir,
     pub reader: Arc<Invented>,
@@ -237,6 +250,21 @@ impl World {
             later,
             others,
         }
+    }
+
+    /// Starts on a copy of the data `keep` left in a folder.
+    pub fn on(kept: &Path) -> Self {
+        let mut world = Self::new();
+        world.engine = None;
+        copy(kept, world.dir.path());
+        world.restart();
+        world
+    }
+
+    /// Quits and leaves a copy of the data in a folder.
+    pub fn keep(mut self, folder: &Path) {
+        self.engine = None;
+        copy(self.dir.path(), folder);
     }
 
     pub fn engine(&self) -> &Engine {

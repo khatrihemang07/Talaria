@@ -16,18 +16,17 @@ mod transfers;
 use std::collections::{HashMap, HashSet};
 
 pub(crate) use plans::Part;
+pub(crate) use printed::Readings;
 pub(crate) use transfers::prints_number;
 
-/// Whether a savings row says it is money that came back: a reversal, or a payment returned
-/// or bounced.
+/// Whether a savings row's words say it is money that came back: a reversal, or a payment
+/// returned or bounced. The shape of a reversal says so too: [`Derived::reversals`].
 pub(crate) fn says_returned(text: &str) -> bool {
     let words = [
         "reversal", "reversed", "rev", "rvsl", "return", "returned", "bounce", "bounced",
     ];
-    printed::parse(text, false).what == printed::What::Reversal
-        || text
-            .split(|c: char| !c.is_ascii_alphabetic())
-            .any(|w| words.iter().any(|back| w.eq_ignore_ascii_case(back)))
+    text.split(|c: char| !c.is_ascii_alphabetic())
+        .any(|w| words.iter().any(|back| w.eq_ignore_ascii_case(back)))
 }
 
 use crate::types::{MoneyAccountKind, MoneyKind};
@@ -144,14 +143,34 @@ pub(crate) struct Derived {
     /// How many card bill payments the receipts here cover only in part.
     #[cfg_attr(not(test), allow(dead_code))] // For measuring on real statements.
     pub partly: usize,
+    /// The savings transactions printed in the shape of a reversal.
+    pub reversals: HashSet<i64>,
 }
 
-/// Works out every transaction's line and every payee.
+/// [`derive_keeping`] with nothing read before.
+#[cfg(test)]
 pub(crate) fn derive(held: &[Held], own: &[Own], choices: &Choices) -> Derived {
+    derive_keeping(held, own, choices, &mut Readings::default())
+}
+
+/// Works out every transaction's line and every payee. `readings` is what the rows were read
+/// as the last time, and is left holding what they were read as now.
+pub(crate) fn derive_keeping(
+    held: &[Held],
+    own: &[Own],
+    choices: &Choices,
+    readings: &mut Readings,
+) -> Derived {
     // In one order, so the answer never depends on the order given.
     let mut held: Vec<&Held> = held.iter().collect();
     held.sort_by(|a, b| (&a.date, a.id).cmp(&(&b.date, b.id)));
-    let rows: Vec<rows::Row<'_>> = held.iter().map(|h| rows::read(h, own)).collect();
+    let mut pass = printed::Pass::new(readings);
+    let rows: Vec<rows::Row<'_>> = held.iter().map(|h| rows::read(h, own, &mut pass)).collect();
+    // The patterns are not needed past here.
+    drop(pass);
     let found = transfers::find(&rows, own, &choices.not_transfers);
-    lines::lines(&rows, &payees::group(&rows), &found, choices)
+    let mut derived = lines::lines(&rows, &payees::group(&rows), &found, choices);
+    let reversed = rows.iter().filter(|r| r.reversal && !r.card());
+    derived.reversals = reversed.map(|r| r.held.id).collect();
+    derived
 }

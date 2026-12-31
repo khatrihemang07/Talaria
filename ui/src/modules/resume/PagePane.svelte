@@ -31,7 +31,7 @@
           if (pageOf === id) got = read;
           failed = '';
         },
-        (error) => (failed = app.offline ? 'Shown when your Mac answers.' : messageOf(error)),
+        (error) => (failed = app.away ? 'Shown when your Mac answers.' : messageOf(error)),
       );
     });
   });
@@ -40,7 +40,7 @@
   const making = $derived(kind?.page?.state === 'making');
   $effect(() => {
     if (!making) return;
-    const timer = setInterval(() => void app.refresh(), 3000);
+    const timer = setInterval(() => void app.refresh(undefined, ['resume']), 3000);
     return () => clearInterval(timer);
   });
 </script>

@@ -304,7 +304,7 @@ fn open_in(dir: tempfile::TempDir, ai: Option<Arc<FakeAi>>) -> World {
     ];
     let engine = Engine::with_ai(dir.path(), modules, device(&[]), ai.clone()).unwrap();
     let (notify, changes) = channel();
-    engine.on_change(move || {
+    engine.on_change(move |_| {
         notify.send(()).ok();
     });
     World {

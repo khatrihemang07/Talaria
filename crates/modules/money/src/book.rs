@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use sha2::{Digest, Sha256};
 
-use crate::derive::{Choices, Derived, Held, Line, Own, Payee, Way};
+use crate::derive::{Choices, Held, Line, Own, Payee, Readings, Way};
 use crate::ids::{Id, Key};
 use crate::mask::mask;
 use crate::model::{State, covered};
@@ -30,11 +30,6 @@ pub(crate) const UNSORTED: &str = "unsorted";
 /// ₹200: at most this, out, to a payee nobody placed, is small.
 const SMALL: i64 = 20_000;
 
-/// The one call to working out payees.
-fn work_out(held: &[Held], own: &[Own], choices: &Choices) -> Derived {
-    derive::derive(held, own, choices)
-}
-
 pub(crate) struct Item {
     pub id: u64,
     pub account: u64,
@@ -47,6 +42,8 @@ pub(crate) struct Item {
     pub printed: Vec<(u64, String)>,
     pub month: i32,
     pub line: Line,
+    /// Printed in the shape of a reversal, on a savings account.
+    pub reversal: bool,
 }
 
 impl Item {
@@ -215,6 +212,7 @@ fn held(data: &Data) -> (Vec<Held>, Vec<Item>) {
                 moved: None,
                 waiting: None,
             },
+            reversal: false,
         });
     }
     (all, items)
@@ -312,7 +310,7 @@ fn categories(data: &Data) -> Vec<MoneyCategory> {
 }
 
 impl Book {
-    pub fn new(data: &Data) -> Self {
+    pub fn new(data: &Data, readings: &mut Readings) -> Self {
         let (held, mut items) = held(data);
         let accounts = accounts(data);
         let own: Vec<Own> = data
@@ -331,14 +329,14 @@ impl Book {
                     .unwrap_or_default(),
             })
             .collect();
-        let derived = work_out(&held, &own, &choices(data));
+        // The one call to working out payees.
+        let derived = derive::derive_keeping(&held, &own, &choices(data), readings);
         for item in &mut items {
-            if let Some(line) = derived
-                .lines
-                .get(&i64::try_from(item.id).unwrap_or_default())
-            {
+            let id = i64::try_from(item.id).unwrap_or_default();
+            if let Some(line) = derived.lines.get(&id) {
                 item.line = line.clone();
             }
+            item.reversal = derived.reversals.contains(&id);
         }
         items.sort_by(|a, b| (&b.date, &b.time, b.id).cmp(&(&a.date, &a.time, a.id)));
         let at = items.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
