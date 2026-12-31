@@ -117,6 +117,21 @@ check "they run in the order they came" test \
   "$(sed -n 's/^start cargo test \([^ ]*\) .*/\1/p' "$STUB_LOG" | tr '\n' ' ')" = \
   "in-line-a in-line-b in-line-c in-line-d asks-again "
 
+# --- a pull that changes the script while a command waits in it does not break that command
+reset
+hold "one repo"
+queue two cargo test through-a-pull
+until_true test -e "$HEAVY_STEP_LOCK.queue/$queued"
+script="$T/two/scripts/with-env.sh"
+# In place, as an editor may write it; git replaces the file, which is the easier case.
+{ printf '#!/usr/bin/env bash\n'; printf 'exit 77 # another version\n%.0s' $(seq 400); } >"$script"
+touch "$T/release"
+wait "$queued"
+check "a waiting command survives a change of the script" test $? = 0
+check "and has run" logged "end cargo test through-a-pull"
+wait "$holder"
+cp "$here/../with-env.sh" "$script"
+
 # --- one that is killed while it waits does not hold up the line
 reset
 hold "one repo"

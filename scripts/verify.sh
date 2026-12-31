@@ -5,6 +5,9 @@
 # Run through scripts/with-env.sh, which holds the Mac-wide lock. Logs are in target/verify/.
 set -uo pipefail
 
+# In braces, so that bash reads all of it before it runs any: a pull may change this file
+# while it waits.
+{
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 LOGS=target/verify
 mkdir -p "$LOGS" || exit 1
@@ -147,3 +150,5 @@ if [ -n "$failed" ]; then
   exit 1
 fi
 printf 'verify passed (%ds)\n' $((SECONDS - began))
+exit 0
+}

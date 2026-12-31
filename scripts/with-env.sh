@@ -7,6 +7,9 @@
 #   - On exit, Ctrl-C or SIGTERM the whole descendant tree is killed (cargo, serve, vite...).
 set -uo pipefail
 
+# In braces, so that bash reads all of it before it runs any: a pull may change this file
+# while it waits.
+{
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 is_heavy_cargo() {
@@ -129,3 +132,4 @@ child=$!
 wait "$child"
 status=$?
 exit "$status"
+}
