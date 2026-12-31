@@ -3,6 +3,14 @@
 # BASH_UNDER_TEST picks the shell that runs the script (default: macOS /bin/bash).
 set -uo pipefail
 
+# A script started in the background has SIGINT ignored, and bash cannot undo that.
+if [ -z "${SIGINT_RESTORED:-}" ]; then
+  export SIGINT_RESTORED=1
+  exec python3 -I -c 'import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+os.execvp(sys.argv[1], sys.argv[1:])' /bin/bash "$0" "$@"
+fi
+
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 shell=${BASH_UNDER_TEST:-/bin/bash}
 T=$(mktemp -d)

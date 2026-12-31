@@ -8,7 +8,8 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 LOGS=target/verify
 mkdir -p "$LOGS" || exit 1
-rm -f "$LOGS"/*.log "$LOGS"/*.failed
+rm -f "$LOGS"/*.log "$LOGS"/*.ok
+started=""
 export NO_COLOR=1
 unset FORCE_COLOR
 
@@ -40,9 +41,11 @@ trap 'interrupted 129' HUP
 step() {
   local name=$1 began=$SECONDS result=ok
   shift
-  if ! "$@" >"$LOGS/$name.log" 2>&1 </dev/null; then
+  if "$@" >"$LOGS/$name.log" 2>&1 </dev/null; then
+    # Only this mark counts as a pass, so a step that was killed or could not write has failed.
+    : >"$LOGS/$name.ok" || result=FAILED
+  else
     result=FAILED
-    : >"$LOGS/$name.failed"
   fi
   printf '%-12s %-6s %4ds\n' "$name" "$result" $((SECONDS - began))
   grep -E '^(rust tests:|passed only when run alone:)' "$LOGS/$name.log"
@@ -109,27 +112,31 @@ passes_alone() {
   [ "$status" -eq 0 ] && grep -qE '^ *Tests +[0-9]+ passed' "$again"
 }
 
+start() {
+  started="$started $1"
+  step "$@" &
+}
+
 began=$SECONDS
-step rust-tests python3 scripts/run_rust_tests.py &
+start rust-tests python3 scripts/run_rust_tests.py
 wait
-step test-ui ui_tests &
+start test-ui ui_tests
 wait
-step lint-rust make lint-rust &
-step lint-ui make lint-ui &
+start lint-rust make lint-rust
+start lint-ui make lint-ui
 if command -v uv >/dev/null; then
-  step test-reader make test-reader &
+  start test-reader make test-reader
 fi
 # The scripts' own tests, where the scripts differ from main. Last and alone: they time things.
 if ! git diff --quiet origin/main -- scripts Makefile 2>/dev/null; then
   wait
-  step test-scripts make test-scripts &
+  start test-scripts make test-scripts
 fi
 wait
 
 failed=""
-for mark in "$LOGS"/*.failed; do
-  [ -e "$mark" ] || continue
-  name=$(basename "$mark" .failed)
+for name in $started; do
+  [ ! -e "$LOGS/$name.ok" ] || continue
   failed="$failed $name"
   printf '\n--- %s failed, the end of %s ---\n' "$name" "$LOGS/$name.log"
   tail -n 40 "$LOGS/$name.log"

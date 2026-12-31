@@ -18,7 +18,7 @@ is_heavy_cargo() {
     [ $# -gt 0 ] && shift
   done
   case ${1:-} in
-    build | test | check | clippy | doc) return 0 ;;
+    b | build | t | test | c | check | clippy | d | doc | bench | nextest | rustc | fix) return 0 ;;
     tauri) [ "${2:-}" = build ] || { [ "${2:-}" = android ] && [ "${3:-}" = build ]; } ;;
     *) return 1 ;;
   esac
