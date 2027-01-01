@@ -222,7 +222,11 @@ impl<'a> Of<'a> {
         if self.kind != MoneyAccountKind::Bank {
             return Vec::new();
         }
-        let newest = self.covered().map(|s| s.1).max().unwrap_or(span.from);
+        let known = self
+            .ids
+            .iter()
+            .filter_map(|&id| self.book.balances.known(id));
+        let newest = known.map(|k| k.1).max().unwrap_or(span.from);
         let months: Vec<_> = span.slices().collect();
         months
             .into_iter()
@@ -231,13 +235,13 @@ impl<'a> Of<'a> {
                 (slice.from..=slice.to.min(newest))
                     .map(|day| point(self.book, day, Some(&self.ids)))
                     .filter(|p| !p.incomplete)
-                    .filter_map(|p| Some((p.amount?, p.day)))
+                    .filter_map(|p| Some((p.amount?, p.day, p.estimated)))
                     .min_by_key(|p| p.0)
-                    .map(|(amount, day)| MoneyLowest {
+                    .map(|(amount, day, estimated)| MoneyLowest {
                         month: month_of(number),
                         day,
                         amount,
-                        estimated: false,
+                        estimated,
                     })
             })
             .take(LOWEST)

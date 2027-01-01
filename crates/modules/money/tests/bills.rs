@@ -61,19 +61,19 @@ fn a_shared_bill_is_owed_once() {
     assert_eq!(b["owed"], 70_000);
     assert_eq!(b["held"], 0);
     assert_eq!(b["net"], Value::Null);
-    // Between bills: the last one and the rows since, of every card on it.
-    assert_eq!(cards(&w, "2026-11-05"), [line(both, 350_000, None, true)]);
-    assert_eq!(cards(&w, "2026-11-10"), [line(both, 370_000, None, true)]);
-    assert_eq!(cards(&w, "2026-11-12"), [line(both, 70_000, None, true)]);
+    // Between bills whose rows add up: the last one and the rows since, borne out by the next.
+    assert_eq!(cards(&w, "2026-11-05"), [line(both, 350_000, None, false)]);
+    assert_eq!(cards(&w, "2026-11-10"), [line(both, 370_000, None, false)]);
+    assert_eq!(cards(&w, "2026-11-12"), [line(both, 70_000, None, false)]);
     // Before the first bill's date: what it opened with and the rows.
-    assert_eq!(cards(&w, "2026-10-07"), [line(both, 200_000, None, true)]);
+    assert_eq!(cards(&w, "2026-10-07"), [line(both, 200_000, None, false)]);
     let before = on(&w, "2026-09-30");
     assert_eq!(before["cards"], json!([]));
     assert_eq!(before["unknownCards"], json!([]), "they opened empty");
     // After the last statement: the last known, with its date.
     assert_eq!(
         cards(&w, "2026-12-15"),
-        [line(both, 70_000, Some("2026-11-30"), false)]
+        [line(both, 70_000, Some("2026-11-30"), true)]
     );
     assert_eq!(
         on(&w, "2026-12-15")["behind"],

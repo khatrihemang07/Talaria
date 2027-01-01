@@ -1,10 +1,10 @@
 //! What was held and owed on a day. Worked out from what counted statements print, section by
 //! section, and never stored.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::bills::{BillPaid, Bills, OneBill};
-use super::series::Series;
+use super::running::{Ledger, Rows};
 use super::{Account, Book, payments};
 use crate::derive::STALE_DAYS;
 use crate::model::State;
@@ -16,7 +16,7 @@ use crate::types::{MoneyAccountKind, MoneyDayBalance};
 pub(crate) struct Amount {
     pub accounts: Vec<u64>,
     pub balance: MoneyDayBalance,
-    /// The last day it is known for, where that is before the day asked for.
+    /// The last day its statements cover, where that is before the day asked for.
     pub as_of: Option<i64>,
 }
 
@@ -51,7 +51,7 @@ impl OnDay {
         (!self.bank.is_empty()).then(|| self.held())
     }
 
-    /// The accounts in net by an amount older than the day.
+    /// The accounts in net whose statements end before the day.
     pub fn behind(&self) -> impl Iterator<Item = u64> + '_ {
         self.bank
             .iter()
@@ -74,30 +74,47 @@ impl OnDay {
         lines.peek().is_some() && lines.all(old)
     }
 
+    /// Whether some of net is estimated.
+    pub fn estimated(&self) -> bool {
+        self.bank.iter().any(|a| a.balance.worked_out)
+    }
+
+    /// Net less what the cards owe. None where net is, or where no card is listed.
+    pub fn after_cards(&self) -> Option<MoneyDayBalance> {
+        let net = self.net().filter(|_| !self.cards.is_empty())?;
+        Some(MoneyDayBalance {
+            amount: net.saturating_sub(self.owed()),
+            owed: false,
+            worked_out: self.estimated() || self.cards.iter().any(|c| c.balance.worked_out),
+        })
+    }
+
+    /// Whether a bank account is unknown, and so not in net.
     pub fn incomplete(&self) -> bool {
-        !self.unknown.is_empty() || self.behind().next().is_some()
+        !self.unknown.is_empty()
     }
 }
 
 #[derive(Default)]
 pub(crate) struct Balances {
     /// Savings and loan accounts.
-    series: BTreeMap<u64, Series>,
-    cards: Bills,
-    /// The first day of any statement, and the newest.
+    pub(super) ledgers: BTreeMap<u64, Ledger>,
+    pub(super) rows: BTreeMap<u64, Rows>,
+    pub(super) cards: Bills,
+    /// On a card row, the other cards its balance is of too.
+    shared_after: HashMap<u64, Vec<u64>>,
+    /// The first day anything is known of, and the last.
     pub first: Option<i64>,
+    pub reach: Option<i64>,
+    /// The newest day of any statement.
     pub newest: Option<i64>,
 }
 
 impl Balances {
-    pub(super) fn new(data: &Data, book: &Book) -> Self {
+    /// What was held and owed, and the balance after each transaction, by its id.
+    pub(super) fn new(data: &Data, book: &Book) -> (Self, HashMap<u64, MoneyDayBalance>) {
         let accounts = &book.accounts;
         let mut all = Self {
-            first: accounts
-                .iter()
-                .filter_map(|a| a.covered.first())
-                .map(|s| s.0)
-                .min(),
             newest: accounts
                 .iter()
                 .filter_map(|a| a.covered.last())
@@ -120,36 +137,69 @@ impl Balances {
                 if kind == MoneyAccountKind::Card {
                     cards.push((account, section));
                 } else {
-                    let series = all.series.entry(account).or_default();
+                    let series = &mut all.ledgers.entry(account).or_default().series;
                     series.add(section, kind, statement.forced, statement.id);
                 }
             }
             all.cards.add(statement, &cards);
         }
+        all.take_rows(data, book);
+        for account in accounts {
+            if account.kind != MoneyAccountKind::Card {
+                all.ledgers.entry(account.id).or_default();
+            } else if let Some((from, _)) = all.known(account.id) {
+                all.cards.assume(account.id, from);
+            }
+        }
+        let known = || accounts.iter().filter_map(|a| all.known(a.id));
+        (all.first, all.reach) = (known().map(|k| k.0).min(), known().map(|k| k.1).max());
         all.cards.finish();
         all.cards.payments = payments::receipt_rows(book);
         all.cards.paid = payments::taken(book, data, &all.cards.all, &all.cards.last());
-        all
+        let mut after = HashMap::new();
+        for (id, (balance, with)) in all.after_each(data, book) {
+            after.insert(id, balance);
+            if !with.is_empty() {
+                all.shared_after.insert(id, with);
+            }
+        }
+        (all, after)
+    }
+
+    /// The first and last day anything is known of an account.
+    pub fn known(&self, account: u64) -> Option<(i64, i64)> {
+        self.rows.get(&account).and_then(Rows::known)
+    }
+
+    /// The other cards that the balance after a card's transaction is of.
+    pub fn shared_after(&self, transaction: u64) -> &[u64] {
+        self.shared_after
+            .get(&transaction)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// The close of a savings or loan account, and whether it is estimated.
+    pub(super) fn close(&self, account: u64, day: i64) -> Option<(i64, bool)> {
+        let rows = self.rows.get(&account)?;
+        self.ledgers.get(&account)?.close(day, rows)
     }
 
     /// Whether an account with nothing known on `day` had stopped long before it.
     pub fn silent(&self, account: &Account, day: i64) -> bool {
         let reference = self.newest.map_or(day, |n| n.min(day));
-        account
-            .covered
-            .last()
-            .is_some_and(|s| reference.saturating_sub(s.1) > STALE_DAYS)
+        self.known(account.id)
+            .is_some_and(|k| reference.saturating_sub(k.1) > STALE_DAYS)
     }
 
-    /// What one account held or owed at the end of `day`, where statements cover that day. None
-    /// for a card that shares its bill: its own is not printed.
+    /// What one account held or owed at the end of `day`. None for a card that shares its
+    /// bill: its own is not printed.
     pub fn of_day(&self, id: u64, day: i64, accounts: &[Account]) -> Option<MoneyDayBalance> {
         if self.cards.shared(id) {
             return None;
         }
         let on = self.on(day, accounts);
         let ids = [id];
-        let amount = on.of(&ids).next().filter(|a| a.as_of.is_none())?;
+        let amount = on.of(&ids).next()?;
         Some(amount.balance.clone())
     }
 
@@ -170,9 +220,11 @@ impl Balances {
 
     /// Whether `day` is before the first statement of accounts that opened with nothing.
     pub fn nothing_yet(&self, accounts: &[u64], day: i64) -> bool {
-        accounts.iter().all(|id| match self.series.get(id) {
-            Some(series) => series.spans.known(day).is_none() && series.opened_empty(),
-            None => self.cards.nothing_yet(*id, day),
+        accounts.iter().all(|id| {
+            let (Some(ledger), Some(rows)) = (self.ledgers.get(id), self.rows.get(id)) else {
+                return self.cards.nothing_yet(*id, day);
+            };
+            ledger.series.spans.known(day).is_none() && ledger.opened_empty(rows)
         })
     }
 
@@ -182,19 +234,25 @@ impl Balances {
             ..OnDay::default()
         };
         let reference = self.newest.map_or(day, |n| n.min(day));
+        let stale = |alive: i64| reference.saturating_sub(alive) > STALE_DAYS;
         let mut held: BTreeSet<u64> = BTreeSet::new();
         for (cards, owed) in self.cards.on(day) {
-            held.extend(cards);
+            held.extend(&cards);
+            let alive = cards
+                .iter()
+                .filter_map(|c| self.rows.get(c))
+                .map(|r| r.alive(day))
+                .max();
             let amount = Amount {
-                accounts: cards.iter().copied().collect(),
+                accounts: cards.into_iter().collect(),
                 balance: MoneyDayBalance {
                     amount: owed.amount,
                     owed: true,
                     worked_out: owed.worked_out,
                 },
-                as_of: (owed.known < day).then_some(owed.known),
+                as_of: owed.known.filter(|k| *k < day),
             };
-            if reference.saturating_sub(owed.known) > STALE_DAYS {
+            if stale(alive.unwrap_or(day)) {
                 all.old.push(amount);
             } else {
                 all.cards.push(amount);
@@ -218,10 +276,13 @@ impl Balances {
         }
         for account in accounts.iter().filter(|a| a.kind != MoneyAccountKind::Card) {
             let loan = account.kind == MoneyAccountKind::Loan;
-            let series = self.series.get(&account.id);
-            let Some((known, close)) = series.and_then(|s| s.on(day)) else {
-                let empty = series.is_some_and(Series::opened_empty);
-                if !loan && !empty && !self.silent(account, day) {
+            let (Some(ledger), Some(rows)) =
+                (self.ledgers.get(&account.id), self.rows.get(&account.id))
+            else {
+                continue;
+            };
+            let Some((close, worked_out)) = ledger.close(day, rows) else {
+                if !loan && !ledger.opened_empty(rows) && !self.silent(account, day) {
                     all.unknown.push(account.id);
                 }
                 continue;
@@ -229,15 +290,15 @@ impl Balances {
             let amount = Amount {
                 accounts: vec![account.id],
                 balance: MoneyDayBalance {
-                    amount: close.amount,
+                    amount: close,
                     owed: loan,
-                    worked_out: close.worked_out,
+                    worked_out,
                 },
-                as_of: (known < day).then_some(known),
+                as_of: rows.covered.known(day).filter(|k| *k < day),
             };
             if loan {
                 all.loans.push(amount);
-            } else if reference.saturating_sub(known) > STALE_DAYS {
+            } else if stale(rows.alive(day)) {
                 all.old.push(amount);
             } else {
                 all.bank.push(amount);
