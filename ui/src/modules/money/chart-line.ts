@@ -438,7 +438,14 @@ export function balanceDrawn(
     drawn.marks.push({ x: spot.x, y: spot.y, cls, square: false });
     if (where === undefined) continue;
     taken.push({ x: left, y: where, w });
-    drawn.texts.push({ x: left, y: where, text, cls: 'vlabel', anchor: 'start' });
+    // By its dot, or by the edge it would run over: its width is only reckoned.
+    const [set, anchor] =
+      spot.x + w / 2 > width - 2
+        ? ([width - 2, 'end'] as const)
+        : spot.x - w / 2 < drawn.left + 2
+          ? ([drawn.left + 2, 'start'] as const)
+          : ([spot.x, 'middle'] as const);
+    drawn.texts.push({ x: set, y: where, text, cls: 'vlabel', anchor });
   }
 
   // The months along the foot, only those drawn and each where its days are.

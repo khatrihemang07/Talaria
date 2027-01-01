@@ -111,6 +111,12 @@ describe('the chart of in and out', () => {
   });
 });
 
+/** Where the letters of a value begin, as wide as the chart reckons them. */
+const begins = (t: { x: number; text: string; anchor?: string }, zoom = 1) => {
+  const wide = t.text.length * 7.4 * zoom;
+  return t.x - (t.anchor === 'end' ? wide : t.anchor === 'middle' ? wide / 2 : 0);
+};
+
 describe('the chart of a balance', () => {
   const of = { from: '2026-06-01', to: '2026-11-30', owed: false, today: '2026-12-26' };
   const point = (day: string, amount: number | null) => ({
@@ -191,7 +197,9 @@ describe('the chart of a balance', () => {
     expect(values.map((t) => t.text)).toContain('₹2.31L');
     for (const a of values)
       for (const b of values) {
-        const across = a.x < b.x + b.text.length * 7.4 + 8 && b.x < a.x + a.text.length * 7.4 + 8;
+        const [left, other] = [begins(a), begins(b)];
+        const across =
+          left < other + b.text.length * 7.4 + 8 && other < left + a.text.length * 7.4 + 8;
         if (a !== b && across) expect(Math.abs(a.y - b.y)).toBeGreaterThanOrEqual(28);
       }
   });
@@ -217,10 +225,28 @@ describe('the chart of a balance', () => {
         const own = drawn.marks[0]!;
         const top = drawn.marks.reduce((a, b) => (b.y < a.y ? b : a));
         for (const t of drawn.texts.filter((t) => t.text.endsWith('₹5.97L'))) {
-          const under = top.x > t.x && top.x < t.x + t.text.length * 7.4 * zoom;
+          const left = begins(t, zoom);
+          const under = top.x > left && top.x < left + t.text.length * 7.4 * zoom;
           if (under) expect(Math.abs(t.y - top.y)).toBeGreaterThan(Math.abs(t.y - own.y));
         }
       }
+  });
+
+  it('sets a value by its dot however wide its letters turn out', () => {
+    const of2 = { from: '2026-01-01', to: '2026-12-31', owed: false, today: '2026-12-26' };
+    const course = [
+      point('2026-01-01', 476_000_00),
+      point('2026-06-30', 740_000_00),
+      { ...point('2026-12-26', 597_000_00), estimated: true },
+    ];
+    for (const zoom of [1, 1.5, 2]) {
+      const drawn = balanceDrawn(course, { ...of2, zero: true }, { width: 328, zoom, phone: true });
+      const last = drawn.texts.find((t) => t.text.endsWith('₹5.97L'))!;
+      expect([last.anchor, last.x]).toEqual(['end', 326]);
+      const peak = drawn.texts.find((t) => t.text === '₹7.4L')!;
+      expect([peak.anchor, peak.x]).toEqual(['middle', drawn.marks[1]!.x]);
+      expect(drawn.texts.find((t) => t.text === '₹4.76L')!.anchor).toBe('start');
+    }
   });
 
   it('always says the last value, also right beside a peak of nearly the same', () => {
