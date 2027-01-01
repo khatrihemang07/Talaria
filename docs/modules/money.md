@@ -1,15 +1,32 @@
 # Transactions
 
-Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget and does not pay or move money. A balance is of a day, never of now. The approved designs are `design/prototypes/transactions/` and `design/prototypes/balances/`.
+Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget and does not pay or move money. A balance is of a day, never of now. The approved design is `design/prototypes/transactions-3/`, less what it says is estimated; earlier ones are beside it.
 
 ## Places
 
 | Place | Question | Covers |
 |---|---|---|
-| Overview | How did this month go? | One month, with its Net balance |
-| Transactions | What exactly was paid? | Any dates: a month, or From and To. A search looks through everything |
-| Balances | What did I have and owe on this day? | One day, no charts |
-| Analysis | What is changing over time? | 3 months or more. Every month is its last part |
+| Analysis | Where does the money go, and what is changing? | This month so far, last month, 3, 6 or 12 whole months with this one so far, or any days |
+| Transactions | What exactly was paid? | Everything, newest first, month after month. Dates, category, account or group, direction and search narrow it |
+| Accounts | What did I have and owe, and how is each account used? | One day, and a page for each account and group over a period |
+
+Each thing is in one place. What was Overview is in Analysis; what was Balances, and Accounts in Settings, is in Accounts.
+
+## The list
+
+- It starts with the newest payment. The bar on top says the month in view, with its totals of whatever is listed, and jumps to any month; from there it goes on both ways.
+- A row says its account and, where a statement printed one, what that account held right after it. Banks print none on cards.
+- A payment's details open beside the list only when it is pressed, and close again. On a phone they are a sheet.
+
+## Accounts and groups
+
+- Accounts of one bank and kind are a group from two on, by itself. A group or an account can be renamed; a group's name left empty is its own again.
+- A group owes the sum of its bills, each once. A card on a shared bill has the bill's amount, said as that; what it alone spent shows by month, category and payee.
+- An account's page has its balance over time, money in and out by month with the user's own transfers apart, where it goes, what repeats, a bank's lowest balance of each month or a card's bills and when they were paid, and its own list. Due dates are not known.
+
+## Days of the user's own
+
+Each end is a year, and where wanted a month and a day: From takes the first day of what is given, To the last. Chosen or typed ("may 2026", "12/6/26", "2027"). A day past the month's end is its last day. It applies at once.
 
 ## Balances
 
@@ -27,18 +44,13 @@ A transaction says both its account's balance after it, where one was printed, a
 
 Net balance and what Analysis says **stayed in the bank** can differ. The chief reason is cards: Spent counts a card purchase when it is made, and the money leaves the bank only when the bill is paid.
 
-A month's list adds up to everything that went out, which is more than Spent where the month had loans, investments or another category that does not count. The list of one whole month, with nothing else filtered or searched, says both: "₹1,10,466 spent, ₹89,150 loans and investments". The figures are Overview's for that month, and are said only where they come to the list's sum.
-
 ## Analysis
 
-Over 3, 6 or 12 months, a financial year from April to March, or days of the user's own, up to ten years, which may be shorter than three months.
-
-- **Left over** is money in less what was spent and paid towards loans. What went into Investments was set aside; the rest stayed in the bank.
-- It is compared with the same length of time just before, a financial year with the same months a year earlier, and only where statements cover both in full.
-- The balance's course starts at the close of the day before the period, with every day up to 92, else every week and month end.
-- Every account is shown, whichever one the chart draws: each choice (cards on one bill are one) on the same days as Net balance. An amount older than the last day says of which day it is, and an account with nothing known in the period, or silent since long before it, is left out. Cards that share a bill go by the names on the newest.
-- The bank rows add up to Net balance. An account whose statements stopped more than 60 days before is listed apart, as on Balances, with its last amount and date.
-- Every month is its last part, always of the last twelve months.
+- **Left over** is money in less what was spent. Loans and investments are spending like any other (the user, 1 January 2027). A category switched off in Settings is listed apart and in no total.
+- One month is compared with a usual one up to the same day: the running total against the average of up to six open months before, from three on. It goes as far as the bank account furthest behind.
+- Longer periods are compared with the same shape moved back by whole months, so that the two never overlap, and only where statements cover both.
+- The balance's course starts at the close of the day before the period, with every day up to 92, else every week and month end. It can be of Net balance, an account, cards on one bill or a group.
+- Every month is always of the last twelve months, whatever the period. "Who is this?" comes last.
 
 ## Decisions
 
@@ -51,7 +63,7 @@ Over 3, 6 or 12 months, a financial year from April to March, or days of the use
 | Secrets | Statement passwords, in one owner-only file in the module's folder. Never shown again, never in an answer, Activity or a log |
 | By itself | Reads what was added, one file at a time. Looks for new statements in Mail at start, every six hours and on Check now, once allowed |
 | Waiting items | A statement that needs a password, has a new account, or does not add up. Nothing else |
-| Home | "Spent in November": the latest open month, against usual, and a bar of its categories |
+| Home | "Spent in January so far", against usual by the same day, and a bar of its categories |
 | AI | None |
 | Undo | Every change, also after a restart |
 | Removing its data | Deletes everything above, and the installed reader |
@@ -99,7 +111,7 @@ One stop at a time: an unlocked file can still stop for its account. The first s
 - **Transfers** count nowhere: between own accounts, and card bills. Found by reference, account number, bill wording, or an amount that fits only one pair within a day. What fits several is left alone.
 - **Card bills** never count while a card is **awaited**: its statements end before the payment's day, by at most 45 days. A card long silent, its statements ended more than 60 days before the newest of any account, is not. The payment then takes the receipts within a day that fit in it and in no other open payment, and says how much is **waiting**. Several payments of one amount take receipts of exactly that amount in order, where there is one for each. With no card awaited, a payment the receipts here do not cover, as the bill of a card with no statements, counts as spent, under Other, until a statement arrives. A card payment is one row: "Card bills, 3 cards".
 - **Not a transfer**, said by the user, is remembered. The side that paid counts as out; the receiving side of a card bill still counts nowhere.
-- **Loan accounts** count nowhere; what leaves a savings account for a loan counts under Loans.
+- **Loan accounts** count nowhere; what leaves a savings account for a loan is spent, under Loans.
 - **Instalments** are card transactions like any other, spent in their month. A **plan** is a card's instalments of one count, numbered in order, about a month apart and of about one amount, each joined to the next nearest in amount. It is linked to the "transfer to merchant EMI" credit up to 45 days before its first, and so to the purchase that credit cancels, only where one plan and one credit fit: instalment times count must be near the purchase, 95% to 150% of it, as interest adds to it. A linked instalment takes the purchase's payee and category; a category chosen for it alone comes first. Any other is "Card EMI", under Other.
 - **A purchase moved to instalments** is cancelled by the credit: the nearest of that amount on that card in the 90 days before, else the only larger one in the 7 days before, lowered by the credit. What was moved is not counted as paid to the shop, nor as received from it.
 - **A refund** lowers its payee's category.

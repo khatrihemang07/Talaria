@@ -208,6 +208,10 @@ _Avoid_: Check, scan
 A savings account, card or loan of the user's that statements are about. The screens say account where nothing else could be meant.
 _Avoid_: Account on its own in documents (which means an AI sign-in), wallet
 
+**Account group**:
+The bank accounts of one bank and one kind, such as all its credit cards, where there are two or more. It forms by itself and can be renamed. One group may have several card bills.
+_Avoid_: Folder, portfolio, family
+
 **Transaction**:
 One movement of money on one bank account, counted once however many statements print it.
 _Avoid_: Entry, record, expense
@@ -229,7 +233,7 @@ To say what category a payee's payments belong to, once, for all of them.
 _Avoid_: Classify, tag, assign
 
 **Spent**:
-The payments of a month in the categories that count as spent, less money back. Loans, investments and transfers are outside it unless the user says a category counts.
+The payments of a period in the categories that count as spent, less money back. Every category counts, loans and investments too, unless the user says it does not. Transfers never do.
 _Avoid_: Expenses, outgoings
 
 **Transfer**:
@@ -241,7 +245,7 @@ A month whose statements are in for every bank account to its last day, cards as
 _Avoid_: Complete, closed or finalised month
 
 **Usual**:
-The average of up to six open months before the one shown, from three on.
+The average of up to six open months before the one shown, from three on. A month still running is compared with what is usual by the same day.
 _Avoid_: Baseline, budget, normal
 
 **Balance**:
@@ -261,16 +265,12 @@ One amount owed to a card company at the end of a period, whichever and however 
 _Avoid_: Invoice, card statement (which is the file)
 
 **Period**:
-The days Analysis looks at: some months, a financial year from April to March, or days of the user's own.
+The days Analysis or an account's page looks at: this month or the last, some whole months with this month so far, or days of the user's own.
 _Avoid_: Range, window, timeframe
 
 **Left over**:
-Money in of a period less what was spent and paid towards loans. Part of it may be set aside.
+Money in of a period less what was spent.
 _Avoid_: Savings, surplus, profit
-
-**Set aside**:
-The part of what was left over that went into investments. The rest stayed in the bank.
-_Avoid_: Saved
 
 **Offer**:
 Something one module hands another when asked, only once the user has allowed that link.
