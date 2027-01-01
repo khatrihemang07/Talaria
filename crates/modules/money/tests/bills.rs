@@ -61,10 +61,6 @@ fn a_shared_bill_is_owed_once() {
     assert_eq!(b["owed"], 70_000);
     assert_eq!(b["held"], 0);
     assert_eq!(b["net"], Value::Null);
-    assert_eq!(
-        b["cards"][0]["lines"][0]["endings"],
-        json!(["5310", "6628"])
-    );
     // Between bills: the last one and the rows since, of every card on it.
     assert_eq!(cards(&w, "2026-11-05"), [line(both, 350_000, None, true)]);
     assert_eq!(cards(&w, "2026-11-10"), [line(both, 370_000, None, true)]);
@@ -463,4 +459,53 @@ fn a_bill_held_in_two_files_is_one_and_is_paid() {
     assert_eq!(of_october.len(), 1, "{bills}");
     assert_eq!(of_october[0]["paid"], 400_000);
     assert_eq!(of_october[0]["paidOn"], "2026-11-10");
+}
+
+/// The bill of `day` on the page of the card of this name.
+fn bill_of(w: &World, card: &str, day: &str) -> Vec<Value> {
+    let accounts = w.overview()["accounts"].clone();
+    let mut found = accounts.as_array().unwrap().iter();
+    let id = found.find(|a| a["name"] == card).unwrap()["id"].clone();
+    let bills = w.query("account", json!({ "id": id }))["bills"].clone();
+    let of_day = bills.as_array().unwrap().iter();
+    of_day.filter(|b| b["day"] == day).cloned().collect()
+}
+
+#[test]
+fn a_receipt_counts_for_a_shared_bill_until_that_cards_own_next_one() {
+    let w = World::new();
+    let shared = ("2026-11-01", "2026-11-05");
+    w.first(
+        "shared.pdf",
+        &answer(vec![
+            billed(MAIN, shared, (0, 1000), &[]),
+            billed(SECOND, shared, (0, 1000), &[]),
+        ]),
+    );
+    let own = ("2026-11-06", "2026-11-20");
+    w.add("own.pdf", &answer(vec![billed(MAIN, own, (0, 0), &[])]));
+    let receipt = ("2026-11-25", "PAYMENT RECEIVED - THANK YOU", 1000, "1");
+    let after = card(SECOND, "2026-11-06", "2026-11-30", &[receipt]);
+    w.add("after.pdf", &answer(vec![after]));
+    let bill = bill_of(&w, "Harbour Card 6628", "2026-11-05");
+    assert_eq!(bill[0]["paidOn"], "2026-11-25", "{bill:?}");
+}
+
+#[test]
+fn of_two_bills_of_a_day_the_later_file_stands_unless_it_does_not_add_up() {
+    let w = World::new();
+    let file = |closing: i64| answer(vec![billed(MAIN, OCT, (0, closing), &[])]);
+    w.first("a.pdf", &file(4000));
+    w.add("b.pdf", &file(5000));
+    let amounts = |w: &World| -> Vec<Value> {
+        let bills = bill_of(w, "Harbour Card", "2026-10-31");
+        bills.iter().map(|b| b["amount"].clone()).collect()
+    };
+    assert_eq!(amounts(&w), [json!(500_000)]);
+    let mut failed = billed(MAIN, OCT, (0, 6000), &[]);
+    failed["checks"] = json!([{"name": "balance_chain", "outcome": "failed"}]);
+    w.add("c.pdf", &answer(vec![failed]));
+    w.act("count_anyway", json!({"id": w.stops()[0]["id"]}));
+    assert_eq!(amounts(&w), [json!(500_000)]);
+    assert_eq!(owed_on(&w, "2026-10-31"), 500_000);
 }

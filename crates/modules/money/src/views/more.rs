@@ -10,6 +10,7 @@ use crate::derive::Way;
 use crate::ids::Id;
 use crate::mask::mask;
 use crate::model::{State, Statement};
+use crate::monthly::ordinal;
 use crate::passwords;
 use crate::reader::{Direction, Section};
 use crate::run::{Inner, Run};
@@ -21,7 +22,6 @@ use crate::types::{
     MoneyStatement, MoneyStop, MoneyStopKind, MoneyStopLine, MoneyStopRow, MoneyWho, MoneyWhoName,
     MoneyWhoPayment,
 };
-use crate::views::list::ordinal;
 
 /// ₹1,000: what a name must have been paid to be worth asking about.
 const WORTH_ASKING: i64 = 100_000;

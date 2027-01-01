@@ -105,10 +105,6 @@ fn rows_follow_an_account_accepted_again_as_another_kind() {
         ]}),
     );
     assert_eq!(by_account(&w), (2, vec!["Spending card".to_string()]));
-    assert_eq!(
-        w.query("balances", json!({}))["cards"][0]["accounts"][0]["transactions"],
-        2
-    );
 }
 
 #[test]

@@ -12,13 +12,15 @@ use crate::run::Run;
 use crate::text::{date_of, days, month_days, month_of};
 use crate::types::{
     MoneyAccountInput, MoneyAccountKind, MoneyAccountMonth, MoneyAccountPage, MoneyAverage,
-    MoneyBill, MoneyGroupName, MoneyHolding, MoneyLowest, MoneyPaidFor, MoneyPeriodKind,
-    MoneyPoint, MoneyRepeat,
+    MoneyBill, MoneyHolding, MoneyLowest, MoneyPaidFor, MoneyPeriodKind, MoneyPoint, MoneyRepeat,
 };
 use crate::views::analysis::{Days, arrows, asked, course_days, payees, point, sums, usual_span};
 use crate::views::balances;
 
-const MONTHS: usize = 12;
+/// A year and this month so far.
+const MONTHS: usize = 13;
+/// A year of a group with three bills a month.
+const BILLS: usize = 36;
 const CATEGORIES: usize = 6;
 const PAYEES: usize = 5;
 const LOWEST: usize = 6;
@@ -127,14 +129,21 @@ impl<'a> Of<'a> {
         }
     }
 
+    /// Whether there is a transaction or a statement in the days.
+    fn anything(&self, span: Days) -> bool {
+        self.covered().any(|s| s.0 <= span.to && s.1 >= span.from) || !self.within(span).is_empty()
+    }
+
     /// The months of the period, oldest first, from the first with anything.
     fn months(&self, span: Days) -> Vec<MoneyAccountMonth> {
-        let mut all: Vec<MoneyAccountMonth> = span
+        let mut kept: Vec<_> = span
             .slices()
+            .skip_while(|(_, slice)| !self.anything(*slice))
+            .collect();
+        kept.drain(..kept.len().saturating_sub(MONTHS));
+        kept.into_iter()
             .map(|(number, slice)| {
                 let (first, last) = month_days(number);
-                let items = self.within(slice);
-                let touched = self.covered().any(|s| s.0 <= slice.to && s.1 >= slice.from);
                 let mut month = MoneyAccountMonth {
                     month: month_of(number),
                     part: slice.from != first || slice.to != last || !self.full(slice),
@@ -143,16 +152,12 @@ impl<'a> Of<'a> {
                     own_in: 0,
                     own_out: 0,
                 };
-                for item in &items {
+                for item in self.within(slice) {
                     self.add(&mut month, item);
                 }
-                (touched || !items.is_empty(), month)
+                month
             })
-            .skip_while(|m| !m.0)
-            .map(|m| m.1)
-            .collect();
-        all.drain(..all.len().saturating_sub(MONTHS));
-        all
+            .collect()
     }
 
     /// What was spent from them, by category: the largest, and the rest together.
@@ -243,7 +248,7 @@ impl<'a> Of<'a> {
             .into_iter()
             .rev()
             .filter(|b| (span.from..=span.to).contains(&b.day))
-            .take(MONTHS)
+            .take(BILLS)
             .map(|b| MoneyBill {
                 day: date_of(b.day),
                 cards: b.cards.iter().map(|&c| self.book.account_name(c)).collect(),
@@ -323,16 +328,7 @@ pub(crate) fn account(run: &Run, input: MoneyAccountInput) -> Result<MoneyAccoun
         });
         let within = only
             .and_then(|_| book.group_of(*of.ids.first()?))
-            .map(|g| MoneyGroupName {
-                id: g.id.clone(),
-                name: g.name.clone(),
-                kind: g.kind,
-                accounts: g
-                    .accounts
-                    .iter()
-                    .map(|&a| Id::Account(a).to_string())
-                    .collect(),
-            });
+            .map(Group::said);
         // A transfer's receiving side counts nowhere among what was spent.
         let paying: Vec<&Item> = items.iter().filter(|i| !i.hidden()).copied().collect();
         let mut paid = payees(&book, &paying);

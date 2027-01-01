@@ -324,3 +324,66 @@ fn a_database_from_before_starts_counting_loans_and_investments_once() {
     w.restart();
     assert!(!counts(&w, "loans"));
 }
+
+#[test]
+fn undo_of_an_older_change_keeps_loans_counted() {
+    let mut w = World::new();
+    let save = |w: &World, name: &str| {
+        w.act(
+            "category_save",
+            json!({"id": "loans", "new": false, "name": name, "colour": "red",
+                "icon": "bank", "counts": false}),
+        )
+    };
+    let loans = |w: &World| {
+        let all = w.overview()["categories"].clone();
+        let mut found = all.as_array().unwrap().iter();
+        found.find(|c| c["id"] == "loans").unwrap().clone()
+    };
+    // As a database from before: loans not counted, and renamed since.
+    save(&w, "Loans");
+    let renamed = save(&w, "Borrowed");
+    let db = rusqlite::Connection::open(w.data().join("money.db")).unwrap();
+    db.execute("DELETE FROM meta WHERE key = 'all_counted'", [])
+        .unwrap();
+    drop(db);
+    w.restart();
+    w.undo(&renamed).unwrap();
+    assert_eq!(loans(&w)["name"], "Loans");
+    assert_eq!(loans(&w)["counts"], true);
+}
+
+/// Two cards, each under a spelling of its issuer.
+fn two_cards(w: &World, first: &str, second: &str) {
+    for (issuer, mask) in [(first, MAIN), (second, SECOND)] {
+        let card = section(issuer, "credit_card", mask, NOV.0, NOV.1, &[]);
+        w.first(&format!("{issuer}{mask}.pdf"), &answer(vec![card]));
+    }
+}
+
+#[test]
+fn one_bank_however_it_is_spelt_is_one_group() {
+    let short = World::new();
+    two_cards(&short, "Harbour", "Harbour");
+    let long = World::new();
+    two_cards(&long, "Harbour Bank", "HARBOUR  Bank (India) Ltd");
+    assert_eq!(group(&long)["accounts"].as_array().unwrap().len(), 2);
+    assert_eq!(group(&long)["name"], "Harbour Credit Cards");
+    assert_eq!(group(&long)["id"], group(&short)["id"]);
+}
+
+#[test]
+fn a_group_formed_later_does_not_take_a_name_in_use() {
+    let w = three_cards();
+    let id = group(&w)["id"].clone();
+    rename(&w, &id, "Cedar Credit Cards");
+    two_cards(&w, "Cedar", "Cedar Limited");
+    let groups = w.overview()["groups"].clone();
+    let names: Vec<&str> = groups
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Cedar Credit Cards", "Cedar Credit Cards 2"]);
+}

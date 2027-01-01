@@ -360,3 +360,45 @@ fn an_account_that_is_not_here_is_not_found() {
         assert_eq!(refused.code, ErrorCode::NotFound, "{id}");
     }
 }
+
+#[test]
+fn a_year_on_1_january_keeps_all_thirteen_months() {
+    let rent = |month: &str| {
+        let date = format!("{month}-05");
+        let line = [(date.as_str(), "POS 412345/ZORBA LANDLORD", -100, month)];
+        common::harbour(&format!("{month}-01"), &format!("{month}-28"), &line)
+    };
+    let mut w = World::new();
+    w.first("2025-11.pdf", &rent("2025-11"));
+    w.add("2026-01.pdf", &rent("2026-01"));
+    w.add("2026-12.pdf", &rent("2026-12"));
+    w.today("2027-01-01");
+    let main = id(&w, &names(&w, "bank").remove(0));
+    for kind in ["twelve", "all"] {
+        let a = page(&w, json!({"id": main, "kind": kind}));
+        let months = a["months"].as_array().unwrap();
+        assert_eq!(months.len(), 13, "{kind}");
+        assert_eq!(months[0]["month"], "2026-01", "{kind}");
+        assert_eq!(months[0]["moneyOut"], 10_000, "{kind}");
+    }
+}
+
+#[test]
+fn a_group_with_two_bills_a_month_has_a_year_of_them() {
+    let month = |number: u32| {
+        let from = format!("2026-{number:02}-01");
+        let to = format!("2026-{number:02}-28");
+        answer(vec![
+            billed(MAIN, (&from, &to), (0, 100), &[]),
+            billed(THIRD, (&from, &to), (0, 200), &[]),
+        ])
+    };
+    let mut w = World::new();
+    w.first("01.pdf", &month(1));
+    for number in 2..=12 {
+        w.add(&format!("{number:02}.pdf"), &month(number));
+    }
+    w.today("2027-01-01");
+    let a = page(&w, json!({ "id": id(&w, "Harbour Credit Cards") }));
+    assert_eq!(a["bills"].as_array().unwrap().len(), 24);
+}

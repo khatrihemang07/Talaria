@@ -771,8 +771,6 @@ fn every_account_has_its_amount_on_each_day_of_net_balance() {
         ["Harbour Bank", "Northway Bank", card, "Northway Loan"]
     );
     assert_eq!(course(&a, card)["kind"], "card");
-    assert_eq!(course(&a, card)["endings"], json!(["5310", "6628"]));
-    assert_eq!(course(&a, "Harbour Bank")["endings"], json!(["7788"]));
     assert_eq!(shared_days(&a).len(), 91);
     for c in accounts(&a) {
         assert_eq!(c["amounts"].as_array().unwrap().len(), 91, "{c}");
@@ -904,8 +902,6 @@ fn an_account_long_silent_keeps_its_last_amount_though_net_balance_leaves_it_out
     let last = quill.iter().rfind(|n| !n.is_null());
     assert_eq!(last, Some(&json!(90_000)));
     assert_eq!(course(&a, "Quill Bank")["asOf"], "2026-07-31");
-    assert_eq!(course(&a, "Quill Bank")["old"], true);
-    assert_eq!(course(&a, "Harbour Bank")["old"], false);
     // A period all of which came after it fell silent has nothing of it.
     let asked = span("2026-10-01", "2026-11-30");
     let later = analysis(&w, json!({"kind": "custom", "span": asked}));
@@ -961,8 +957,7 @@ fn cards_that_shared_a_bill_go_by_the_ones_on_the_newest() {
         &common::answer(vec![printed(december, Some(700), Some(400), &[])]),
     );
     let a = autumn(&w);
-    let card = course(&a, "Harbour Card 5310");
-    assert_eq!(card["endings"], json!(["5310"]));
+    assert!(listed(&a).contains(&"Harbour Card 5310"));
     let choices = a["choices"].as_array().unwrap();
     assert!(choices.iter().any(|c| c["name"] == "Harbour Card 5310"));
 }
@@ -986,5 +981,28 @@ fn an_amount_from_shortly_before_the_period_is_still_said() {
     let a = analysis(&w, json!({"kind": "custom", "span": asked}));
     let card = course(&a, "Harbour Card 5310 and Harbour Card 6628");
     assert_eq!(card["asOf"], "2026-11-30");
-    assert_eq!(card["old"], false);
+}
+
+#[test]
+fn a_single_month_has_the_months_before_it_for_each_category() {
+    let w = half_a_year();
+    let a = analysis(&w, json!({"kind": "last_month"}));
+    // Six before November would be May, before anything.
+    assert_eq!(
+        a["trend"],
+        json!([
+            "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"
+        ])
+    );
+    let shopping = a["categories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["category"] == "shopping")
+        .unwrap();
+    assert_eq!(shopping["months"], json!([0, 0, 0, 0, 0, 1_500_000]));
+    let asked = span("2026-09-01", "2026-11-30");
+    let a = analysis(&w, json!({"kind": "three", "span": asked}));
+    assert_eq!(a["trend"], json!(["2026-09", "2026-10", "2026-11"]));
+    assert_eq!(a["categories"][0]["months"].as_array().unwrap().len(), 3);
 }

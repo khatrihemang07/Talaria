@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 
 use sha2::{Digest, Sha256};
 
-use crate::ids::Key;
+use crate::ids::{Id, Key};
 use crate::store::Data;
 use crate::text::hex;
-use crate::types::MoneyAccountKind;
+use crate::types::{MoneyAccountKind, MoneyGroupName};
 
 pub(crate) struct Group {
     pub id: String,
@@ -16,6 +16,22 @@ pub(crate) struct Group {
     pub kind: MoneyAccountKind,
     /// By their names.
     pub accounts: Vec<u64>,
+}
+
+impl Group {
+    /// As it crosses the API.
+    pub fn said(&self) -> MoneyGroupName {
+        MoneyGroupName {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            kind: self.kind,
+            accounts: self
+                .accounts
+                .iter()
+                .map(|&id| Id::Account(id).to_string())
+                .collect(),
+        }
+    }
 }
 
 /// Words a bank's name ends with that say nothing beside "Accounts" or "Credit Cards".
@@ -28,8 +44,9 @@ fn id_of(issuer: &str, kind: MoneyAccountKind) -> String {
     format!("g{}", hex(&hash[..8]))
 }
 
-/// Such as "Harbour Credit Cards" for "Harbour Bank (India) Ltd".
-fn default_name(issuer: &str, kind: MoneyAccountKind) -> String {
+/// The issuer without what says nothing of which bank it is: "Harbour" for
+/// "Harbour Bank (India) Ltd". Spellings that come to the same are one bank.
+fn plain(issuer: &str) -> String {
     let outside = match (issuer.find('('), issuer.rfind(')')) {
         (Some(open), Some(close)) if open < close => {
             format!("{} {}", &issuer[..open], &issuer[close + 1..])
@@ -44,12 +61,37 @@ fn default_name(issuer: &str, kind: MoneyAccountKind) -> String {
     {
         words.pop();
     }
+    words.join(" ")
+}
+
+/// Such as "Harbour Credit Cards".
+fn default_name(issuer: &str, kind: MoneyAccountKind) -> String {
     let what = match kind {
         MoneyAccountKind::Bank => "Accounts",
         MoneyAccountKind::Card => "Credit Cards",
         MoneyAccountKind::Loan => "Loans",
     };
-    format!("{} {what}", words.join(" "))
+    format!("{} {what}", plain(issuer))
+}
+
+/// No two groups have one name. The user can name one before another forms that would call
+/// itself the same: that one is numbered.
+fn tell_apart(data: &Data, all: &mut [Group]) {
+    let named = |g: &Group| data.choice(Key::Group(&g.id)).is_some();
+    let mut taken: Vec<String> = all
+        .iter()
+        .filter(|g| named(g))
+        .map(|g| g.name.to_lowercase())
+        .collect();
+    for group in all.iter_mut().filter(|g| !named(g)) {
+        let name = group.name.clone();
+        let mut nth = 1;
+        while taken.contains(&group.name.to_lowercase()) {
+            nth += 1;
+            group.name = format!("{name} {nth}");
+        }
+        taken.push(group.name.to_lowercase());
+    }
 }
 
 /// The groups among `accounts`: two or more that are live, of one issuer and kind. Banks come
@@ -57,7 +99,7 @@ fn default_name(issuer: &str, kind: MoneyAccountKind) -> String {
 pub(crate) fn find(data: &Data, accounts: impl Iterator<Item = u64>) -> Vec<Group> {
     let mut alike: BTreeMap<(u8, String), Vec<u64>> = BTreeMap::new();
     for account in accounts.filter_map(|id| data.accounts.get(&id)) {
-        let issuer = account.issuer.trim().to_lowercase();
+        let issuer = plain(&account.issuer).to_lowercase();
         if account.live && !issuer.is_empty() {
             let of = (account.kind as u8, issuer);
             alike.entry(of).or_default().push(account.id);
@@ -73,10 +115,9 @@ pub(crate) fn find(data: &Data, accounts: impl Iterator<Item = u64>) -> Vec<Grou
             });
             let first = data.accounts.get(ids.iter().min()?)?;
             let id = id_of(&issuer, first.kind);
-            let name = data.choice(Key::Group(&id)).map_or_else(
-                || default_name(first.issuer.trim(), first.kind),
-                str::to_string,
-            );
+            let name = data
+                .choice(Key::Group(&id))
+                .map_or_else(|| default_name(&first.issuer, first.kind), str::to_string);
             Some(Group {
                 id,
                 name,
@@ -85,6 +126,7 @@ pub(crate) fn find(data: &Data, accounts: impl Iterator<Item = u64>) -> Vec<Grou
             })
         })
         .collect();
+    tell_apart(data, &mut all);
     all.sort_by(|a, b| (a.kind as u8, &a.name).cmp(&(b.kind as u8, &b.name)));
     all
 }

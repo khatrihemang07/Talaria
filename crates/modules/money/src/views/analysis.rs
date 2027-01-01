@@ -339,6 +339,34 @@ fn change(book: &Book, now: &[&Item], then: &[&Item]) -> MoneyChange {
     }
 }
 
+/// The months the categories' small lines are of: the period's, or for a single month that one
+/// and up to six before it, from the first with anything.
+fn trend(book: &Book, span: Days, one: Option<i32>) -> Vec<i32> {
+    match one {
+        Some(last) => {
+            let first = book.range().map_or(last, |r| r.0);
+            ((last - 6).max(first).min(last)..=last).collect()
+        }
+        None => span.slices().map(|s| s.0).collect(),
+    }
+}
+
+/// The sums by category of each month of the trend: as much of it as the period has, and all of
+/// one before a single month.
+fn by_month<'a>(items: &[&'a Item], trend: &[i32], span: Days, single: bool) -> Vec<Sums<'a>> {
+    trend
+        .iter()
+        .map(|&m| {
+            let mut days = Days::months(m, m);
+            if !(single && m < month(span.from)) {
+                days.from = days.from.max(span.from);
+                days.to = days.to.min(span.to);
+            }
+            sums(&within(items, days))
+        })
+        .collect()
+}
+
 /// The categories that count, or those that do not, largest first.
 fn categories(
     book: &Book,
@@ -418,8 +446,6 @@ struct Choice {
     said: MoneyChoice,
     /// Every account in it: cards that ever shared a bill are one.
     ids: Vec<u64>,
-    /// Those it is named after.
-    named: Vec<u64>,
 }
 
 /// What the balance can be of: each account, and cards that share a bill as one, which goes by
@@ -443,7 +469,7 @@ fn choices(book: &Book) -> Vec<Choice> {
             name: named.iter().map(name).collect::<Vec<_>>().join(" and "),
             kind: account.kind,
         };
-        all.push(Choice { said, ids, named });
+        all.push(Choice { said, ids });
     }
     let order = |kind| match kind {
         MoneyAccountKind::Bank => 0,
@@ -558,7 +584,7 @@ fn course(
 fn account_course(
     book: &Book,
     shared: &BTreeMap<i64, OnDay>,
-    Choice { said, ids, named }: &Choice,
+    Choice { said, ids }: &Choice,
 ) -> Option<MoneyCourse> {
     let mut known = None;
     let amounts: Vec<Option<i64>> = shared
@@ -574,17 +600,12 @@ fn account_course(
             point_on(book, on, day, Some(ids)).amount
         })
         .collect();
-    let (known, (&last, on)) = (known?, shared.last_key_value()?);
+    let (known, (&last, _)) = (known?, shared.last_key_value()?);
     Some(MoneyCourse {
         id: said.id.clone(),
         name: said.name.clone(),
         kind: said.kind,
-        endings: named
-            .iter()
-            .map(|id| book.account(*id).and_then(|a| a.ending.clone()))
-            .collect(),
         as_of: (known < last).then(|| date_of(known)),
-        old: on.apart(ids),
         amounts,
     })
 }
@@ -831,12 +852,12 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
             .flatten()
             .filter(|c| covered(&book, &items, c.now) && covered(&book, &items, c.then));
         let mine = within(&items, span);
-        let mut by_month = Vec::new();
+        let trend = trend(&book, span, one);
+        let by_month = by_month(&items, &trend, span, one.is_some());
         let months: Vec<MoneyFlow> = span
             .slices()
             .map(|(m, slice)| {
                 let items = within(&mine, slice);
-                by_month.push(sums(&items));
                 flow(&book, Some(m), state(&book, slice, &items), &items)
             })
             .collect();
@@ -891,6 +912,7 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
             largest: largest(&book, &mine, &noted(&inner.store.data)),
             choices: choices.into_iter().map(|c| c.said).collect(),
             months,
+            trend: trend.into_iter().map(month_of).collect(),
         })
     })
 }

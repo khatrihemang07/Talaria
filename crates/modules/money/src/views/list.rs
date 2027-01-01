@@ -8,6 +8,7 @@ use crate::book::{Book, Item, noted};
 use crate::derive::Way;
 use crate::ids::{Id, Key};
 use crate::mask::mask;
+use crate::monthly::ordinal;
 use crate::run::Run;
 use crate::store::Data;
 use crate::text::{
@@ -305,17 +306,6 @@ fn monthly(book: &Book, key: &str) -> Option<String> {
         crate::text::rupees(seen.latest()),
         ordinal(seen.day)
     ))
-}
-
-pub(crate) fn ordinal(day: u32) -> String {
-    let end = match (day % 10, day % 100) {
-        (_, 11..=13) => "th",
-        (1, _) => "st",
-        (2, _) => "nd",
-        (3, _) => "rd",
-        _ => "th",
-    };
-    format!("{day}{end}")
 }
 
 /// `incoming` is whether the money in of one transaction is being looked at; None for the payee

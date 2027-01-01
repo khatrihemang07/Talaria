@@ -39,11 +39,6 @@ fn line(book: &Book, amount: &Amount) -> MoneyBalance {
             .iter()
             .map(|id| account_name(book, *id))
             .collect(),
-        endings: amount
-            .accounts
-            .iter()
-            .map(|id| book.account(*id).and_then(|a| a.ending.clone()))
-            .collect(),
         balance: amount.balance.clone(),
         as_of: amount.as_of.map(date_of),
     }
@@ -82,14 +77,12 @@ fn gap(account: &Account, today: i64) -> Option<String> {
     (!gaps.is_empty()).then(|| format!("Nothing for {}", gaps.join(", ")))
 }
 
-fn member(book: &Book, account: &Account, today: i64) -> MoneyMember {
-    let transactions = book.items.iter().filter(|i| i.account == account.id);
+fn member(account: &Account, today: i64) -> MoneyMember {
     MoneyMember {
         id: Id::Account(account.id).to_string(),
         name: account.name.clone(),
         kind: account.kind,
         ending: account.ending.clone(),
-        transactions: u32::try_from(transactions.count()).unwrap_or(u32::MAX),
         from: account.covered.first().map(|s| date_of(s.0)),
         to: account.covered.last().map(|s| date_of(s.1)),
         gap: gap(account, today),
@@ -141,8 +134,8 @@ pub(crate) fn holding(
         name: group.map_or_else(|| book.account_name(first), |g| g.name.clone()),
         kind,
         group: group.is_some(),
-        accounts: accounts.iter().map(|a| member(book, a, on.day)).collect(),
-        older: older.iter().map(|a| member(book, a, on.day)).collect(),
+        accounts: accounts.iter().map(|a| member(a, on.day)).collect(),
+        older: older.iter().map(|a| member(a, on.day)).collect(),
         lines: all,
         balance: (!lines.is_empty()).then(|| MoneyDayBalance {
             amount: total(lines.iter().map(|l| l.balance.amount)),

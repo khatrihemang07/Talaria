@@ -1039,7 +1039,6 @@ pub(crate) struct MoneyMember {
     pub kind: MoneyAccountKind,
     /// The last digits, where printed.
     pub ending: Option<String>,
-    pub transactions: u32,
     /// The first and last day any statement covers.
     pub from: Option<String>,
     pub to: Option<String>,
@@ -1052,8 +1051,6 @@ pub(crate) struct MoneyMember {
 pub(crate) struct MoneyBalance {
     /// The accounts it is of: several where cards share a bill.
     pub accounts: Vec<MoneyAccountName>,
-    /// The last digits of each, in the same order, where printed.
-    pub endings: Vec<Option<String>>,
     pub balance: MoneyDayBalance,
     /// The last day it is known for, where that is before the day asked for.
     pub as_of: Option<String>,
@@ -1142,6 +1139,9 @@ pub(crate) struct MoneyAnalysis {
     pub categories: Vec<MoneyCompared>,
     /// Those the user said do not count.
     pub uncounted: Vec<MoneyCompared>,
+    /// The months each of `categories[].months` is of, oldest first: the analysis's own, or for a
+    /// single month that one and up to six before it.
+    pub trend: Vec<String>,
     /// Paid the most in categories that count as spent, at most ten.
     pub payees: Vec<MoneyPaid>,
     /// The largest single payments that count as spent, at most five.
@@ -1219,15 +1219,10 @@ pub(crate) struct MoneyCourse {
     pub id: String,
     pub name: String,
     pub kind: MoneyAccountKind,
-    /// The last digits of each account in it, in the order of the name, where printed.
-    pub endings: Vec<Option<String>>,
     /// The day its last amount is known for, where that is before the last day of `net`.
     pub as_of: Option<String>,
-    /// Its statements stopped more than 60 days before the last day of `net`, as in the `old` of
-    /// [`MoneyBalances`]. A bank account that did is not in Net balance on that day.
-    pub old: bool,
     /// One for each day of `net`: held on a bank account, owed on a card or loan. None where
-    /// nothing is known, and once it is `old`, so that the banks of any day add up to `net`.
+    /// nothing is known, and once its statements stopped more than 60 days before, so that the banks of any day add up to `net`.
     #[specta(type = Vec<Option<Number>>)]
     pub amounts: Vec<Option<i64>>,
 }
@@ -1255,7 +1250,7 @@ pub(crate) struct MoneyCompared {
     /// what is usual by then.
     #[specta(type = Option<Number>)]
     pub change: Option<i64>,
-    /// Its amount in each of the analysis's `months`, in the same order.
+    /// Its amount in each month of the analysis's `trend`, in the same order.
     #[specta(type = Vec<Number>)]
     pub months: Vec<i64>,
 }
@@ -1305,7 +1300,7 @@ pub(crate) struct MoneyAccountPage {
     pub later: Option<MoneySpan>,
     /// The course of its balance, by the rules of `balance` in [`MoneyAnalysis`].
     pub course: Vec<MoneyPoint>,
-    /// Oldest first, at most the newest twelve of the period.
+    /// Oldest first, at most the newest thirteen of the period: a year and this month so far.
     pub months: Vec<MoneyAccountMonth>,
     /// The average of the whole months among `months`. None with fewer than two.
     pub average: Option<MoneyAverage>,
@@ -1317,7 +1312,7 @@ pub(crate) struct MoneyAccountPage {
     pub repeats: Vec<MoneyRepeat>,
     /// Banks: the lowest close of each month of the period, newest first, at most six.
     pub lowest: Vec<MoneyLowest>,
-    /// Cards: the bills of the period, newest first, at most twelve.
+    /// Cards: the bills of the period, newest first, at most thirty-six.
     pub bills: Vec<MoneyBill>,
 }
 

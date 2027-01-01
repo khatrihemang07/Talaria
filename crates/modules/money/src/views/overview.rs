@@ -5,14 +5,15 @@ use talaria_core::{
 };
 
 use crate::book::Book;
+use crate::book::groups::Group;
 use crate::from_mail::{FROM, OFFER};
 use crate::ids::Id;
 use crate::model::State;
 use crate::run::{Inner, Run};
 use crate::text::{days, month_name, month_number, month_of, rupees, total};
 use crate::types::{
-    MoneyAccountName, MoneyColour, MoneyColumn, MoneyFailed, MoneyGroupName, MoneyOverview,
-    MoneyReading, MoneyStopKind, MoneyWhoStrip,
+    MoneyAccountName, MoneyColour, MoneyColumn, MoneyFailed, MoneyOverview, MoneyReading,
+    MoneyStopKind, MoneyWhoStrip,
 };
 use crate::views::analysis::pace;
 use crate::views::balances::account_name;
@@ -78,20 +79,6 @@ fn accounts(book: &Book) -> Vec<MoneyAccountName> {
     all
 }
 
-fn groups(book: &Book) -> Vec<MoneyGroupName> {
-    let name = |g: &crate::book::groups::Group| MoneyGroupName {
-        id: g.id.clone(),
-        name: g.name.clone(),
-        kind: g.kind,
-        accounts: g
-            .accounts
-            .iter()
-            .map(|&id| Id::Account(id).to_string())
-            .collect(),
-    };
-    book.groups.iter().map(name).collect()
-}
-
 pub(crate) fn overview(run: &Run) -> Result<MoneyOverview, AppError> {
     let from_mail = run.ctx.offers().allowed(FROM, OFFER);
     run.with(|inner| {
@@ -111,7 +98,7 @@ pub(crate) fn overview(run: &Run) -> Result<MoneyOverview, AppError> {
             stops: stop_rows(inner),
             categories: book.categories.clone(),
             accounts: accounts(&book),
-            groups: groups(&book),
+            groups: book.groups.iter().map(Group::said).collect(),
             who: MoneyWhoStrip {
                 count: count(names.len()),
                 total: total(names.iter().map(|n| n.total)),

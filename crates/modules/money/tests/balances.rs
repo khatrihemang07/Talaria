@@ -79,7 +79,6 @@ fn a_banks_day_closes_however_its_rows_are_ordered() {
             json!({"amount": amount, "owed": false, "workedOut": false})
         );
         assert_eq!(b["bank"][0]["accounts"][0]["name"], "Harbour Bank");
-        assert_eq!(b["bank"][0]["lines"][0]["endings"], json!(["7788"]));
     }
 }
 
