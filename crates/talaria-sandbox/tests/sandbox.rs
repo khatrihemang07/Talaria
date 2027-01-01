@@ -437,7 +437,8 @@ fn the_sandbox_has_the_designs_months_and_one_stop_of_each_kind() {
     let o = read_everything(&engine);
     assert_eq!(
         each(&o["stops"], "kind"),
-        ["password", "account", "figures"]
+        // The second account asked about is a label of the payment app.
+        ["password", "account", "account", "figures"]
     );
     // Banks, then cards, then loans, each by name.
     assert_eq!(
@@ -484,7 +485,10 @@ fn the_sandboxs_stops_are_solved_and_files_of_some_names_give_each_outcome() {
         json!({"id": stops[0]["id"], "password": "sandbox", "keep": false}),
     );
     let after = read_everything(&engine);
-    assert_eq!(each(&after["stops"], "kind"), ["account", "figures"]);
+    assert_eq!(
+        each(&after["stops"], "kind"),
+        ["account", "account", "figures"]
+    );
     // Each a file of its own: the same one twice is refused.
     for (name, data) in [
         ("unreadable.pdf", "YQ=="),
@@ -498,7 +502,7 @@ fn the_sandboxs_stops_are_solved_and_files_of_some_names_give_each_outcome() {
         each(&after["reading"]["failed"], "file"),
         ["unreadable.pdf", "crash.pdf"]
     );
-    assert_eq!(after["stops"].as_array().unwrap().len(), 2, "it counted");
+    assert_eq!(after["stops"].as_array().unwrap().len(), 3, "it counted");
 }
 
 /// The page once it is no longer being made.
@@ -1196,9 +1200,12 @@ fn statements_come_from_mail_and_are_counted() {
     );
     let after = until(|| {
         let o = read_everything(&engine);
-        (o["stops"].as_array().unwrap().len() == 2).then_some(o)
+        (o["stops"].as_array().unwrap().len() == 3).then_some(o)
     });
-    assert_eq!(each(&after["stops"], "kind"), ["account", "figures"]);
+    assert_eq!(
+        each(&after["stops"], "kind"),
+        ["account", "account", "figures"]
+    );
     assert_eq!(after["reading"]["failed"], json!([]));
     let said = call(&engine, "activity_page", Value::Null)["entries"].clone();
     let details: Vec<&str> = said

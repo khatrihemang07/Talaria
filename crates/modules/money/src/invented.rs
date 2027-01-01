@@ -449,6 +449,33 @@ const APP_ONLY: &[(Acct, u32, u32, &str, i64, &str)] = &[
     ),
 ];
 
+/// One payment as an app's export lists it, with a time of day as it prints one.
+fn paid_in_app(date: &str, name: &str, rupees: i64, reference: &str) -> Value {
+    let mut row = row(date, &format!("Paid to {name}"), rupees, true, reference);
+    let drawn: u64 = reference.bytes().map(|b| u64::from(b) * 37).sum();
+    row["time"] = json!(format!("{:02}:{:02}:00", 8 + drawn % 14, drawn % 60));
+    row
+}
+
+fn history(sections: &[Value]) -> Value {
+    json!({"version": 2, "outcome": "read", "kind": "payment_history", "statements": sections})
+}
+
+/// A second export, whose label leads to no account and has no digits, so that it asks.
+fn unknown_label() -> Value {
+    let rows: Vec<Value> = [
+        (14, "Orchard Lane Fruits", 433, "639910000001"),
+        (19, "Tiffin Box", 1277, "639910000002"),
+        (23, "Metro Top-up", 211, "639910000003"),
+    ]
+    .iter()
+    .map(|&(day, name, rupees, reference)| {
+        paid_in_app(&format!("2026-12-{day:02}"), name, rupees, reference)
+    })
+    .collect();
+    history(&[json!({"account": {"mask": "LANTERN R"}, "transactions": rows, "checks": []})])
+}
+
 /// What a payment app exports: the payments the banks cut, named in full for the two it is used
 /// for, and a few no statement has.
 fn app_payments(store: &mut Store, run: &Run, lines: &[year::Line]) -> Result<(), AppError> {
@@ -465,14 +492,13 @@ fn app_payments(store: &mut Store, run: &Run, lines: &[year::Line]) -> Result<()
                     .iter()
                     .find(|cut| l.text.contains(cut.0))?
                     .1;
-                    let text = format!("Paid to {name}");
-                    Some(row(&l.date, &text, l.amount, true, &l.reference))
+                    Some(paid_in_app(&l.date, name, l.amount, &l.reference))
                 })
                 .collect();
             rows.extend(APP_ONLY.iter().filter(|p| p.0 == account).map(
                 |&(_, month, day, name, rupees, reference)| {
                     let date = format!("2026-{month:02}-{day:02}");
-                    row(&date, &format!("Paid to {name}"), rupees, true, reference)
+                    paid_in_app(&date, name, rupees, reference)
                 },
             ));
             // The app prints the last four digits of the number, and no more.
@@ -480,12 +506,12 @@ fn app_payments(store: &mut Store, run: &Run, lines: &[year::Line]) -> Result<()
             json!({"account": {"mask": label}, "transactions": rows, "checks": []})
         })
         .collect();
-    let answer = json!({"version": 2, "outcome": "read", "kind": "payment_history",
-        "statements": sections});
+    let answer = history(&sections);
     counted(run, store, "phonepe-2026.pdf", "2026-12-26T09:05", &answer)
 }
 
-/// Fills a fresh Sandbox: January to November in, December partly, one stop of each kind.
+/// Fills a fresh Sandbox: January to November in, December partly, one stop of each kind, and
+/// one for a label of a payment app.
 pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
     run.with(|inner| {
         if !inner.store.data.statements.is_empty() {
@@ -555,6 +581,15 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                 at,
                 State::Waiting,
                 Some(checked(&new_account())?),
+            )?;
+            count::advance(store, id, at)?;
+            let id = keep(
+                run,
+                store,
+                "phonepe-lantern-2026.pdf",
+                at,
+                State::Waiting,
+                Some(checked(&unknown_label())?),
             )?;
             count::advance(store, id, at)?;
             let id = keep(

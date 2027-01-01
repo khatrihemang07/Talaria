@@ -425,20 +425,22 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
                 Some(ending) => format!("{}, ending {ending}", a.name),
                 None => a.name.clone(),
             });
+        let other = item
+            .line
+            .other
+            .and_then(|o| book.item(u64::try_from(o).ok()?));
         let transfer = matches!(item.line.way, Way::Transfer).then(|| {
             let name = book.face(item).name;
-            item.line
-                .other
-                .and_then(|o| book.item(u64::try_from(o).ok()?))
-                .map_or(name, |other| {
-                    let to = if item.out { "To" } else { "From" };
-                    format!(
-                        "{to} {}, {}",
-                        book.account_name(other.account),
-                        day_and_month(&other.date)
-                    )
-                })
+            other.map_or(name, |other| {
+                let to = if item.out { "To" } else { "From" };
+                format!(
+                    "{to} {}, {}",
+                    book.account_name(other.account),
+                    day_and_month(&other.date)
+                )
+            })
         });
+        let paid_cards = cards_paid(&book, item);
         let printed = item
             .printed
             .iter()
@@ -461,7 +463,10 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
                 purchase: purchase.map(|i| book.row(i, &noted)),
                 instalments: instalments.iter().map(|i| book.row(i, &noted)).collect(),
             }),
-            cards_paid: cards_paid(&book, item),
+            transfer_after: other
+                .filter(|_| transfer.is_some() && paid_cards.is_empty())
+                .and_then(|other| other.balance.clone()),
+            cards_paid: paid_cards,
             after: item.balance.clone(),
             after_with: book
                 .balances

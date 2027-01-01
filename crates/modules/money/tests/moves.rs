@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{Line, World, answer, harbour, payments_app, section};
+use common::{Line, World, answer, harbour, payments_app, printed, section};
 use serde_json::{Value, json};
 
 fn northway(lines: &[Line]) -> String {
@@ -60,9 +60,18 @@ fn money_between_own_savings_accounts_counts_nowhere_until_the_user_says_it_does
         &bank(&[("2026-11-03", "NEFT-AB00001-OWN MOVE", -5000, "1")]),
     );
     assert_eq!(november(&w), (5000, 0), "nothing to pair it with yet");
+    // Northway held ₹1,000, and ₹6,000 once the move had arrived.
+    let received = section(
+        "Northway Bank",
+        "savings",
+        "XXXX2041",
+        "2026-11-01",
+        "2026-11-30",
+        &[("2026-11-04", "NEFT-AB00001-OWN MOVE", 5000, "2")],
+    );
     w.first(
         "n.pdf",
-        &northway(&[("2026-11-04", "NEFT-AB00001-OWN MOVE", 5000, "2")]),
+        &answer(vec![printed(received, Some(1000), Some(6000), &[6000])]),
     );
     assert_eq!(november(&w), (0, 0));
     let row = paid(&w);
@@ -73,6 +82,7 @@ fn money_between_own_savings_accounts_counts_nowhere_until_the_user_says_it_does
     let one = w.query("transaction", json!({"id": row["id"]}));
     assert_eq!(one["canUnlink"], true);
     assert_eq!(one["transfer"], "To Northway Bank, 4 November");
+    assert_eq!(one["transferAfter"]["amount"], 600_000);
     assert_eq!(one["payee"], Value::Null);
     assert_eq!(w.list(json!({"direction": "out"}))["count"], 0);
 
@@ -122,6 +132,9 @@ fn a_card_bill_is_spent_as_other_until_the_cards_statement_arrives() {
         .find(|r| r["way"] == "transfer")
         .unwrap();
     assert_eq!(bill["face"]["name"], "Harbour Card bill");
+    // What its card received is said on the card, not as a balance of the other side.
+    let one = w.query("transaction", json!({"id": bill["id"]}));
+    assert_eq!(one["transferAfter"], Value::Null);
 
     // Said to be no transfer, the side that paid counts; the card's side counts nowhere.
     let apart = w.act("not_transfer", json!({"id": bill["id"]}));

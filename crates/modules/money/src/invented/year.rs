@@ -2,6 +2,8 @@
 
 use serde_json::{Value, json};
 
+use crate::text::days;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Acct {
     Northway,
@@ -487,7 +489,7 @@ impl Month {
 pub(super) fn year() -> Vec<(u32, i64, Vec<Line>)> {
     let mut random = Random(20_261_224);
     let mut bill = 41_200;
-    (1..=12)
+    let mut months: Vec<(u32, i64, Vec<Line>)> = (1..=12)
         .map(|month| {
             let days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month as usize - 1];
             let mut m = Month {
@@ -506,5 +508,33 @@ pub(super) fn year() -> Vec<(u32, i64, Vec<Line>)> {
             bill = m.card;
             (month, days, m.lines)
         })
-        .collect()
+        .collect();
+    tell_apart(&mut months);
+    months
+}
+
+/// The months' numbers are drawn from streams that overlap, so that a payment late in one month
+/// can come again, reference and all, early in the next, and the two be counted as one. The
+/// later is given a reference of its own.
+fn tell_apart(months: &mut [(u32, i64, Vec<Line>)]) {
+    for month in 1..months.len() {
+        let (before, rest) = months.split_at_mut(month);
+        let (Some(last), Some(this)) = (before.last(), rest.first_mut()) else {
+            continue;
+        };
+        for line in &mut this.2 {
+            let again = last.2.iter().any(|l| {
+                (l.account, l.out, l.amount, &l.reference)
+                    == (line.account, line.out, line.amount, &line.reference)
+                    && days(&line.date)
+                        .zip(days(&l.date))
+                        .is_some_and(|d| d.0 - d.1 <= 4)
+            });
+            if again && let Ok(number) = line.reference.parse::<u64>() {
+                let own = format!("{:012}", number + 1);
+                line.text = line.text.replace(&line.reference, &own);
+                line.reference = own;
+            }
+        }
+    }
 }

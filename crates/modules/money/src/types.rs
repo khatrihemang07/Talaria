@@ -471,6 +471,9 @@ pub(crate) struct MoneyTransaction {
     pub printed: Vec<MoneyPrinted>,
     /// The other side of a transfer, such as "To Harbour Bank".
     pub transfer: Option<String>,
+    /// The balance after it of the account in `transfer`, which has no row of its own. None
+    /// where that is not known, and on a card payment, whose cards are in `cards_paid`.
+    pub transfer_after: Option<MoneyDayBalance>,
     /// The instalments and the purchase, on each of them. None on anything else.
     pub plan: Option<MoneyPlan>,
     /// On a card payment, what each card received, largest first. Empty on anything else.
