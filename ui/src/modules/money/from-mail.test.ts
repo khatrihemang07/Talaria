@@ -1,6 +1,6 @@
 /** Statements from Mail, as the user sees and presses it. */
 import { screen, waitFor, within } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type FakeOptions, fakeEngine } from '../../test/fake-engine';
 import { dialog, places, renderApp, settle } from '../../test/render';
 
@@ -572,6 +572,33 @@ describe('a search for new senders, and a check', () => {
       await waitFor(() => expect(brought).toHaveLength(1));
       expect(brought[0]).toContain('Searching your mail');
     } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
+  it.each([
+    ['keeps how it ended in view, as senders it found push it down', 100, 2],
+    ['does not go there when it ends out of view', 5000, 1],
+  ])('%s', async (_, at, times) => {
+    const brought: string[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      if (this.matches('.tx-searched')) brought.push(text(this));
+    };
+    const rect = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => new DOMRect(0, at, 100, 20));
+    try {
+      const app = await subpage(on('some', { slow: true }));
+      await app.user.click(find());
+      await waitFor(() => expect(brought).toHaveLength(1));
+      app.engine.money.settle();
+      await waitFor(() => expect(text(below())).toContain('Last searched today 10:20'));
+      await settle();
+      expect(brought).toHaveLength(times);
+      expect(brought.at(-1)).toContain(times === 2 ? 'Last searched' : 'Searching');
+    } finally {
+      rect.mockRestore();
       Element.prototype.scrollIntoView = before;
     }
   });

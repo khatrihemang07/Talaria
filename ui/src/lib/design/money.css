@@ -1808,9 +1808,11 @@ body.is-phone .tx-detail section.tx-sec {
 }
 /* A search, under the row that asks for it: the button stays where it is. */
 .tx-searched {
+  /* One line where it fits, as how it ended is: nothing moves when it ends. */
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
   padding-bottom: 8px;
   /* Brought into view, it keeps clear of the edge. */
   scroll-margin-bottom: 16px;

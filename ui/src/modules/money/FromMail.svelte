@@ -72,6 +72,19 @@
     pressed = 0;
     if (!late) line.scrollIntoView?.({ block: 'nearest' });
   });
+  // Senders just found make the page longer above it: seen before, it is still seen after.
+  let inView = false;
+  let searched = false;
+  $effect.pre(() => {
+    if (!mail) return;
+    const box = untrack(() => found)?.getBoundingClientRect();
+    inView = !!box && box.top < window.innerHeight && box.bottom > 0;
+  });
+  $effect(() => {
+    const ended = searched && !searching;
+    searched = searching;
+    if (ended && inView) untrack(() => found)?.scrollIntoView?.({ block: 'nearest' });
+  });
   async function search() {
     if (mail?.search) return;
     pressed = Date.now();
