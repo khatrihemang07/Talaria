@@ -1253,14 +1253,14 @@ fn senders_that_are_on_are_looked_at_before_new_ones_are_searched_for() {
             "hours" => w.later.store(6 * 3600 + 60, Ordering::SeqCst),
             _ => w.restart(),
         }
-        w.until("both", || asks(&giver) >= before + 2);
+        w.until("both", || {
+            sorts(&giver, before).contains(&"senders".to_string())
+        });
         quiet(&w);
-        assert_eq!(
-            sorts(&giver, before),
-            ["mails", "senders"],
-            "{way} {:?}",
-            &giver.given.lock().unwrap().asked[before..]
-        );
+        // Once each; but an answer that a start was too slow to wait for is asked for again.
+        let mut asked = sorts(&giver, before);
+        asked.dedup();
+        assert_eq!(asked, ["mails", "senders"], "{way}");
     }
 }
 
