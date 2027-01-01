@@ -465,9 +465,13 @@ impl Run {
         let Ok(since) = since else {
             return false;
         };
-        let wanted = |inner: &Inner| inner.post.jobs.contains(&Job::Newcomers);
+        let wanted = |inner: &Inner| inner.post.waits_for_newcomers();
         let input = json!({"ask": "senders", "since": since});
         let Some(answer) = self.ask(input, SEARCH_LIMIT, wanted) else {
+            let _ = self.with(|inner| {
+                inner.post.gave_way();
+                Ok(())
+            });
             return true;
         };
         let Some(found) = self.understood::<Senders>(answer, &job, None) else {

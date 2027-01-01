@@ -4,6 +4,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::types::{MoneyMailBusy, MoneyMailRun};
 
+/// How often a search for new senders is dropped for what came after it, before it is let
+/// finish: asked for again and again, it would else never end.
+const GIVES_WAY: u32 = 2;
+
 /// The seconds between two moments.
 pub(super) fn seconds(from: i64, to: i64) -> u32 {
     u32::try_from(to - from).unwrap_or_default()
@@ -72,6 +76,8 @@ pub(crate) struct Post {
     pub(super) paused_until: i64,
     pub busy: Option<MoneyMailBusy>,
     pub round: Option<Round>,
+    /// How often the search for new senders was dropped since one last ended.
+    gave_way: u32,
 }
 
 impl Post {
@@ -164,7 +170,27 @@ impl Post {
         })
     }
 
+    /// Whether the search for new senders that runs is still waited for. The one thread that
+    /// asks Mail gives it up for whatever is queued before it, and asks again afterwards.
+    pub(super) fn waits_for_newcomers(&self) -> bool {
+        if self.gave_way < GIVES_WAY {
+            self.jobs.front() == Some(&Job::Newcomers)
+        } else {
+            self.jobs.contains(&Job::Newcomers)
+        }
+    }
+
+    /// A search for new senders was dropped while it is still to be made.
+    pub(super) fn gave_way(&mut self) {
+        if self.jobs.contains(&Job::Newcomers) {
+            self.gave_way = self.gave_way.saturating_add(1);
+        }
+    }
+
     pub(super) fn done(&mut self, job: &Job) {
+        if *job == Job::Newcomers {
+            self.gave_way = 0;
+        }
         if let Some(at) = self.place(job) {
             self.jobs.remove(at);
         }

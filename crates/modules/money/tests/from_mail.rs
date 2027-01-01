@@ -1277,6 +1277,62 @@ fn it_says_that_new_senders_are_being_searched_for() {
     w.until("over", || mail(&w)["busy"].is_null());
 }
 
+#[test]
+fn a_search_for_new_senders_gives_way_to_a_look_and_is_made_again() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    tell(&giver);
+    w.until("the search", || giver.asked("senders").len() == 2);
+    giver.mail("a", 1, &[("northway-nov.pdf", &statement("2026-11", "1"))]);
+    tell(&giver);
+    w.until("the statement, with the search not over", || from_mail(&w) == 1);
+    w.until("asked again", || giver.asked("senders").len() == 3);
+    assert_eq!(mail(&w)["busy"], "newcomers");
+    giver
+        .given
+        .lock()
+        .unwrap()
+        .senders
+        .push(sender(ADDED, "Quayside", 1));
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    w.until("the new sender", || listed(&w).len() == 2);
+    quiet_senders(&w);
+}
+
+#[test]
+fn a_search_for_new_senders_does_not_give_way_for_ever() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    tell(&giver);
+    w.until("the search", || giver.asked("senders").len() == 2);
+    for nth in [3, 4] {
+        tell(&giver);
+        w.until("asked again", || giver.asked("senders").len() == nth);
+    }
+    let looks = giver.asked("mails").len();
+    tell(&giver);
+    thread::sleep(Duration::from_millis(700));
+    assert_eq!(giver.asked("mails").len(), looks, "it is let finish");
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    w.until("then the look", || giver.asked("mails").len() > looks);
+    quiet(&w);
+    assert_eq!(giver.asked("senders").len(), 4, "and it completes");
+    // Having finished, it gives way again.
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    tell(&giver);
+    w.until("another search", || giver.asked("senders").len() == 5);
+    tell(&giver);
+    w.until("it gives way", || giver.asked("senders").len() == 6);
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    quiet_senders(&w);
+}
+
 /// Two senders that are on, `CARDS` looked at before `BANK`.
 fn two_on(w: &World, giver: &Giver) {
     let mut senders = giver.given.lock().unwrap().senders.clone();
