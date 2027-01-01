@@ -87,24 +87,27 @@
     line.scrollIntoView?.({ block: 'nearest' });
   });
   // Senders just found make the page longer above it. Still looked at, it is kept in view.
+  function visible(line: HTMLElement) {
+    const { top, bottom } = line.getBoundingClientRect();
+    // What the margin keeps clear of holds the phone's own bar.
+    const clear = Number.parseFloat(getComputedStyle(line).scrollMarginBottom) || 0;
+    return top >= 0 && bottom <= window.innerHeight - Math.max(0, clear - 16);
+  }
   let inView = false;
   let searched = false;
   $effect.pre(() => {
     if (!mail) return;
     const line = untrack(() => found);
-    if (!line) return void (inView = false);
-    const { top, bottom } = line.getBoundingClientRect();
-    // What the margin keeps clear of holds the phone's own bar.
-    const clear = Number.parseFloat(getComputedStyle(line).scrollMarginBottom) || 0;
-    inView = top >= 0 && bottom <= window.innerHeight - Math.max(0, clear - 16);
+    inView = !!line && visible(line);
   });
   $effect(() => {
-    const ended = searched && !searching;
-    searched = searching;
-    if (!ended) return;
+    // At each answer, not only at the end: a short search may follow the one pressed for.
+    if (!mail) return;
     const keep = mine && inView;
-    mine = false;
-    if (keep) untrack(() => found)?.scrollIntoView?.({ block: 'nearest' });
+    if (searched && !searching) mine = false;
+    searched = searching;
+    const line = untrack(() => found);
+    if (keep && line && !visible(line)) line.scrollIntoView?.({ block: 'nearest' });
   });
   async function search() {
     if (mail?.search) return;

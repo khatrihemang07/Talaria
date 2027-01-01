@@ -602,27 +602,38 @@ describe('a search for new senders, and a check', () => {
   });
 
   it.each([
-    ['keeps how it ended in view, as senders it found push it down', 100, 2],
-    ['does not go there when it ends out of view', 5000, 1],
-    ['nor when only its edge is', 765, 1],
-  ])('%s', async (_, at, times) => {
+    ['keeps how it ended in view, as senders it found push it down', 100, true],
+    ['does not go there when it ends out of view', 5000, false],
+    ['nor when only its edge is', 765, false],
+  ])('%s', async (_, at, kept) => {
     const brought: string[] = [];
+    const rows = () => document.querySelectorAll('.tx-sender').length;
+    /** How many senders there were when the line was last where it is looked at. */
+    let then = 0;
     const before = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (this: Element) {
       if (this.matches('.tx-searched')) brought.push(text(this));
+      then = rows();
     };
     const rect = vi
       .spyOn(Element.prototype, 'getBoundingClientRect')
-      .mockImplementation(() => new DOMRect(0, at, 100, 20));
+      .mockImplementation(() => new DOMRect(0, rows() > then ? 5000 : at, 100, 20));
     try {
       const app = await subpage(on('some', { slow: true }));
       await app.user.click(find());
       await waitFor(() => expect(brought).toHaveLength(1));
+      // A sender shows while a search still goes on, as where a short one follows at once.
+      brought.length = 0;
+      app.engine.money.found('new@quayside.example');
+      await waitFor(() => expect(text(settings())).toContain('new@quayside.example'));
+      await settle();
+      expect(brought.length > 0).toBe(kept);
+      brought.length = 0;
+      app.engine.money.found('late@quayside.example');
       app.engine.money.settle();
       await waitFor(() => expect(text(below())).toContain('Last searched today 10:20'));
       await settle();
-      expect(brought).toHaveLength(times);
-      expect(brought.at(-1)).toContain(times === 2 ? 'Last searched' : 'Searching');
+      expect(brought.length > 0).toBe(kept);
     } finally {
       rect.mockRestore();
       Element.prototype.scrollIntoView = before;
