@@ -12,8 +12,8 @@ use talaria_core::AppError;
 use crate::categories;
 use crate::ids::Key;
 use crate::model::{
-    Account, Category, Choice, Looked, Pending, Record, Sender, Statement, Transaction, Upload,
-    Wanted,
+    Account, Category, Choice, Guess, Looked, Pending, Record, Sender, Statement, Transaction,
+    Upload, Wanted,
 };
 use crate::undo::{Step, Thing};
 
@@ -43,6 +43,8 @@ pub(crate) struct Data {
     pub senders: BTreeMap<String, Sender>,
     pub wanted: HashMap<String, Wanted>,
     pub looked: HashMap<String, Looked>,
+    /// By payee key.
+    pub guesses: HashMap<String, Guess>,
 }
 
 impl Data {
@@ -180,6 +182,10 @@ fn load(db: &Connection) -> Result<Data, AppError> {
         looked: all::<Looked>(db)?
             .into_iter()
             .map(|l| (l.id.clone(), l))
+            .collect(),
+        guesses: all::<Guess>(db)?
+            .into_iter()
+            .map(|g| (g.payee.clone(), g))
             .collect(),
     })
 }
@@ -416,6 +422,12 @@ impl Store {
             self.remove(Choice::KIND, key)?;
             self.data.choices.remove(key);
         }
+        Ok(())
+    }
+
+    pub fn put_guess(&mut self, g: Guess) -> Result<(), AppError> {
+        self.write(&g)?;
+        self.data.guesses.insert(g.payee.clone(), g);
         Ok(())
     }
 

@@ -27,7 +27,10 @@ fn count_of(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// People and shops nobody placed, of all time, the most paid out first.
+/// ₹1,000: a guessed shop paid this much or more is worth the user's look.
+const LARGE: i64 = 100_000;
+
+/// People and shops nobody placed, and large guesses, of all time, the most paid out first.
 pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
     let mut by_payee: HashMap<&str, Vec<_>> = HashMap::new();
     for item in &book.items {
@@ -36,7 +39,7 @@ pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
             && book
                 .payees
                 .get(key)
-                .is_some_and(|p| !p.placed && p.kind != MoneyKind::Bank)
+                .is_some_and(|p| (!p.placed || p.guessed) && p.kind != MoneyKind::Bank)
         {
             by_payee.entry(key).or_default().push(item);
         }
@@ -47,8 +50,15 @@ pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
             // A purchase moved to instalments is not paid beside them.
             let total = sum(items.iter().map(|i| i.net()));
             items.retain(|i| i.line.way == Way::Out);
-            (total > 0).then(|| MoneyWhoName {
+            let guess = book
+                .payees
+                .get(key)
+                .filter(|p| p.guessed)
+                .map(|p| p.category.clone());
+            let least = if guess.is_some() { LARGE } else { 1 };
+            (total >= least).then(|| MoneyWhoName {
                 face: book.payee_face(key),
+                guess,
                 total,
                 payments: count_of(items.len()),
                 since: month_of(items.last().map_or(0, |i| i.month)),

@@ -474,6 +474,33 @@ fn the_sandbox_has_the_designs_months_and_one_stop_of_each_kind() {
 }
 
 #[test]
+fn the_sandboxs_shops_are_guessed_by_made_up_ai() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    connect(&engine, None);
+    call(
+        &engine,
+        "module_setting_set",
+        json!({"id": "money", "key": "guess_categories", "value": true}),
+    );
+    // The large ones are there to be confirmed.
+    let guesses = until(|| {
+        let who = query(&engine, "money", "who", Value::Null);
+        let names = who["names"].as_array().unwrap().clone();
+        let guessed: Vec<Value> = names
+            .into_iter()
+            .filter(|n| !n["guess"].is_null())
+            .collect();
+        (!guessed.is_empty()).then_some(guessed)
+    });
+    let traders = guesses
+        .iter()
+        .find(|n| n["face"]["name"] == "M S Traders")
+        .unwrap();
+    assert_eq!(traders["guess"], "food.groceries");
+}
+
+#[test]
 fn the_sandboxs_stops_are_solved_and_files_of_some_names_give_each_outcome() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());

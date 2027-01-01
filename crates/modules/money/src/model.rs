@@ -204,6 +204,16 @@ pub(crate) struct Choice {
 }
 record!(Choice, "choice", key);
 
+/// What AI said of a shop, asked once. Kept apart from the user's choices.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Guess {
+    /// The payee's key.
+    pub payee: String,
+    /// None where it was not sure, or the user took the guess back.
+    pub category: Option<String>,
+}
+record!(Guess, "guess", payee);
+
 /// An address Mail found that looks like it sends statements, and what the user said of it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Sender {

@@ -83,6 +83,10 @@ pub(crate) enum Step {
     Removed {
         statement: u64,
     },
+    /// Shops AI placed by itself. Taken back they are not asked about again.
+    Guessed {
+        payees: Vec<String>,
+    },
 }
 
 /// Writes the things a change writes and remembers how they were.
@@ -320,6 +324,7 @@ fn revert(
             let now = (run.setup.clock.now)();
             revert_sender(store, n, &address, was, last.as_deref(), now)
         }
+        Step::Guessed { payees } => crate::guess::take_back(store, &payees),
         Step::Things(things) => {
             revert_things(run, store, n, &things, words)?;
             let what = things.first().map_or("Something you chose", |t| t.0.what());

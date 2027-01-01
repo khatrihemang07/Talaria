@@ -229,8 +229,12 @@ A narrower part of one category, such as Groceries in Food. There are no parts o
 _Avoid_: Child, tag, type
 
 **Placed**:
-A payee whose category the user said, or that is known without asking. A person is unplaced until the user says.
+A payee whose category the user said, or that is known or guessed without asking. A person is unplaced until the user says.
 _Avoid_: Classified, mapped, tagged
+
+**Guess**:
+A shop's category as AI said it, from the shop's name, where nothing else said one. It is said to be a guess until the user places the payee.
+_Avoid_: Suggestion (which is about an application), prediction, auto-category
 
 **Not sorted**:
 Where a shop's payments are until someone says what they are for. They count as spent.

@@ -16,6 +16,7 @@ mod contracts;
 mod count;
 mod derive;
 mod from_mail;
+mod guess;
 mod ids;
 mod intake;
 #[cfg(feature = "invented")]
@@ -130,20 +131,33 @@ impl Module for Money {
             } else {
                 Vec::new()
             },
-            settings: vec![SettingDef {
-                key: from_mail::SETTING.into(),
-                label: "Get statements from Mail".into(),
-                help: Some(
-                    "Mail hands over the files of statement mails from senders you approve, and \
-                     nothing else of them."
-                        .into(),
-                ),
-                group: Some("Statements from Mail".into()),
-                control: SettingControl::Toggle { default: false },
-            }],
+            settings: vec![
+                SettingDef {
+                    key: from_mail::SETTING.into(),
+                    label: "Get statements from Mail".into(),
+                    help: Some(
+                        "Mail hands over the files of statement mails from senders you approve, \
+                         and nothing else of them."
+                            .into(),
+                    ),
+                    group: Some("Statements from Mail".into()),
+                    control: SettingControl::Toggle { default: false },
+                },
+                SettingDef {
+                    key: guess::SETTING.into(),
+                    label: "Guess categories with AI".into(),
+                    help: Some(
+                        "AI is sent the names of shops nobody placed and your category names, \
+                         but for Family and People. Never people, amounts or statements."
+                            .into(),
+                    ),
+                    group: Some("Categories".into()),
+                    control: SettingControl::Toggle { default: false },
+                },
+            ],
             contract: CONTRACT,
             undo_survives_restart: true,
-            ai_purposes: Vec::new(),
+            ai_purposes: vec![guess::PURPOSE],
             // What a look brings is recorded when it does.
             quiet_acts: &["add_file", "mail_find", "mail_check"],
             offers: &[],
@@ -187,6 +201,11 @@ impl Module for Money {
         {
             from_mail::link(run, *value == SettingValue::Bool(true));
             run.post_wake();
+        }
+        if key == guess::SETTING
+            && let Some(run) = &self.run
+        {
+            run.guess.turn(*value == SettingValue::Bool(true));
         }
         Ok(())
     }
@@ -269,6 +288,8 @@ impl Module for Money {
             }
         };
         run.ctx.changed();
+        // A file may have counted, or a shop may have become one to ask about.
+        run.guess.wake();
         Ok(changed)
     }
 

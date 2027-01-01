@@ -786,6 +786,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     way: t.way,
     amount: t.amount,
     category: categoryOf(t),
+    guessed: false,
     account: nameOfAccount(t.account),
     accountId: t.account,
     balance: after(t),
@@ -1589,6 +1590,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         total: who.reduce((n, x) => n + x.total, 0),
         faces: who.slice(0, 4).map((x) => faceOf(x.list[0]!)),
       },
+      guessing: { on: false, asking: false, trouble: null },
     };
   }
 
@@ -1710,6 +1712,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           : p.printed,
       category: p.category ?? 'unsorted',
       placed: !!p.category,
+      guessed: false,
       paid: sum(list.filter((t) => t.way === 'out')),
       received: sum(list.filter((t) => t.way === 'in' || t.way === 'refund')),
       payments,
@@ -1832,6 +1835,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   const who = (): MoneyWho => ({
     names: whoNames().map(({ p, list, total }) => ({
       face: { id: out(p.id), name: p.name, kind: p.kind },
+      guess: null,
       total,
       payments: list.length,
       since: monthOf(list.at(-1)!.date),

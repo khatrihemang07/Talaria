@@ -17,7 +17,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use talaria_core::api::dispatch;
-use talaria_core::{AppError, Caller, Device, Engine, Module, Now, Platform};
+use talaria_core::{AiRunner, AppError, Caller, Device, Engine, Module, Now, Platform};
 use talaria_money::{Ask, Clock, Money, Reader, Setup};
 
 /// 26 December 2026, 10:20.
@@ -205,6 +205,7 @@ pub struct World {
     day: Arc<Mutex<Option<String>>>,
     /// Makes the other modules there are beside Transactions.
     others: Box<dyn Fn() -> Vec<Box<dyn Module>>>,
+    ai: Option<Arc<dyn AiRunner>>,
 }
 
 fn open(
@@ -213,6 +214,7 @@ fn open(
     later: Arc<AtomicI64>,
     day: Arc<Mutex<Option<String>>>,
     others: Vec<Box<dyn Module>>,
+    ai: Option<Arc<dyn AiRunner>>,
 ) -> Engine {
     let clock = Clock {
         now: Arc::new(move || NOW + later.load(Ordering::SeqCst)),
@@ -241,7 +243,10 @@ fn open(
     let money = Money::new(Setup::with_reader(clock, reader));
     let mut modules: Vec<Box<dyn Module>> = vec![Box::new(money)];
     modules.extend(others);
-    Engine::new(dir, modules, device).unwrap()
+    match ai {
+        Some(ai) => Engine::with_ai(dir, modules, device, ai).unwrap(),
+        None => Engine::new(dir, modules, device).unwrap(),
+    }
 }
 
 impl World {
@@ -251,6 +256,19 @@ impl World {
 
     /// With other modules beside it, and their settings.
     pub fn beside(settings: &str, others: Box<dyn Fn() -> Vec<Box<dyn Module>>>) -> Self {
+        Self::build(settings, others, None)
+    }
+
+    /// With an AI the test answers.
+    pub fn with_ai(ai: Arc<dyn AiRunner>) -> Self {
+        Self::build("", Box::new(Vec::new), Some(ai))
+    }
+
+    fn build(
+        settings: &str,
+        others: Box<dyn Fn() -> Vec<Box<dyn Module>>>,
+        ai: Option<Arc<dyn AiRunner>>,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
             dir.path().join("settings.toml"),
@@ -266,8 +284,10 @@ impl World {
             later.clone(),
             day.clone(),
             others(),
+            ai.clone(),
         );
         Self {
+            ai,
             dir,
             reader,
             engine: Some(engine),
@@ -369,6 +389,7 @@ impl World {
             self.later.clone(),
             self.day.clone(),
             others,
+            self.ai.clone(),
         ));
     }
 
