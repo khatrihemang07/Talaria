@@ -54,7 +54,8 @@ pub(crate) fn mail(run: &Run) -> Result<MoneyMail, AppError> {
                 from: s.from.clone(),
                 to: s.to.clone(),
                 subject: s.subject.clone(),
-                latest: s.latest.clone().or_else(|| s.to.clone()),
+                // The search may have seen a newer one than any that was fetched.
+                latest: s.latest.clone().max(s.to.clone()),
                 without_file: s.without_file,
                 fetched: s.fetched,
                 left: data

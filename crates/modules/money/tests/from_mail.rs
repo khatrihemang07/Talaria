@@ -1515,8 +1515,9 @@ fn the_time_of_a_look_leaves_out_while_the_reader_cannot_be_set_up() {
         w.overview()["reader"]["state"] == "failed"
     });
     turn(&w, true, "all");
-    w.until("three to wait", || giver.asked("file").len() == 3);
-    w.until("not busy", || mail(&w)["busy"].is_null());
+    w.until("three to wait", || mail(&w)["senders"][0]["fetched"] == 3);
+    // The step after it, which finds the reader full, is taken at once.
+    thread::sleep(Duration::from_millis(300));
     w.later.store(1000, Ordering::SeqCst);
     w.reader.broken.store(false, Ordering::SeqCst);
     w.act("set_up_again", Value::Null);
@@ -1556,6 +1557,18 @@ fn each_sender_says_the_day_of_the_newest_statement_mail_fetched() {
     turn(&w, true, "all");
     quiet(&w);
     assert_eq!(latest(), "2026-12-16");
+}
+
+#[test]
+fn the_day_of_the_newest_statement_mail_never_goes_back() {
+    let (w, giver) = world();
+    // Older than the newest the search saw, which was on 2 December.
+    giver.mail("a", 100, &[("northway-sep.pdf", &statement("2026-09", "1"))]);
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    assert_eq!(from_mail(&w), 1);
+    assert_eq!(mail(&w)["senders"][0]["latest"], "2026-12-02");
 }
 
 #[test]
