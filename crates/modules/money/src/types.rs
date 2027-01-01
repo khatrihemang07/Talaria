@@ -876,6 +876,8 @@ pub(crate) struct MoneySender {
     pub to: Option<String>,
     /// The newest one's subject, with long numbers masked.
     pub subject: String,
+    /// The day of the newest mail whose statement file was fetched; before any was, `to`.
+    pub latest: Option<String>,
     /// Of the mails, how many have no file, only words or a link.
     pub without_file: u32,
     /// Files fetched, and those still to fetch.

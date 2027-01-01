@@ -1376,6 +1376,22 @@ fn it_says_which_sender_is_looked_at_and_how_the_last_look_went() {
 }
 
 #[test]
+fn each_sender_says_the_day_of_the_newest_statement_mail_fetched() {
+    let (w, giver) = world();
+    giver.mail("a", 20, &[("northway-nov.pdf", &statement("2026-11", "1"))]);
+    giver.mail("b", 10, &[("northway-dec.pdf", &statement("2026-12", "2"))]);
+    // Gone from the mailbox: its statement was not fetched.
+    giver.mail("c", 1, &[("northway-x.pdf", &statement("2026-12", "3"))]);
+    giver.given.lock().unwrap().gone.insert("c");
+    found(&w);
+    let latest = || mail(&w)["senders"][0]["latest"].clone();
+    assert_eq!(latest(), "2026-12-02", "the day of the newest mail of all");
+    turn(&w, true, "all");
+    quiet(&w);
+    assert_eq!(latest(), "2026-12-16");
+}
+
+#[test]
 fn what_is_asked_of_it_says_nothing_more_than_the_page_shows() {
     let (w, _giver) = world();
     found(&w);

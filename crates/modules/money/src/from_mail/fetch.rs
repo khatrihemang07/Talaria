@@ -648,7 +648,10 @@ impl Run {
                     Some(whole) => intake::keep_fetched(self, store, name, whole)?,
                     None => false,
                 };
-                had(store, address, &mail.id, new)?;
+                let day = staged
+                    .as_ref()
+                    .and_then(|_| (self.setup.clock.local)(mail.at).get(..10).map(String::from));
+                had(store, address, &mail.id, new, day)?;
                 Ok(new)
             })
             .map(|new| {

@@ -205,7 +205,11 @@ fn open(
 ) -> Engine {
     let clock = Clock {
         now: Arc::new(move || NOW + later.load(Ordering::SeqCst)),
-        local: Arc::new(|_| "2026-12-26T10:20".into()),
+        // Always the same day, but for a moment before it: that one's day, back into December.
+        local: Arc::new(|at| {
+            let back = ((NOW - at).max(0) + 86_399) / 86_400;
+            format!("2026-12-{:02}T10:20", 26 - back.min(25))
+        }),
     };
     let device = Device {
         version: "9.9.9".into(),
