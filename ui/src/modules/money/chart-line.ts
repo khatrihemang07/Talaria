@@ -422,10 +422,11 @@ export function balanceDrawn(
         !taken.some(
           (t) => Math.abs(t.y - h) < 28 * zoom && left < t.x + t.w + 8 && t.x < left + w + 8,
         ) &&
-        // Nearer to the dot of another value it would be read as that one's.
+        // Nearer to the dot of another value it would be read as that one's, which matters only
+        // where the two are clearly apart.
         !dots.some(
           (d) =>
-            d.p.amount !== point.amount &&
+            Math.abs(d.y - spot.y) > 14 * zoom &&
             d.x > left - 6 &&
             d.x < left + w + 6 &&
             Math.abs(d.y - h + 4 * zoom) < Math.abs(spot.y - h + 4 * zoom) + 4,

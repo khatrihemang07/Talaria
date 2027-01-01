@@ -223,6 +223,25 @@ describe('the chart of a balance', () => {
       }
   });
 
+  it('always says the last value, also right beside a peak of nearly the same', () => {
+    const of2 = { from: '2025-12-31', to: '2026-12-26', owed: false, today: '2026-12-26' };
+    for (const width of [328, 560])
+      for (const zoom of [1, 1.5, 2]) {
+        const drawn = balanceDrawn(
+          [
+            point('2025-12-31', 3_28_000_00),
+            point('2026-06-30', 5_90_000_00),
+            point('2026-11-30', 8_33_000_00),
+            { ...point('2026-12-26', 8_29_000_00), estimated: true },
+          ],
+          of2,
+          { width, zoom, phone: width < 400 },
+        );
+        const said = drawn.texts.filter((t) => t.cls === 'vlabel').map((t) => t.text);
+        expect(said.some((t) => t.endsWith('₹8.29L'))).toBe(true);
+      }
+  });
+
   it('shows one point as a mark, and none as nothing', () => {
     expect(balanceDrawn([point('2026-06-30', 100)], of, size).marks.length).toBeGreaterThan(0);
     const none = balanceDrawn([], of, size);
