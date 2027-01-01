@@ -19,7 +19,7 @@ use talaria_core::{
 
 use crate::book::Book;
 use crate::categories;
-use crate::derive::Way;
+use crate::derive::{Way, holder_in, is_business_word};
 use crate::mask::mask;
 use crate::model::Guess;
 use crate::run::{Inner, Run};
@@ -166,16 +166,91 @@ struct Shop {
     name: String,
 }
 
-/// A name as it may leave: long numbers and anything like an address are dropped whole.
+/// Currencies a card line can print beside an amount.
+const CURRENCIES: [&str; 35] = [
+    "aed", "aud", "brl", "cad", "chf", "cny", "dkk", "eur", "gbp", "hkd", "idr", "inr", "jpy",
+    "krw", "lkr", "mur", "mvr", "myr", "nok", "npr", "nzd", "omr", "php", "qar", "rs", "sar",
+    "sek", "sgd", "thb", "try", "twd", "usd", "vnd", "zar", "kwd",
+];
+
+/// A name as it may leave: a word with any digit, a currency's code or anything like an address
+/// is dropped whole. None where no word of three letters is left.
 fn sent(name: &str) -> Option<String> {
     let masked = clean(&mask(name, None), 200);
     let words: Vec<&str> = masked
         .split_whitespace()
-        .filter(|word| !word.contains('@'))
-        .filter(|word| word.chars().filter(char::is_ascii_digit).count() < 4)
+        .filter(|word| !word.contains('@') && !word.chars().any(char::is_numeric))
+        .filter(|word| {
+            let code = word.trim_matches(|c: char| !c.is_alphabetic());
+            !code.is_empty() && !CURRENCIES.contains(&code.to_lowercase().as_str())
+        })
         .collect();
     let name = clean(&words.join(" "), LONGEST);
-    name.chars().any(char::is_alphabetic).then_some(name)
+    name.split_whitespace()
+        .any(|word| word.chars().filter(|c| c.is_alphabetic()).count() >= 3)
+        .then_some(name)
+}
+
+/// The words of a name that can tell who it is: three letters or more, and no business's word.
+fn telling(name: &str) -> impl Iterator<Item = String> {
+    name.split(|c: char| !c.is_alphabetic())
+        .filter(|word| word.chars().count() >= 3 && !is_business_word(word))
+        .map(str::to_lowercase)
+}
+
+/// Whether a word is one of these, or either is the other as a bank cuts it.
+fn among(word: &str, all: &HashSet<String>) -> bool {
+    all.iter().any(|other| {
+        let short = word.len().min(other.len());
+        word == other || short >= 4 && (other.starts_with(word) || word.starts_with(other.as_str()))
+    })
+}
+
+/// What says a name may be somebody's.
+struct Names {
+    /// Of whoever holds the user's accounts: after "of Mr", in `PhonePe`'s "Requested by", and on
+    /// the rows of moves between them.
+    holders: HashSet<String>,
+    /// Of the holders and of every person paid.
+    people: HashSet<String>,
+}
+
+impl Names {
+    fn of(inner: &Inner, book: &Book) -> Self {
+        let mut holders: HashSet<String> = HashSet::new();
+        let printings = inner.store.data.transactions.values();
+        for printing in printings.flat_map(|t| &t.printings) {
+            if let Some(name) = holder_in(&printing.text) {
+                holders.extend(telling(&name));
+            }
+            let text = printing.text.to_lowercase();
+            if let Some((_, name)) = text.split_once("requested by ") {
+                holders.extend(telling(name));
+            }
+        }
+        let moves = book
+            .items
+            .iter()
+            .filter(|i| matches!(i.line.way, Way::Transfer | Way::Aside | Way::Loan));
+        for (_, text) in moves.flat_map(|i| &i.printed) {
+            holders.extend(telling(text));
+        }
+        let mut people = holders.clone();
+        for payee in book.payees.values().filter(|p| p.kind == MoneyKind::Person) {
+            people.extend(telling(&payee.name));
+            people.extend(telling(&payee.read));
+        }
+        Self { holders, people }
+    }
+
+    /// One word of the holder's, or two of anybody's.
+    fn may_be_somebody(&self, name: &str) -> bool {
+        telling(name).any(|word| among(&word, &self.holders))
+            || telling(name)
+                .filter(|word| among(word, &self.people))
+                .count()
+                >= 2
+    }
 }
 
 /// Shops paid that nobody placed and that were never asked about, by name so that the order says
@@ -194,6 +269,7 @@ fn shops(inner: &Inner, book: &Book) -> Vec<Shop> {
         .filter(|i| i.line.way == Way::Out)
         .filter_map(|i| i.line.payee.as_deref())
         .collect();
+    let names = Names::of(inner, book);
     let mut all: Vec<Shop> = book
         .payees
         .iter()
@@ -207,7 +283,7 @@ fn shops(inner: &Inner, book: &Book) -> Vec<Shop> {
         .filter_map(|(key, p)| {
             Some(Shop {
                 key: key.clone(),
-                name: sent(p.proven.as_deref()?)?,
+                name: sent(p.proven.as_deref()?).filter(|name| !names.may_be_somebody(name))?,
             })
         })
         .collect();

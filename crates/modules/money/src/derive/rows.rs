@@ -78,6 +78,19 @@ impl Row<'_> {
             .max_by_key(|name| (!name.guess, !name.cut, name.rank()))
     }
 
+    /// Money paid by card or UPI, whose words speak of nothing else. A UPI row's note and
+    /// bank are not asked, only its names.
+    fn purchase(&self) -> bool {
+        if !self.held.out || self.instalment.is_some() {
+            return false;
+        }
+        match self.what {
+            What::Card => !self.texts().any(text::no_purchase),
+            What::Upi => !self.names.iter().any(|name| text::no_purchase(&name.raw)),
+            _ => false,
+        }
+    }
+
     pub(super) fn label(&self) -> String {
         if let Some(issuer) = &self.loan {
             return issuer.clone();
@@ -190,6 +203,11 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own], pass: &mut Pass<'_>) -> Row<
     }
     row.brand = brand_of(&row).or(handle);
     row.settle(own);
+    if !row.purchase() {
+        for name in &mut row.names {
+            name.proven = false;
+        }
+    }
     row
 }
 
