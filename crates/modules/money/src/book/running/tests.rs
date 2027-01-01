@@ -368,3 +368,80 @@ fn a_bill_that_prints_no_opening_is_borne_out_from_the_closing_before() {
     assert_eq!(after(&book, CARD, "2026-11-05", -200), (500, false));
     assert_eq!(at(&book, CARD, "2026-11-03"), Some((300, false)));
 }
+
+/// Cards 5310 and 6628 share October's and December's bill. November's two list the first
+/// alone, and each is held in two files, as one came by mail and the other by hand.
+#[test]
+fn a_card_left_out_of_a_bill_held_twice_is_still_within_it() {
+    let alone = |period| [section(CARD, period, (Some(3000), Some(3000)), &[])];
+    let early = alone(("2026-11-01", "2026-11-15"));
+    let late = alone(("2026-11-16", "2026-11-30"));
+    let book = Built::new()
+        .statement(&[
+            section(
+                CARD,
+                ("2026-10-01", "2026-10-31"),
+                (Some(0), Some(3000)),
+                &[("2026-10-05", "ZORBA TRADERS", -2000)],
+            ),
+            section(
+                SECOND,
+                ("2026-10-01", "2026-10-31"),
+                (Some(0), Some(3000)),
+                &[("2026-10-09", "QUILL PAPER", -1000)],
+            ),
+        ])
+        .statement(&early)
+        .statement(&early)
+        .statement(&late)
+        .statement(&late)
+        .statement(&[
+            section(
+                CARD,
+                ("2026-12-01", "2026-12-20"),
+                (Some(3000), Some(3700)),
+                &[("2026-12-08", "ZORBA TRADERS", -500)],
+            ),
+            section(
+                SECOND,
+                ("2026-12-01", "2026-12-20"),
+                (Some(3000), Some(3700)),
+                &[("2026-12-05", "QUILL PAPER", -200)],
+            ),
+        ])
+        .book();
+    assert_eq!(after(&book, SECOND, "2026-12-05", 200), (3200, false));
+    assert_eq!(after(&book, CARD, "2026-12-08", 500), (3700, false));
+    last_rows_close_their_day(&book);
+}
+
+/// Some banks round what a bill comes to: by less than a rupee it still adds up.
+#[test]
+fn a_bill_rounded_to_the_rupee_is_borne_out() {
+    let built = |paise: i64| {
+        let mut all = Built::new()
+            .statement(&[section(
+                CARD,
+                ("2026-10-01", "2026-10-31"),
+                (Some(0), Some(1000)),
+                &[("2026-10-05", "ZORBA TRADERS", -1000)],
+            )])
+            .statement(&[section(
+                CARD,
+                ("2026-11-01", "2026-11-30"),
+                (Some(1000), Some(1500)),
+                &[
+                    ("2026-11-05", "QUILL PAPER", -300),
+                    ("2026-11-09", "ZORBA TRADERS", -200),
+                ],
+            )]);
+        let statement = all.data.statements.values_mut().last().unwrap();
+        let bill = &mut statement.answer.as_mut().unwrap().statements[0];
+        bill.summary.closing_paise = Some(150_000 + paise);
+        all.book()
+    };
+    let estimated = |paise| after(&built(paise), CARD, "2026-11-05", 300).1;
+    assert!(!estimated(-40));
+    assert!(!estimated(99));
+    assert!(estimated(100));
+}

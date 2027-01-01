@@ -121,6 +121,15 @@ pub(crate) struct BillPaid {
     pub paid_on: Option<i64>,
 }
 
+/// Some banks round what a bill comes to, so it adds up where less than this is between.
+const RUPEE: i64 = 100;
+
+/// Whether rows lead from one printed amount to the next.
+fn adds_up(opening: i64, rows: &[Moved], closing: i64) -> bool {
+    let reached = opening.saturating_add(total(rows.iter().map(|r| r.2)));
+    reached.saturating_sub(closing).abs() < RUPEE
+}
+
 /// Without as many of each as there are to leave out.
 fn without(rows: &mut Vec<Moved>, out: &HashMap<Moved, usize>) {
     let mut left = out.clone();
@@ -265,9 +274,7 @@ impl Bills {
             let Some(opening) = bill.opening else {
                 continue;
             };
-            let adds_up = |rows: &[Moved]| {
-                opening.saturating_add(total(rows.iter().map(|r| r.2))) == bill.closing
-            };
+            let adds_up = |rows: &[Moved]| adds_up(opening, rows, bill.closing);
             let mut fewer = bill.rows.clone();
             without(&mut fewer, &out);
             if fewer.len() < bill.rows.len() && adds_up(&bill.rows) && !adds_up(&fewer) {
@@ -339,10 +346,11 @@ impl Bills {
         // The bill each card was last within.
         let mut home: BTreeMap<u64, usize> = BTreeMap::new();
         for at in 0..self.all.len() {
-            if self.all[at].opening_only {
+            let bill = &self.all[at];
+            let twin = |b: &Bill| !b.opening_only && b.date == bill.date && b.cards == bill.cards;
+            if bill.opening_only || self.all[..at].iter().any(twin) {
                 continue;
             }
-            let bill = &self.all[at];
             let (date, cards) = (bill.date, bill.cards.clone());
             let replaced: BTreeSet<usize> = cards
                 .iter()
@@ -376,6 +384,20 @@ impl Bills {
                 {
                     *until = date.min(*until);
                 }
+            }
+        }
+        self.share_with_twins();
+    }
+
+    /// A bill held in two files is there twice, and the last one stands: what is within the
+    /// first is within each.
+    fn share_with_twins(&mut self) {
+        let mut first: BTreeMap<(i64, BTreeSet<u64>), BTreeMap<u64, i64>> = BTreeMap::new();
+        for bill in self.all.iter_mut().filter(|b| !b.opening_only) {
+            let of = (bill.date, bill.cards.clone());
+            match first.get(&of) {
+                Some(with) => bill.with.clone_from(with),
+                None => drop(first.insert(of, bill.with.clone())),
             }
         }
     }
@@ -529,9 +551,7 @@ impl Bills {
             .iter()
             .rposition(|b| b.date == until && !b.cards.is_disjoint(cards))?;
         let bill = &self.all[next];
-        let adds_up = |opening: i64| {
-            opening.saturating_add(total(bill.rows.iter().map(|r| r.2))) == bill.closing
-        };
+        let adds_up = |opening: i64| adds_up(opening, &bill.rows, bill.closing);
         // With none printed, the closing before is where it begins, where no day is between.
         let before = &self.all[at];
         let opening = bill

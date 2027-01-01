@@ -720,4 +720,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "c10ff0049e5c";
+export const CONTRACT = "fadb3e768218";
