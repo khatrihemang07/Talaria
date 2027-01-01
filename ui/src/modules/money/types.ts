@@ -12,23 +12,46 @@ export type MoneyAcceptInput = {
 	accounts: MoneyAcceptAccount[],
 };
 
-export type MoneyAccount = {
+export type MoneyAccountInput = {
 	id: string,
-	name: string,
-	kind: MoneyAccountKind,
-	ending: string | null,
-	transactions: number,
-	from: string | null,
-	to: string | null,
-	gap: string | null,
+	kind?: MoneyPeriodKind | null,
+	span?: MoneySpan | null,
 };
 
 export type MoneyAccountKind = "bank" | "card" | "loan";
+
+export type MoneyAccountMonth = {
+	month: string,
+	part: boolean,
+	moneyIn: number,
+	moneyOut: number,
+	ownIn: number,
+	ownOut: number,
+};
 
 export type MoneyAccountName = {
 	id: string,
 	name: string,
 	kind: MoneyAccountKind,
+};
+
+export type MoneyAccountPage = {
+	holding: MoneyHolding,
+	sharedWith: string[],
+	within: MoneyGroupName | null,
+	today: string,
+	kind: MoneyPeriodKind,
+	span: MoneySpan,
+	earlier: MoneySpan | null,
+	later: MoneySpan | null,
+	course: MoneyPoint[],
+	months: MoneyAccountMonth[],
+	average: MoneyAverage | null,
+	categories: MoneyPaidFor[],
+	payees: MoneyPaid[],
+	repeats: MoneyRepeat[],
+	lowest: MoneyLowest[],
+	bills: MoneyBill[],
 };
 
 export type MoneyAnalysis = {
@@ -37,6 +60,8 @@ export type MoneyAnalysis = {
 	earlier: MoneySpan | null,
 	later: MoneySpan | null,
 	compared: MoneySpan | null,
+	pace: MoneyPace | null,
+	cover: string | null,
 	months: MoneyFlow[],
 	total: MoneyFlow,
 	before: MoneyFlow | null,
@@ -45,13 +70,22 @@ export type MoneyAnalysis = {
 	net: MoneyPoint[],
 	accounts: MoneyCourse[],
 	categories: MoneyCompared[],
+	uncounted: MoneyCompared[],
 	payees: MoneyPaid[],
+	largest: MoneyRow[],
 };
 
 export type MoneyAnalysisInput = {
 	kind?: MoneyPeriodKind | null,
 	span?: MoneySpan | null,
 	account?: string | null,
+};
+
+export type MoneyAverage = {
+	moneyIn: number,
+	moneyOut: number,
+	ownIn: number,
+	ownOut: number,
 };
 
 export type MoneyBack = "new" | "three" | "six" | "twelve" | "all";
@@ -74,14 +108,23 @@ export type MoneyBalances = {
 	behind: string[],
 	unknown: string[],
 	unknownCards: string[],
-	bank: MoneyBalance[],
-	cards: MoneyBalance[],
-	loans: MoneyBalance[],
-	old: MoneyBalance[],
+	bank: MoneyHolding[],
+	cards: MoneyHolding[],
+	loans: MoneyHolding[],
+	old: MoneyHolding[],
+	course: MoneyPoint[],
 };
 
 export type MoneyBalancesInput = {
 	day?: string | null,
+};
+
+export type MoneyBill = {
+	day: string,
+	cards: string[],
+	amount: number,
+	paid: number,
+	paidOn: string | null,
 };
 
 export type MoneyCardPaid = {
@@ -208,15 +251,32 @@ export type MoneyFlow = {
 	state: MoneyMonthState,
 	moneyIn: number,
 	spent: number,
-	beside: number,
 	left: number,
-	aside: number,
-	stayed: number,
+	parts: MoneyPart[],
+};
+
+export type MoneyGroupName = {
+	id: string,
+	name: string,
+	kind: MoneyAccountKind,
+	accounts: string[],
+};
+
+export type MoneyHolding = {
+	id: string,
+	name: string,
+	kind: MoneyAccountKind,
+	group: boolean,
+	accounts: MoneyMember[],
+	older: MoneyMember[],
+	lines: MoneyBalance[],
+	balance: MoneyDayBalance | null,
+	asOf: string | null,
+	course: (number | null)[],
 };
 
 export type MoneyHoldings = {
 	reader: MoneyReader,
-	accounts: MoneyAccount[],
 	statements: MoneyStatement[],
 	passwords: MoneySavedPassword[],
 	categories: MoneyCategoryUse[],
@@ -241,10 +301,11 @@ export type MoneyList = {
 	moneyIn: number,
 	days: MoneyDay[],
 	next: string | null,
+	prev: string | null,
+	months: MoneyListMonth[],
 };
 
 export type MoneyListInput = {
-	month?: string | null,
 	from?: string | null,
 	to?: string | null,
 	category?: string | null,
@@ -253,6 +314,20 @@ export type MoneyListInput = {
 	payee?: string | null,
 	search?: string | null,
 	after?: string | null,
+	before?: string | null,
+};
+
+export type MoneyListMonth = {
+	month: string,
+	count: number,
+	spent: number,
+	moneyIn: number,
+};
+
+export type MoneyLowest = {
+	month: string,
+	day: string,
+	amount: number,
 };
 
 export type MoneyMail = {
@@ -291,23 +366,15 @@ export type MoneyMailSearched = {
 	late: boolean,
 };
 
-export type MoneyMonth = {
-	month: string,
-	state: MoneyMonthState,
-	cover: string | null,
-	spent: number,
-	change: number | null,
-	sentence: string,
-	categories: MoneyShare[],
-	beside: MoneyShare[],
-	moneyIn: number,
-	moneyInColumns: MoneyColumn[],
-	net: MoneyNetTile | null,
+export type MoneyMember = {
+	id: string,
+	name: string,
+	kind: MoneyAccountKind,
+	ending: string | null,
 	transactions: number,
-	largest: MoneyRow[],
-	monthly: MoneyMonthlySeen[],
-	monthlySeen: number,
-	monthlyOf: number,
+	from: string | null,
+	to: string | null,
+	gap: string | null,
 };
 
 export type MoneyMonthState = "open" | "partly" | "none";
@@ -336,20 +403,6 @@ export type MoneyMonthlyRow = {
 	dots: MoneyDot[],
 };
 
-export type MoneyMonthlySeen = {
-	face: MoneyFace,
-	category: string | null,
-	amount: number,
-	seen: boolean,
-};
-
-export type MoneyNetTile = {
-	day: string,
-	amount: number,
-	incomplete: boolean,
-	columns: MoneyColumn[],
-};
-
 export type MoneyNewAccount = {
 	id: string,
 	name: string,
@@ -371,21 +424,27 @@ export type MoneyOverview = {
 	stops: MoneyStopRow[],
 	categories: MoneyCategory[],
 	accounts: MoneyAccountName[],
-	month: MoneyMonth | null,
-	columns: MoneyStack[],
-	earlier: string | null,
-	later: string | null,
-	months: string[],
+	groups: MoneyGroupName[],
 	who: MoneyWhoStrip,
 };
 
-export type MoneyOverviewInput = {
-	month?: string | null,
-	until?: string | null,
+export type MoneyPace = {
+	month: string,
+	to: string | null,
+	spent: number[],
+	usual: number[],
+	change: number | null,
+	sentence: string,
 };
 
 export type MoneyPaid = {
 	face: MoneyFace,
+	category: string | null,
+	amount: number,
+	payments: number,
+};
+
+export type MoneyPaidFor = {
 	category: string | null,
 	amount: number,
 	payments: number,
@@ -421,7 +480,7 @@ export type MoneyPayee = {
 	latest: MoneyRow[],
 };
 
-export type MoneyPeriodKind = "three" | "six" | "twelve" | "year" | "custom";
+export type MoneyPeriodKind = "this_month" | "last_month" | "three" | "six" | "twelve" | "all" | "custom";
 
 export type MoneyPlaceInput = {
 	id: string,
@@ -463,6 +522,15 @@ export type MoneyRenameInput = {
 	name: string,
 };
 
+export type MoneyRepeat = {
+	face: MoneyFace,
+	category: string | null,
+	amount: number,
+	incoming: boolean,
+	day: string,
+	seen: boolean,
+};
+
 export type MoneyRow = {
 	id: string,
 	date: string,
@@ -471,6 +539,8 @@ export type MoneyRow = {
 	amount: number,
 	category: string | null,
 	account: string,
+	accountId: string,
+	balance: MoneyDayBalance | null,
 	small: boolean,
 	monthly: boolean,
 	note: boolean,
@@ -508,25 +578,9 @@ export type MoneySenderInput = {
 
 export type MoneySenderState = "new" | "on" | "off";
 
-export type MoneyShare = {
-	category: string,
-	amount: number,
-	payments: number,
-	change: number | null,
-	columns: MoneyColumn[],
-};
-
 export type MoneySpan = {
 	from: string,
 	to: string,
-};
-
-export type MoneyStack = {
-	month: string,
-	state: MoneyMonthState,
-	spent: number,
-	parts: MoneyPart[],
-	usual: number | null,
 };
 
 export type MoneyStatement = {
@@ -612,13 +666,14 @@ export type MoneyWhoStrip = {
 
 /** `module_query` names, inputs and results. */
 export type MoneyQueries = {
-	overview: { input: MoneyOverviewInput; result: MoneyOverview };
+	overview: { input: null; result: MoneyOverview };
 	transactions: { input: MoneyListInput; result: MoneyList };
 	transaction: { input: MoneyIdInput; result: MoneyTransaction };
 	payee: { input: MoneyIdInput; result: MoneyPayee };
 	monthly: { input: null; result: MoneyMonthly };
 	balances: { input: MoneyBalancesInput; result: MoneyBalances };
 	analysis: { input: MoneyAnalysisInput; result: MoneyAnalysis };
+	account: { input: MoneyAccountInput; result: MoneyAccountPage };
 	who: { input: null; result: MoneyWho };
 	stop: { input: MoneyIdInput; result: MoneyStop };
 	holdings: { input: null; result: MoneyHoldings };
@@ -641,6 +696,7 @@ export type MoneyActs = {
 	category_save: { input: MoneyCategoryInput };
 	category_remove: { input: MoneyCategoryRemoveInput };
 	rename_account: { input: MoneyRenameInput };
+	rename_group: { input: MoneyRenameInput };
 	password_save: { input: MoneyPasswordSaveInput };
 	password_remove: { input: MoneyIdInput };
 	statement_remove: { input: MoneyIdInput };
@@ -649,4 +705,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "a4b0c3f66516";
+export const CONTRACT = "0199769159d1";

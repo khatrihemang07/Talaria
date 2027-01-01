@@ -102,6 +102,8 @@ export const money = defineModule<MoneyData>({
     balancesOf: '',
     analysis: null,
     analysisOf: '',
+    account: null,
+    accountOf: '',
   },
   queried: true,
   load,

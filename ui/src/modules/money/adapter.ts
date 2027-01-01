@@ -3,6 +3,7 @@
 import { ApiError } from '../../lib/client/client';
 import type { Query } from '../query';
 import type {
+  MoneyAccountPage,
   MoneyActs,
   MoneyAnalysis,
   MoneyBalances,
@@ -11,21 +12,24 @@ import type {
   MoneyOverview,
   MoneyQueries,
 } from './types';
-import { analysisInput, listInput, monthEnd, overviewInput, type View, viewOf } from './view';
+import { accountInput, analysisInput, jumpOf, listInput, type View, viewOf } from './view';
 
 export type MoneyData = {
   overview: MoneyOverview | null;
-  /** The pages of the list asked for, where the list is what is shown. */
+  /** The pages of the list asked for, where a list is shown. */
   list: MoneyList | null;
-  /** What `list` was asked with. */
+  /** What `list` was asked with: see `listKey`. */
   asked: string;
   monthly: MoneyMonthly | null;
   balances: MoneyBalances | null;
-  /** The day `balances` was wanted for. */
+  /** The day `balances` was wanted for, nothing for today. */
   balancesOf: string;
   analysis: MoneyAnalysis | null;
   /** What `analysis` was asked with. */
   analysisOf: string;
+  /** The page of one account or group, where one is open, and what it was asked with. */
+  account: MoneyAccountPage | null;
+  accountOf: string;
 };
 
 export const ask = <K extends keyof MoneyQueries>(
@@ -54,39 +58,40 @@ async function orElse<K extends keyof MoneyQueries>(
   }
 }
 
-async function list(query: Query, view: View, shown: string | undefined, pages: number) {
-  const input = listInput(view, shown);
-  const plain = shown ? { month: shown } : {};
-  let used = input;
-  const first = await ask(query, 'transactions', input).catch((error) => {
+/** A list and where it starts. More pages either way are the same list. */
+export const listKey = (view: View) => JSON.stringify([listInput(view), view.at ?? null]);
+
+async function list(query: Query, view: View, pages: number) {
+  let used = listInput(view);
+  const after = jumpOf(view);
+  const first = await ask(query, 'transactions', after ? { ...used, after } : used).catch((error) => {
     if (!(error instanceof ApiError) || error.code !== 'validation') throw error;
+    const plain = used.account && view.place === 'accounts' ? { account: used.account } : {};
+    if (JSON.stringify(plain) === JSON.stringify(used) && !after) throw error;
     used = plain;
-    if (JSON.stringify(plain) === JSON.stringify(input)) throw error;
     return ask(query, 'transactions', plain);
   });
   const days = [...first.days];
-  let next = first.next;
+  let { next, prev } = first;
   for (let n = 1; n < pages && next; n++) {
     const page = await ask(query, 'transactions', { ...used, after: next });
     days.push(...page.days);
     next = page.next;
   }
-  return { list: { ...first, days, next }, asked: JSON.stringify(input) };
+  for (let n = 0; n < (view.up ?? 0) && prev; n++) {
+    const page = await ask(query, 'transactions', { ...used, before: prev });
+    days.unshift(...page.days);
+    prev = page.prev;
+  }
+  return { list: { ...first, days, next, prev }, asked: listKey(view) };
 }
 
-/** The day Balances shows: the one chosen, else the last of the month on Overview. */
-export const dayWanted = (view: View, shown: string | undefined) =>
-  view.day ?? (shown ? monthEnd(shown) : '');
-
-async function balances(query: Query, view: View, shown: string | undefined) {
-  const day = dayWanted(view, shown);
-  let got = await orElse(query, 'balances', day ? { day } : {}, {});
-  // The month still running ends ahead of today.
-  if (!view.day && got.day > got.today) got = await ask(query, 'balances', { day: got.today });
-  return { balances: got, balancesOf: day };
+async function balances(query: Query, view: View) {
+  const day = view.day ?? '';
+  return { balances: await orElse(query, 'balances', day ? { day } : {}, {}), balancesOf: day };
 }
 
-/** Analysis and what goes out every month, neither of which waits for the overview. */
+/** Analysis and what goes out every month. */
 async function analyse(query: Query, view: View) {
   const input = analysisInput(view);
   // An account chosen for the balance may have gone since: Net balance then takes its place.
@@ -95,32 +100,30 @@ async function analyse(query: Query, view: View) {
   return { analysis, monthly, analysisOf: JSON.stringify(input) };
 }
 
-/** The month the overview showed last with none chosen: what it will most likely show again. */
-let newest: string | undefined;
+/** An account's page. One that has gone leaves it empty, and the screen goes back to Accounts. */
+async function account(query: Query, view: View) {
+  const input = accountInput(view);
+  const gone = (error: unknown) => {
+    if (error instanceof ApiError && error.code === 'not_found') return null;
+    throw error;
+  };
+  const page = await orElse(query, 'account', input, { id: input.id }).catch(gone);
+  return { account: page, accountOf: JSON.stringify(input) };
+}
 
 export async function load(
   query: Query,
   given: { filter: string; pages: number; state?: unknown } = { filter: '', pages: 1 },
 ): Promise<MoneyData> {
   const view = viewOf(given.state);
-  const asking = orElse(query, 'overview', overviewInput(view), {});
-  // The list and the balances are asked for beside the overview where their month or day can
-  // be told beforehand.
-  const guess = view.month ?? newest;
-  const told = !!view.search || view.tmonth !== undefined || !!guess;
-  const early =
-    view.place === 'transactions' && told ? list(query, view, guess, given.pages) : null;
-  const sooner =
-    view.place === 'balances' && (view.day || guess) ? balances(query, view, guess) : null;
-  const analysing = view.place === 'analysis' ? analyse(query, view) : null;
-  // Looked at below, unless the overview fails first.
-  early?.catch(() => {});
-  sooner?.catch(() => {});
-  analysing?.catch(() => {});
-  const overview = await asking;
-  const shown = overview.month?.month;
-  if (!view.month) newest = shown;
-  const data: MoneyData = {
+  const inside = view.place === 'accounts' && !!view.open;
+  const parts: Promise<Partial<MoneyData>>[] = [];
+  if (view.place === 'analysis') parts.push(analyse(query, view));
+  if (view.place === 'transactions' || inside) parts.push(list(query, view, given.pages));
+  if (inside) parts.push(account(query, view));
+  else if (view.place === 'accounts') parts.push(balances(query, view));
+  const [overview, ...got] = await Promise.all([ask(query, 'overview', null), ...parts]);
+  const nothing: MoneyData = {
     overview,
     list: null,
     asked: '',
@@ -129,16 +132,10 @@ export async function load(
     balancesOf: '',
     analysis: null,
     analysisOf: '',
+    account: null,
+    accountOf: '',
   };
-  if (view.place === 'transactions') {
-    // A guess that turned out another question is asked again, so that the two agree.
-    const same = JSON.stringify(listInput(view, guess)) === JSON.stringify(listInput(view, shown));
-    Object.assign(data, await ((same && early) || list(query, view, shown, given.pages)));
-  } else if (view.place === 'balances') {
-    const same = dayWanted(view, guess) === dayWanted(view, shown);
-    Object.assign(data, await ((same && sooner) || balances(query, view, shown)));
-  } else if (analysing) Object.assign(data, await analysing);
-  return data;
+  return Object.assign(nothing, ...got) as MoneyData;
 }
 
 export const act = <K extends keyof MoneyActs>(name: K, input: MoneyActs[K]['input']) => ({

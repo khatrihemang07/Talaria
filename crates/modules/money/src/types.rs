@@ -8,13 +8,14 @@ use specta_typescript::Number;
 
 /// Query names, inputs and results.
 pub const QUERIES: &[(&str, &str, &str)] = &[
-    ("overview", "MoneyOverviewInput", "MoneyOverview"),
+    ("overview", "null", "MoneyOverview"),
     ("transactions", "MoneyListInput", "MoneyList"),
     ("transaction", "MoneyIdInput", "MoneyTransaction"),
     ("payee", "MoneyIdInput", "MoneyPayee"),
     ("monthly", "null", "MoneyMonthly"),
     ("balances", "MoneyBalancesInput", "MoneyBalances"),
     ("analysis", "MoneyAnalysisInput", "MoneyAnalysis"),
+    ("account", "MoneyAccountInput", "MoneyAccountPage"),
     ("who", "null", "MoneyWho"),
     ("stop", "MoneyIdInput", "MoneyStop"),
     ("holdings", "null", "MoneyHoldings"),
@@ -37,6 +38,7 @@ pub const ACTS: &[(&str, &str)] = &[
     ("category_save", "MoneyCategoryInput"),
     ("category_remove", "MoneyCategoryRemoveInput"),
     ("rename_account", "MoneyRenameInput"),
+    ("rename_group", "MoneyRenameInput"),
     ("password_save", "MoneyPasswordSaveInput"),
     ("password_remove", "MoneyIdInput"),
     ("statement_remove", "MoneyIdInput"),
@@ -48,7 +50,6 @@ pub const ACTS: &[(&str, &str)] = &[
 /// Registers every type.
 pub fn types(types: Types) -> Types {
     types
-        .register::<MoneyOverviewInput>()
         .register::<MoneyOverview>()
         .register::<MoneyListInput>()
         .register::<MoneyList>()
@@ -66,6 +67,8 @@ pub fn types(types: Types) -> Types {
         .register::<MoneyBalances>()
         .register::<MoneyAnalysisInput>()
         .register::<MoneyAnalysis>()
+        .register::<MoneyAccountInput>()
+        .register::<MoneyAccountPage>()
         .register::<MoneyPasswordInput>()
         .register::<MoneyAcceptInput>()
         .register::<MoneyCategoriseInput>()
@@ -133,7 +136,7 @@ pub(crate) struct MoneyCategory {
     pub name: String,
     pub colour: MoneyColour,
     pub icon: MoneyIcon,
-    /// Counts as spent. Loans and Investments do not, unless the user says so.
+    /// Counts as spent, as every category does unless the user says otherwise.
     pub counts: bool,
 }
 
@@ -182,6 +185,10 @@ pub(crate) struct MoneyRow {
     pub category: Option<String>,
     /// The account's name.
     pub account: String,
+    pub account_id: String,
+    /// What the account held or owed right after it, where a statement printed that. None on a
+    /// card, whose bills print no balance for each payment.
+    pub balance: Option<MoneyDayBalance>,
     /// ₹200 or less, out, to a payee nobody placed: these fold into one row of the day.
     pub small: bool,
     pub monthly: bool,
@@ -249,17 +256,6 @@ pub(crate) enum MoneyMonthState {
 
 // ---------- overview ----------
 
-#[derive(Debug, Deserialize, Type)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct MoneyOverviewInput {
-    /// The month to show. The latest open one when absent, else the latest with anything in it.
-    #[specta(optional)]
-    pub month: Option<String>,
-    /// The last month of the 12 columns. Now when absent.
-    #[specta(optional)]
-    pub until: Option<String>,
-}
-
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyOverview {
@@ -276,16 +272,10 @@ pub(crate) struct MoneyOverview {
     pub stops: Vec<MoneyStopRow>,
     /// In the user's order, Not sorted last.
     pub categories: Vec<MoneyCategory>,
+    /// In the order the account filter lists them: bank accounts, cards, loans.
     pub accounts: Vec<MoneyAccountName>,
-    /// None while empty.
-    pub month: Option<MoneyMonth>,
-    /// Twelve, oldest first.
-    pub columns: Vec<MoneyStack>,
-    /// `until` for the arrows, where there is anything to see.
-    pub earlier: Option<String>,
-    pub later: Option<String>,
-    /// Every month with anything in it, newest first, for the month filter.
-    pub months: Vec<String>,
+    /// Accounts of one bank and kind, where there are two or more.
+    pub groups: Vec<MoneyGroupName>,
     pub who: MoneyWhoStrip,
 }
 
@@ -337,76 +327,14 @@ pub(crate) struct MoneyAccountName {
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct MoneyMonth {
-    pub month: String,
-    pub state: MoneyMonthState,
-    /// How far it goes. An open month names the cards behind, such as "Harbour Card up to 17
-    /// November"; a partly one says "Statements up to" or "Cards up to" a day. None when
-    /// everything is in.
-    pub cover: Option<String>,
-    #[specta(type = Number)]
-    pub spent: i64,
-    /// `spent` less a usual month. None when it cannot be compared.
-    #[specta(type = Option<Number>)]
-    pub change: Option<i64>,
-    /// One sentence on what changed, such as "₹13,568 more than usual, mostly Shopping."
-    pub sentence: String,
-    /// Those with anything in them, largest first, that count as spent. They add up to `spent`.
-    pub categories: Vec<MoneyShare>,
-    /// Loans, Investments and any other that does not count, in the user's order.
-    pub beside: Vec<MoneyShare>,
-    #[specta(type = Number)]
-    pub money_in: i64,
-    pub money_in_columns: Vec<MoneyColumn>,
-    /// Net balance at the end of the month. None where no bank account has a balance.
-    pub net: Option<MoneyNetTile>,
-    pub transactions: u32,
-    /// The largest payments out that count as spent, at most five.
-    pub largest: Vec<MoneyRow>,
-    /// What repeats, seen in this month first, at most five.
-    pub monthly: Vec<MoneyMonthlySeen>,
-    /// Of the `monthly_of`, how many were paid in this month.
-    pub monthly_seen: u32,
-    pub monthly_of: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct MoneyShare {
-    pub category: String,
-    /// Net of refunds, so it can be below zero.
-    #[specta(type = Number)]
-    pub amount: i64,
-    pub payments: u32,
-    #[specta(type = Option<Number>)]
-    pub change: Option<i64>,
-    /// The same 12 months as the chart. Filled for `beside` only.
-    pub columns: Vec<MoneyColumn>,
-}
-
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct MoneyMonthlySeen {
-    pub face: MoneyFace,
-    pub category: Option<String>,
-    #[specta(type = Number)]
-    pub amount: i64,
-    pub seen: bool,
-}
-
-/// One column of the main chart.
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct MoneyStack {
-    pub month: String,
-    pub state: MoneyMonthState,
-    #[specta(type = Number)]
-    pub spent: i64,
-    /// In the user's order. Only those above zero.
-    pub parts: Vec<MoneyPart>,
-    /// What was usual before this month. None when it cannot be said.
-    #[specta(type = Option<Number>)]
-    pub usual: Option<i64>,
+pub(crate) struct MoneyGroupName {
+    /// Taken wherever an account's id is: by `transactions`, `analysis` and `account`.
+    pub id: String,
+    /// Such as "Harbour Credit Cards", or what the user called it.
+    pub name: String,
+    pub kind: MoneyAccountKind,
+    /// The ids of its accounts.
+    pub accounts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -439,16 +367,14 @@ pub(crate) enum MoneyDirection {
 #[derive(Debug, Default, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MoneyListInput {
-    /// All months when absent.
-    #[specta(optional)]
-    pub month: Option<String>,
-    /// First and last day, both included, in place of a month. Either may stand alone.
+    /// First and last day, both included. Either may stand alone; without them every day is listed.
     #[specta(optional)]
     pub from: Option<String>,
     #[specta(optional)]
     pub to: Option<String>,
     #[specta(optional)]
     pub category: Option<String>,
+    /// An account or a group.
     #[specta(optional)]
     pub account: Option<String>,
     /// `out` includes refunds, so it agrees with the category's amount. Neither has transfers.
@@ -459,9 +385,14 @@ pub(crate) struct MoneyListInput {
     /// Words in the payee, the note, the account, the category or what was printed, or an amount.
     #[specta(optional)]
     pub search: Option<String>,
-    /// `next` of the page before.
+    /// `next` of a page: the days before this one. Any day does, so that the first day of the
+    /// month after one jumps to that month's newest.
     #[specta(optional)]
     pub after: Option<String>,
+    /// `prev` of a page: the nearest page of days after this one, newest first as always. Not
+    /// together with `after`.
+    #[specta(optional)]
+    pub before: Option<String>,
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -476,7 +407,25 @@ pub(crate) struct MoneyList {
     pub money_in: i64,
     /// Newest first, whole days, about 100 rows to a page.
     pub days: Vec<MoneyDay>,
+    /// `after` for the days before these, where there are any.
     pub next: Option<String>,
+    /// `before` for the days after these, where there are any.
+    pub prev: Option<String>,
+    /// Every month with anything asked for in it, newest first, whatever page this is.
+    pub months: Vec<MoneyListMonth>,
+}
+
+/// What the month bar says, of what was asked for.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyListMonth {
+    pub month: String,
+    pub count: u32,
+    /// In categories that count as spent, less refunds.
+    #[specta(type = Number)]
+    pub spent: i64,
+    #[specta(type = Number)]
+    pub money_in: i64,
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -489,10 +438,10 @@ pub(crate) struct MoneyDay {
     #[specta(type = Number)]
     pub money_in: i64,
     /// What the account held or owed at the end of the day, where the list is of one account and
-    /// nothing else narrows it but the month or days. None for a card that shares its bill.
+    /// nothing else narrows it but the days. None for a card that shares its bill.
     pub balance: Option<MoneyDayBalance>,
     /// Net balance at the end of the day, where no account is asked for and nothing else narrows
-    /// the list but the month or days. None where it is not known. Never beside `balance`.
+    /// the list but the days. None where it is not known. Never beside `balance`.
     pub net: Option<MoneyPoint>,
     pub rows: Vec<MoneyRow>,
 }
@@ -733,26 +682,10 @@ pub(crate) struct MoneyStopLine {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyHoldings {
     pub reader: MoneyReader,
-    pub accounts: Vec<MoneyAccount>,
     /// Newest period first.
     pub statements: Vec<MoneyStatement>,
     pub passwords: Vec<MoneySavedPassword>,
     pub categories: Vec<MoneyCategoryUse>,
-}
-
-#[derive(Debug, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct MoneyAccount {
-    pub id: String,
-    pub name: String,
-    pub kind: MoneyAccountKind,
-    pub ending: Option<String>,
-    pub transactions: u32,
-    /// The first and last day covered without a gap up to now, and the days missing before it.
-    pub from: Option<String>,
-    pub to: Option<String>,
-    /// Such as "Nothing for March 2026".
-    pub gap: Option<String>,
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -975,7 +908,7 @@ pub(crate) struct MoneyPlaceInput {
 #[serde(deny_unknown_fields)]
 pub(crate) struct MoneyRenameInput {
     pub id: String,
-    /// Empty brings back a payee's own name.
+    /// Empty brings back a payee's or a group's own name. An account must have one.
     pub name: String,
 }
 
@@ -1029,24 +962,10 @@ pub(crate) struct MoneyDayBalance {
     pub worked_out: bool,
 }
 
-/// The tile on the overview.
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct MoneyNetTile {
-    /// The last day of the month shown.
-    pub day: String,
-    #[specta(type = Number)]
-    pub amount: i64,
-    /// An account is behind, or left out as nothing is known of it yet.
-    pub incomplete: bool,
-    /// The same 12 months as the chart, each at its last day. `partly` where incomplete.
-    pub columns: Vec<MoneyColumn>,
-}
-
 #[derive(Debug, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MoneyBalancesInput {
-    /// The last day of the latest open month when absent.
+    /// Today when absent.
     #[specta(optional)]
     pub day: Option<String>,
 }
@@ -1076,13 +995,56 @@ pub(crate) struct MoneyBalances {
     /// The same of cards: no statement this far back, no bill amount printed, or a card that
     /// left a shared bill and has no bill of its own yet.
     pub unknown_cards: Vec<String>,
-    pub bank: Vec<MoneyBalance>,
-    /// One for each card bill, however many cards it lists.
-    pub cards: Vec<MoneyBalance>,
+    pub bank: Vec<MoneyHolding>,
+    pub cards: Vec<MoneyHolding>,
     /// Never in net.
-    pub loans: Vec<MoneyBalance>,
-    /// Bank accounts and cards whose statements stopped more than 60 days before. Not in net.
-    pub old: Vec<MoneyBalance>,
+    pub loans: Vec<MoneyHolding>,
+    /// Those of which every account's statements stopped more than 60 days before. Not in net.
+    pub old: Vec<MoneyHolding>,
+    /// Net balance at each of the twelve month ends before the day, and on the day. Oldest first.
+    pub course: Vec<MoneyPoint>,
+}
+
+/// One row of Accounts: an account alone of its bank and kind, or a group of them.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyHolding {
+    /// An account's id, or a group's.
+    pub id: String,
+    pub name: String,
+    pub kind: MoneyAccountKind,
+    pub group: bool,
+    /// Those not long silent. One where it is no group.
+    pub accounts: Vec<MoneyMember>,
+    /// Members of a group whose statements stopped more than 60 days before.
+    pub older: Vec<MoneyMember>,
+    /// An amount for each bank account, loan or card bill in it. Several cards may share a bill,
+    /// and one group may have several bills.
+    pub lines: Vec<MoneyBalance>,
+    /// The sum of `lines`. None where nothing is known.
+    pub balance: Option<MoneyDayBalance>,
+    /// The earliest day any of `lines` is known for, where that is before the day asked for.
+    pub as_of: Option<String>,
+    /// What it held or owed on the days of `course`, for its small line.
+    #[specta(type = Vec<Option<Number>>)]
+    pub course: Vec<Option<i64>>,
+}
+
+/// One account, and how far its statements go.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyMember {
+    pub id: String,
+    pub name: String,
+    pub kind: MoneyAccountKind,
+    /// The last digits, where printed.
+    pub ending: Option<String>,
+    pub transactions: u32,
+    /// The first and last day any statement covers.
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// Such as "Nothing for March 2026".
+    pub gap: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -1102,11 +1064,15 @@ pub(crate) struct MoneyBalance {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum MoneyPeriodKind {
+    /// So far.
+    ThisMonth,
+    LastMonth,
+    /// So many whole months, and this month so far.
     Three,
     Six,
     Twelve,
-    /// April to March.
-    Year,
+    /// Everything there is, up to today. Offered on an account's page.
+    All,
     Custom,
 }
 
@@ -1121,14 +1087,14 @@ pub(crate) struct MoneySpan {
 #[derive(Debug, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MoneyAnalysisInput {
-    /// Six months when absent.
+    /// This month when absent.
     #[specta(optional)]
     pub kind: Option<MoneyPeriodKind>,
-    /// Needed for `custom`. Otherwise the one that ends with the latest open month when absent;
-    /// a financial year then ends with that month too.
+    /// Needed for `custom`. Of the others, the one an arrow went to; the one that ends today when
+    /// absent.
     #[specta(optional)]
     pub span: Option<MoneySpan>,
-    /// Whose balance over time: an `id` of `choices`. Net balance when absent.
+    /// Whose balance over time: an `id` of `choices`, or a group's. Net balance when absent.
     #[specta(optional)]
     pub account: Option<String>,
 }
@@ -1138,12 +1104,17 @@ pub(crate) struct MoneyAnalysisInput {
 pub(crate) struct MoneyAnalysis {
     pub kind: MoneyPeriodKind,
     pub span: MoneySpan,
-    /// The one before and after of the same length, for the arrows. `later` never reaches past
-    /// the last month with anything in it.
+    /// For the arrows: as many whole months just before or after, or days for days of the user's
+    /// own. `later` never reaches past today: one that would is the usual one again.
     pub earlier: Option<MoneySpan>,
     pub later: Option<MoneySpan>,
-    /// What categories are compared with. None where statements do not cover both.
+    /// What `before` and the changes are of. None where `pace` is there, which compares with usual,
+    /// or where statements do not cover both. It has the same shape, whole months earlier.
     pub compared: Option<MoneySpan>,
+    /// How a single month goes. None for any other period.
+    pub pace: Option<MoneyPace>,
+    /// How far a single month goes, such as "Statements up to 28 December". None when all is in.
+    pub cover: Option<String>,
     /// Oldest first. The first and last may be part of a month.
     pub months: Vec<MoneyFlow>,
     pub total: MoneyFlow,
@@ -1163,13 +1134,39 @@ pub(crate) struct MoneyAnalysis {
     /// The course of each of `choices`, in that order. One with no amount known on any of the
     /// days, or only of long before, is left out.
     pub accounts: Vec<MoneyCourse>,
-    /// Those that count as spent, largest first.
+    /// Those that count as spent, largest first. They add up to `total.spent`.
     pub categories: Vec<MoneyCompared>,
+    /// Those the user said do not count.
+    pub uncounted: Vec<MoneyCompared>,
     /// Paid the most in categories that count as spent, at most ten.
     pub payees: Vec<MoneyPaid>,
+    /// The largest single payments that count as spent, at most five.
+    pub largest: Vec<MoneyRow>,
 }
 
-/// left = in - spent - beside, and left = aside + stayed.
+/// What was spent by each day of a month, against a usual one: the average of up to six open
+/// months before it, from three on.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyPace {
+    pub month: String,
+    /// The last day of the month that everything is known for: today, the month's last, or where
+    /// the bank account furthest behind ends. None where that is before the month.
+    pub to: Option<String>,
+    /// Spent up to and with each day, from the 1st to `to`.
+    #[specta(type = Vec<Number>)]
+    pub spent: Vec<i64>,
+    /// The same of a usual month, for every day of this one. Empty where there is none yet.
+    #[specta(type = Vec<Number>)]
+    pub usual: Vec<i64>,
+    /// Spent by `to` less what is usual by then.
+    #[specta(type = Option<Number>)]
+    pub change: Option<i64>,
+    /// Such as "₹16,750 less than usual by the 26th, mostly Shopping."
+    pub sentence: String,
+}
+
+/// left = in - spent.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyFlow {
@@ -1180,18 +1177,11 @@ pub(crate) struct MoneyFlow {
     pub money_in: i64,
     #[specta(type = Number)]
     pub spent: i64,
-    /// What was paid towards loans and in any other category that does not count as spent, less
-    /// refunds. Investments are not in it: they are `aside`.
-    #[specta(type = Number)]
-    pub beside: i64,
     /// Below zero where more went out than came in.
     #[specta(type = Number)]
     pub left: i64,
-    /// Put into Investments, unless the user counts that as spent.
-    #[specta(type = Number)]
-    pub aside: i64,
-    #[specta(type = Number)]
-    pub stayed: i64,
+    /// What `spent` is made of, in the user's order. Only those above zero.
+    pub parts: Vec<MoneyPart>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -1242,7 +1232,7 @@ pub(crate) struct MoneyCompared {
     #[specta(type = Number)]
     pub amount: i64,
     pub payments: u32,
-    /// `amount` less that of the span compared with.
+    /// `amount` less that of `compared`, or less what is usual by the same day where there is a `pace`.
     #[specta(type = Option<Number>)]
     pub change: Option<i64>,
     /// Its amount in each of the analysis's `months`, in the same order.
@@ -1259,4 +1249,136 @@ pub(crate) struct MoneyPaid {
     #[specta(type = Number)]
     pub amount: i64,
     pub payments: u32,
+}
+
+// ---------- one account ----------
+
+#[derive(Debug, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MoneyAccountInput {
+    /// An account's id, or a group's.
+    pub id: String,
+    /// Twelve months when absent.
+    #[specta(optional)]
+    pub kind: Option<MoneyPeriodKind>,
+    /// As in [`MoneyAnalysisInput`].
+    #[specta(optional)]
+    pub span: Option<MoneySpan>,
+}
+
+/// An account or a group: what it holds now, and its patterns over a period. Its transactions are
+/// in `transactions`.
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyAccountPage {
+    /// As on Accounts today, whatever the period. For a card on a shared bill, `lines` has the whole
+    /// bill, and so has `balance`.
+    pub holding: MoneyHolding,
+    /// The names of the other cards on the newest bill of a single card.
+    pub shared_with: Vec<String>,
+    /// The group it is in.
+    pub within: Option<MoneyGroupName>,
+    pub today: String,
+    pub kind: MoneyPeriodKind,
+    pub span: MoneySpan,
+    pub earlier: Option<MoneySpan>,
+    pub later: Option<MoneySpan>,
+    /// The course of its balance, by the rules of `balance` in [`MoneyAnalysis`].
+    pub course: Vec<MoneyPoint>,
+    /// Oldest first, at most the newest twelve of the period.
+    pub months: Vec<MoneyAccountMonth>,
+    /// The average of the whole months among `months`. None with fewer than two.
+    pub average: Option<MoneyAverage>,
+    /// What was spent from it, largest first, at most six, with the rest as the last when more.
+    pub categories: Vec<MoneyPaidFor>,
+    /// Who was paid the most from it, at most five.
+    pub payees: Vec<MoneyPaid>,
+    /// What repeats on it, both ways, by the day of the month.
+    pub repeats: Vec<MoneyRepeat>,
+    /// Banks: the lowest close of each month of the period, newest first, at most six.
+    pub lowest: Vec<MoneyLowest>,
+    /// Cards: the bills of the period, newest first, at most twelve.
+    pub bills: Vec<MoneyBill>,
+}
+
+/// Loans' months are what was paid towards them as `own_in`.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyAccountMonth {
+    pub month: String,
+    /// The period or the statements have only part of it.
+    pub part: bool,
+    /// Money in, less nothing. Refunds lower `money_out`.
+    #[specta(type = Number)]
+    pub money_in: i64,
+    #[specta(type = Number)]
+    pub money_out: i64,
+    /// Moved from and to the user's other accounts, card bills included. In neither of the two.
+    #[specta(type = Number)]
+    pub own_in: i64,
+    #[specta(type = Number)]
+    pub own_out: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyAverage {
+    #[specta(type = Number)]
+    pub money_in: i64,
+    #[specta(type = Number)]
+    pub money_out: i64,
+    #[specta(type = Number)]
+    pub own_in: i64,
+    #[specta(type = Number)]
+    pub own_out: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyPaidFor {
+    /// None for all the rest together.
+    pub category: Option<String>,
+    #[specta(type = Number)]
+    pub amount: i64,
+    pub payments: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyRepeat {
+    pub face: MoneyFace,
+    pub category: Option<String>,
+    /// The latest amount.
+    #[specta(type = Number)]
+    pub amount: i64,
+    pub incoming: bool,
+    /// Such as "Around the 3rd".
+    pub day: String,
+    /// It came this month.
+    pub seen: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyLowest {
+    pub month: String,
+    pub day: String,
+    #[specta(type = Number)]
+    pub amount: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyBill {
+    /// Its last day.
+    pub day: String,
+    /// The names of the cards it lists.
+    pub cards: Vec<String>,
+    #[specta(type = Number)]
+    pub amount: i64,
+    /// What its cards received after it, before the next bill.
+    #[specta(type = Number)]
+    pub paid: i64,
+    /// The day `paid` reached `amount`. None while it has not.
+    pub paid_on: Option<String>,
 }

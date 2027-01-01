@@ -1,8 +1,6 @@
 /** Getting from one part of Transactions to another. */
 import { tick } from 'svelte';
 import type { ScreenHost } from '../../lib/modules/types';
-import Choices from './Choices.svelte';
-import type { MoneyBalance } from './types';
 import { EVERYTHING, type Place, type View, viewOf } from './view';
 
 export const SELECTED = 'money:selected';
@@ -16,7 +14,7 @@ export const PRESSED = 'money:pressed';
 /** The list is to take the keyboard once it is there. */
 export const INTO_LIST = 'money:into-list';
 
-/** Another payment to show: `card` names the account whose own list alone has it. */
+/** Another payment to show: `card` is the id of the account whose own list alone has it. */
 export type Other = { id: string; date: string; card?: string };
 
 /** `onclickcapture` of a place: remembers what was pressed, for Back to return to. */
@@ -73,32 +71,22 @@ export function focusPlace() {
   });
 }
 
-/** One account's list up to a day, asking which card where several share the amount. */
-export function openAccount(
-  host: ScreenHost,
-  line: MoneyBalance,
-  day: string,
-  anchor: Element | null,
-) {
-  const go = (account: string) => showList(host, { account, tmonth: '', tto: day });
-  if (line.accounts.length === 1) return go(line.accounts[0]!.id);
-  const options = line.accounts.map((a, i) => ({
-    value: a.id,
-    label: line.endings[i] ? `${a.name} ·· ${line.endings[i]}` : a.name,
-  }));
-  const props = { title: 'Which card', options, value: '', choose: go };
-  host.panel({ kind: 'menu', label: 'Which card', component: Choices, props }, anchor);
-}
+/** The page of an account or a group, with its list as it first is. */
+export const openAccount = (host: ScreenHost, id: string) =>
+  goTo(host, 'accounts', { ...EVERYTHING, open: id, aperiod: undefined, aspan: undefined });
+/** Accounts as they stood on a day. */
+export const openDay = (host: ScreenHost, day: string) =>
+  goTo(host, 'accounts', { day, open: undefined });
 
 /** The list, showing only what is asked for. */
 export function showList(host: ScreenHost, what: Partial<View> = {}) {
   const from = leaving(host, 'transactions');
   host.setDraft(INTO_LIST, 'yes');
-  host.setView({ ...from, place: 'transactions', ...EVERYTHING, tmonth: undefined, ...what });
+  host.setView({ ...from, place: 'transactions', ...EVERYTHING, ...what });
   top();
 }
 export const showPayee = (host: ScreenHost, payee: string, name: string) =>
-  showList(host, { payee, tmonth: '', payeeName: name });
+  showList(host, { payee, payeeName: name });
 
 /** Back where a press led from, which goes back down once it is read again. */
 export function goBack(host: ScreenHost, place: Place) {
