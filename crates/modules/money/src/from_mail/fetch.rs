@@ -382,9 +382,9 @@ impl Run {
         true
     }
 
-    /// Looks for senders among the latest mails only, and quietly: nothing is under way that
-    /// the user asked for.
+    /// Looks for senders among the latest mails only.
     fn newcomers(&self) -> bool {
+        self.busy(MoneyMailBusy::Newcomers);
         let job = Job::Newcomers;
         let now = (self.setup.clock.now)();
         let since = self.with(|inner| {

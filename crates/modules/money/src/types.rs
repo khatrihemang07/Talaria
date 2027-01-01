@@ -812,6 +812,8 @@ pub(crate) struct MoneyMail {
 pub(crate) enum MoneyMailBusy {
     Finding,
     Fetching,
+    /// Only the search for new senders is left.
+    Newcomers,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

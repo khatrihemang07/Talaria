@@ -60,6 +60,8 @@ struct Giver {
     hold: Arc<AtomicBool>,
     /// The same of asks for mails.
     hold_mails: Arc<AtomicBool>,
+    /// And of asks for senders.
+    hold_senders: Arc<AtomicBool>,
     ctx: Arc<Mutex<Option<ModuleContext>>>,
 }
 
@@ -216,6 +218,7 @@ impl Module for Giver {
             let held = || match input["ask"].as_str() {
                 Some("file") => giver.hold.load(Ordering::SeqCst),
                 Some("mails") => giver.hold_mails.load(Ordering::SeqCst),
+                Some("senders") => giver.hold_senders.load(Ordering::SeqCst),
                 _ => false,
             };
             while held() && Instant::now() < end {
@@ -1259,6 +1262,19 @@ fn senders_that_are_on_are_looked_at_before_new_ones_are_searched_for() {
             &giver.given.lock().unwrap().asked[before..]
         );
     }
+}
+
+#[test]
+fn it_says_that_new_senders_are_being_searched_for() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    tell(&giver);
+    w.until("said", || mail(&w)["busy"] == "newcomers");
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    w.until("over", || mail(&w)["busy"].is_null());
 }
 
 #[test]
