@@ -7,7 +7,7 @@ export const BACK: { value: MoneyBack; label: string }[] = [
   { value: 'new', label: 'Only new ones' },
   { value: 'three', label: '3 months' },
   { value: 'six', label: '6 months' },
-  { value: 'all', label: 'Everything' },
+  { value: 'all', label: 'All time' },
 ];
 
 export const backSaid = (back: MoneyBack) => BACK.find((b) => b.value === back)!.label;

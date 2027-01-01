@@ -1811,28 +1811,84 @@ body.is-phone .group > .tx-mend {
 body.is-phone .tx-mailstate {
   padding: 12px 0;
 }
-.tx-sender .l small {
-  display: block;
+.tx-time {
+  font-variant-numeric: tabular-nums;
 }
-/* A sender found by itself: said in a word, under the address that still leads. */
-.tx-sender .l small.tx-new {
+/* A sender: two lines, the whole row opens it, the switch stands apart. */
+.set.tx-sender {
+  padding: 0;
+}
+.tx-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 12px;
+  min-height: 58px;
+  padding: 8px 0;
+  text-align: left;
+  border-radius: 8px;
+}
+.tx-open:focus-visible {
+  outline-offset: -2px;
+}
+.tx-open .chev {
+  display: flex;
+  color: var(--text2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tx-open:hover .chev {
+    color: var(--text);
+  }
+}
+.tx-sender .tx-new {
   font-weight: 650;
   color: var(--at);
 }
-.group > .tx-sender + .tx-far,
-details > .tx-sender + .tx-far {
-  border-top: 0;
-}
-.tx-far {
-  padding-top: 0;
+.tx-rows > .set + .set,
+.tx-off > .set,
+.tx-folds,
+.tx-off + .tx-off {
+  border-top: 1px solid var(--line);
 }
 .tx-off summary {
   min-height: 44px;
   display: flex;
   align-items: center;
+  gap: 6px;
   cursor: pointer;
+  list-style: none;
   font-weight: 600;
   font-size: var(--fs2);
+}
+.tx-off summary::-webkit-details-marker {
+  display: none;
+}
+.tx-off summary svg {
+  width: 16px;
+  height: 16px;
+  color: var(--text2);
+}
+.tx-off[open] summary svg {
+  transform: rotate(90deg);
+}
+/* The rows reach the card's edges, and pad themselves. */
+body.is-phone .sbody .group > .tx-rows {
+  padding: 0;
+}
+body.is-phone .set.tx-sender {
+  flex-wrap: nowrap;
+  min-height: 66px;
+  padding-right: 14px;
+}
+body.is-phone .set.tx-sender .tx-open .l {
+  min-width: 0;
+}
+body.is-phone .tx-open {
+  min-height: 66px;
+  padding-left: 14px;
+  border-radius: 0;
 }
 body.is-phone .tx-off summary {
   padding: 0 14px;
@@ -2396,10 +2452,10 @@ body.is-phone .tx-who {
   flex: none;
 }
 /* Settings rows: the words, then the button. */
-:root[data-large] .tx-sets .set {
+:root[data-large] .tx-sets .set:not(.tx-sender) {
   flex-wrap: wrap;
 }
-:root[data-large] .tx-sets .set .l {
+:root[data-large] .tx-sets .set:not(.tx-sender) .l {
   flex: 1 1 100%;
 }
 .tx-pill.big {

@@ -45,8 +45,17 @@ const master = () =>
   within(settings()).getByRole('switch', { name: 'Get statements from Mail' }) as HTMLButtonElement;
 const senderRow = (address: string) =>
   within(settings()).getByText(address).closest<HTMLElement>('.tx-sender')!;
-/** The row below a sender's, where how far back is changed. */
-const farRow = (address: string) => senderRow(address).nextElementSibling as HTMLButtonElement;
+/** Opens a sender's window, as pressing its row does. */
+async function openSender(app: App, address: string) {
+  await app.user.click(within(senderRow(address)).getByRole('button', { name: /Last / }));
+  await waitFor(() => expect(within(dialog(address)).getByText('Latest subject')).toBeTruthy());
+  return dialog(address);
+}
+const picked = (window: HTMLElement) =>
+  within(window)
+    .getAllByRole('radio')
+    .find((r) => r.getAttribute('aria-checked') === 'true')
+    ?.textContent?.trim();
 const use = (address: string) =>
   within(settings()).getByRole('switch', { name: `Statements from ${address}` });
 
@@ -58,14 +67,15 @@ describe('the subpage while it is off', () => {
     await subpage({ money: {} });
     expect(master().getAttribute('aria-checked')).toBe('false');
     expect(text(settings())).toContain('Mail hands over the files');
-    expect(within(settings()).queryByRole('button', { name: 'Look again' })).toBeNull();
+    expect(within(settings()).queryByRole('button', { name: 'Find new senders' })).toBeNull();
     expect(text(settings())).not.toContain('@');
   });
 
   it('looks for senders once it is turned on', async () => {
     const app = await subpage({ money: { slow: true } });
     await app.user.click(master());
-    await waitFor(() => expect(text(settings())).toContain('Looking for senders'));
+    await waitFor(() => expect(text(settings())).toContain('Searching your mail for new senders'));
+    expect(text(settings())).toMatch(/\d s so far/);
     app.engine.money.settle();
     await waitFor(() => expect(senderRow('statements@harbourbank.example')).toBeTruthy());
   });
@@ -93,20 +103,43 @@ describe('the senders', () => {
 
   it('says nothing of waiting where nothing waits', async () => {
     await subpage({ money: { ...on('some').money, stops: [] } });
-    await waitFor(() => expect(text(settings())).toContain('Last looked at'));
+    await waitFor(() => expect(text(settings())).toContain('Last checked today'));
     expect(text(settings())).not.toContain('wait for you');
   });
 
-  it('shows each with its address first, how many, the newest subject and what has no file', async () => {
-    await subpage(on('some'));
+  it('shows each in two lines, the address first, and the rest in its window', async () => {
+    const app = await subpage(on('some'));
     const row = await waitFor(() => senderRow('cards@harbourbank.example'));
     // The address is what is approved, so no name stands above or over it.
     expect(row.querySelector('b')!.textContent).toBe('cards@harbourbank.example');
-    expect(text(row)).toContain('Harbour Cards');
-    expect(text(row)).toContain('24 mails, Jan 2024 to Dec 2026');
-    expect(text(row)).toContain('Card statement XXXX5310');
-    expect(text(row)).toContain('5 of these have only a link, no file.');
-    expect(text(settings())).toContain('Last looked at 09:00');
+    expect(text(row)).toContain('Last statement 2 Dec');
+    expect(text(row)).not.toContain('Harbour Cards');
+    expect(text(settings())).toContain('To decide (3)');
+    expect(text(settings())).toContain('Last checked today 09:00');
+    const window = await openSender(app, 'cards@harbourbank.example');
+    expect(text(window)).toContain('Harbour Cards');
+    expect(text(window)).toContain('24 mails');
+    expect(text(window)).toContain('Jan 2024 to Dec 2026');
+    expect(text(window)).toContain('Card statement XXXX5310');
+    expect(text(window)).toContain('5 of these have only a link, no file.');
+    expect(picked(window)).toBe('12 months');
+    expect(acts(app, 'mail_sender')).toEqual([]);
+  });
+
+  it('turns one on from its window, as far back as is picked there', async () => {
+    const app = await subpage(on('some'));
+    await waitFor(() => senderRow('cards@harbourbank.example'));
+    const window = await openSender(app, 'cards@harbourbank.example');
+    await app.user.click(within(window).getByRole('radio', { name: '6 months' }));
+    expect(acts(app, 'mail_sender')).toEqual([]);
+    await app.user.click(within(window).getByRole('button', { name: 'Turn on' }));
+    await waitFor(() =>
+      expect(acts(app, 'mail_sender')).toEqual([
+        { address: 'cards@harbourbank.example', on: true, back: 'six' },
+      ]),
+    );
+    await waitFor(() => expect(text(settings())).toContain('Approved senders (1)'));
+    expect(text(senderRow('cards@harbourbank.example'))).toContain('· 6 months');
   });
 
   it('lists one found by itself first and marks it New, until it is decided', async () => {
@@ -132,7 +165,7 @@ describe('the senders', () => {
     const choices = within(far())
       .getAllByRole('button')
       .map((b) => b.textContent?.trim());
-    expect(choices).toEqual(['12 months', 'Only new ones', '3 months', '6 months', 'Everything']);
+    expect(choices).toEqual(['12 months', 'Only new ones', '3 months', '6 months', 'All time']);
     expect(acts(app, 'mail_sender')).toEqual([]);
     expect(use('statements@harbourbank.example').getAttribute('aria-checked')).toBe('false');
     await app.user.click(within(far()).getByRole('button', { name: '12 months' }));
@@ -155,15 +188,12 @@ describe('the senders', () => {
     });
     app.engine.changed();
     await waitFor(() => expect(text(settings())).toContain('Fetching, 3 files left'));
-    await waitFor(() => expect(text(settings())).toContain('Last looked at 10:20'));
+    await waitFor(() => expect(text(settings())).toContain('Last checked today 10:20'));
     await settle();
-    expect(farRow('no-reply@northway.example').getAttribute('aria-label')).toBe(
-      'How far back: 3 months',
-    );
-    await app.user.click(farRow('no-reply@northway.example'));
-    await app.user.click(
-      within(dialog('How far back?')).getByRole('button', { name: 'Everything' }),
-    );
+    expect(text(senderRow('no-reply@northway.example'))).toContain('· 3 months');
+    const window = await openSender(app, 'no-reply@northway.example');
+    expect(picked(window)).toBe('3 months');
+    await app.user.click(within(window).getByRole('radio', { name: 'All time' }));
     await waitFor(() =>
       expect(acts(app, 'mail_sender').at(-1)).toMatchObject({ on: true, back: 'all' }),
     );
@@ -188,15 +218,33 @@ describe('the senders', () => {
     await subpage(on('many'));
     await waitFor(() => expect(text(settings())).toContain('Only links, no files (1)'));
     const row = senderRow('notice@pay.example');
-    expect(text(row)).toContain('there is nothing to fetch');
+    expect(text(row)).toContain('links only');
     expect(within(row).queryByRole('switch')).toBeNull();
   });
 
-  it('says when none were found, and looks again', async () => {
-    const app = await subpage(on('none'));
-    await waitFor(() => expect(text(settings())).toContain('No mails with statements were found.'));
-    await app.user.click(within(settings()).getByRole('button', { name: 'Look again' }));
+  it('checks now where one is approved, and searches for new senders', async () => {
+    const app = await subpage(on('some'));
+    const check = () => within(settings()).queryByRole('button', { name: 'Check now' });
+    await waitFor(() => senderRow('cards@harbourbank.example'));
+    expect(check()).toBeNull();
+    app.engine.money.act('mail_sender', {
+      address: 'cards@harbourbank.example',
+      on: true,
+      back: 'new',
+    });
+    app.engine.changed();
+    await waitFor(() => expect(check()).toBeTruthy());
+    await app.user.click(check()!);
+    await waitFor(() => expect(acts(app, 'mail_check')).toHaveLength(1));
+    await waitFor(() => expect(text(settings())).toContain('Last checked today 10:20'));
+    await settle();
+    await app.user.click(within(settings()).getByRole('button', { name: 'Find new senders' }));
     await waitFor(() => expect(acts(app, 'mail_find')).toHaveLength(1));
+  });
+
+  it('says when none were found', async () => {
+    await subpage(on('none'));
+    await waitFor(() => expect(text(settings())).toContain('No mails with statements were found.'));
   });
 
   it('says the trouble and leads to where it is mended', async () => {
@@ -272,11 +320,11 @@ describe('what the engine would refuse or say', () => {
     const app = await subpage(on('some'));
     to(app, 'no-reply@northway.example', 'three');
     app.engine.changed();
-    const back = () => farRow('no-reply@northway.example');
-    await waitFor(() => expect(back().getAttribute('aria-label')).toBe('How far back: 3 months'));
-    await app.user.click(back());
-    await app.user.click(within(dialog('How far back?')).getByRole('button', { name: '3 months' }));
-    expect(screen.queryByRole('dialog', { name: 'How far back?' })).toBeNull();
+    await waitFor(() =>
+      expect(text(senderRow('no-reply@northway.example'))).toContain('· 3 months'),
+    );
+    const window = await openSender(app, 'no-reply@northway.example');
+    await app.user.click(within(window).getByRole('radio', { name: '3 months' }));
     expect(acts(app, 'mail_sender')).toEqual([]);
   });
 
@@ -302,7 +350,7 @@ describe('what the engine would refuse or say', () => {
     await waitFor(() => expect(master().getAttribute('aria-checked')).toBe('false'));
     await settle();
     await app.user.click(master());
-    await waitFor(() => expect(text(settings())).toContain('Looking for senders'));
+    await waitFor(() => expect(text(settings())).toContain('Searching your mail for new senders'));
     app.engine.money.settle();
     await waitFor(() => expect(text(settings())).toContain('Looking for new statements'));
   });
@@ -334,12 +382,12 @@ describe('the line on Overview, once dismissed', () => {
 });
 
 describe('a settings row with a switch', () => {
-  it('is all target, the master switch and a sender alike', async () => {
+  it('is all target for the master switch, while a sender opens its window', async () => {
     const app = await subpage(on('some'));
     await app.user.click(
       await waitFor(() => within(settings()).getByText('cards@harbourbank.example')),
     );
-    await waitFor(() => expect(dialog('How far back?')).toBeTruthy());
+    await waitFor(() => expect(dialog('cards@harbourbank.example')).toBeTruthy());
     await app.user.keyboard('{Escape}');
     await app.user.click(within(settings()).getByText(/Mail hands over the files/));
     await waitFor(() => expect(master().getAttribute('aria-checked')).toBe('false'));
