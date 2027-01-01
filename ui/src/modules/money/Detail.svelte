@@ -8,7 +8,7 @@
   import AfterCards from './AfterCards.svelte';
   import Est from './Est.svelte';
   import Face from './Face.svelte';
-  import { openAccount, openDay, type Other, SELECTED } from './go';
+  import { LEFT_FROM, openAccount, openDay, type Other, SELECTED } from './go';
   import { approx, dayBrief, dayName, dayShort, names, plural, rupees, signed } from './format';
   import { colourOf, find } from './looks';
   import Minis from './Minis.svelte';
@@ -69,11 +69,15 @@
   const press = (to: Other) => (e: MouseEvent) => go(to, e.detail === 0);
   const earlier = $derived(payee?.latest.filter((x) => x.id !== row.id) ?? []);
   /** To another place from the panel, which is not to be found open on coming back. */
-  const leaveFor = (run: () => void) =>
+  const leaveFor = (run: () => void) => {
+    // Read now: in a dialog the payment is gone once it has closed.
+    const left = JSON.stringify({ id: row.id, date: row.date });
     away(() => {
+      host.setDraft(LEFT_FROM, left);
       host.setDraft(SELECTED, undefined);
       run();
     });
+  };
   // Each is given what it needs: the panel and its payment go with `leaveFor`.
   const toAccount = (id: string) => leaveFor(() => openAccount(host, id));
   const toDay = (day: string) => leaveFor(() => openDay(host, day));
@@ -172,7 +176,7 @@
   {#if payee?.monthly}<p class="sub">{payee.monthly}</p>{/if}
 
   <dl class="tx-facts">
-    <div><dt>Date</dt><dd>{dayName(row.date, true)}{t.time ? `, ${t.time}` : ''}</dd></div>
+    <div><dt>Date</dt><dd>{dayName(row.date, true)}{t.time ? `, ${t.time.slice(0, 5)}` : ''}</dd></div>
     <div><dt>{row.way === 'transfer' && t.transfer?.startsWith('To ') ? 'From' : 'Account'}</dt><dd><button type="button" class="link" onclick={() => toAccount(row.accountId)}>{t.account}</button></dd></div>
     {#if t.transfer && !paysCards}
       <div>

@@ -1,6 +1,6 @@
 /** PhonePe's payments, and a balance after every transaction: what is estimated says so. */
 import { screen, waitFor, within } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
 import { dialog, places, renderApp } from '../../test/render';
 import { rupees } from './format';
@@ -94,6 +94,18 @@ describe('a payment in the panel', () => {
     const app = await list({ money: { phonepe: true } });
     await press(app, rows('Maple Residency')[0]!, 'Harbour Bank, ending 4021');
     expect(text(pane())).not.toContain('From PhonePe');
+  });
+
+  it('says a payment’s time in hours and minutes', async () => {
+    const app = await list();
+    const money = app.engine.money;
+    const real = money.query.bind(money);
+    vi.spyOn(money, 'query').mockImplementation((name, input) => {
+      const answer = real(name, input);
+      return name === 'transaction' ? { ...(answer as object), time: '11:19:00' } : answer;
+    });
+    await press(app, rows('Maple Residency')[0]!, 'Harbour Bank, ending 4021');
+    expect(fact('Date')).toMatch(/2026, 11:19$/);
   });
 
   it('says what the other side of a transfer held after it', async () => {

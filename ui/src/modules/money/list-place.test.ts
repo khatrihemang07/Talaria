@@ -54,7 +54,7 @@ async function reach(app: App) {
     );
   }
   const all = [...region('Transactions').querySelectorAll<HTMLElement>('[data-day]')];
-  return all.at(-2)!.dataset.day!;
+  return all.at(-5)!.dataset.day!;
 }
 
 describe('Back to the list', () => {
@@ -70,6 +70,8 @@ describe('Back to the list', () => {
   ])('from a payment’s %s stands on the day it was left at', async (_, link) => {
     const app = await list();
     const head = await reach(app);
+    const listed = () => region('Transactions').querySelectorAll('[data-day]').length;
+    const read = listed();
     let at = 110;
     const set = scrolled(head, () => at);
     await app.user.click(day(head)!.querySelector<HTMLElement>('.tx-row .hit')!);
@@ -80,8 +82,34 @@ describe('Back to the list', () => {
     set.mockClear();
     window.talaria?.handleBack();
     await waitFor(() => expect(tab('Transactions').getAttribute('aria-checked')).toBe('true'));
-    await waitFor(() => expect(day(head)).toBeTruthy());
+    // As far as it had been read, so that there is as much under the day.
+    await waitFor(() => expect(listed()).toBe(read));
     // 300 down now, 10 under the top of the box before: the list moves down by 190.
     await waitFor(() => expect(set.mock.lastCall![0]).toBe(set.mock.calls.at(-2)![0] + 190));
+    // The keyboard is on the payment that was open, from where the arrows go on.
+    const hits = () => [...region('Transactions').querySelectorAll('.tx-row .hit')];
+    const left = () => day(head)!.querySelector('.tx-row .hit');
+    await waitFor(() => expect(document.activeElement).toBe(left()));
+    // Nothing later takes it elsewhere.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.activeElement).toBe(left());
+    const was = hits().indexOf(left()!);
+    await app.user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(hits()[was + 1]);
+  });
+
+  it('puts the keyboard back on the payment where the list was at its top', async () => {
+    const app = await list();
+    const rows = () => [...region('Transactions').querySelectorAll<HTMLElement>('.tx-row .hit')];
+    const name = rows()[3]!.textContent;
+    await app.user.click(rows()[3]!);
+    await app.user.click(
+      await screen.findByRole('button', { name: /^Harbour (Bank|Card), ending/ }),
+    );
+    await waitFor(() => expect(tab('Accounts').getAttribute('aria-checked')).toBe('true'));
+    window.talaria?.handleBack();
+    await waitFor(() => expect(tab('Transactions').getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(name));
+    expect(rows().indexOf(document.activeElement as HTMLElement)).toBe(3);
   });
 });

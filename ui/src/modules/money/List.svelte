@@ -13,7 +13,7 @@
   import Est from './Est.svelte';
   import { approx, dayName, plural, rupees } from './format';
   import { useApp } from '../../shell/store.svelte';
-  import { INTO_LIST, LIST_BACK, openAccount, type Other, SELECTED, showPayee } from './go';
+  import { INTO_LIST, LIST_BACK, type ListBack, openAccount, type Other, SELECTED, showPayee } from './go';
   import MonthBar from './MonthBar.svelte';
   import Picker from './Picker.svelte';
   import { reading } from './reading.svelte';
@@ -61,6 +61,12 @@
   let section = $state<HTMLElement>();
   $effect(() => {
     if (!host.draft(INTO_LIST) || !list || stale || host.covered) return;
+    // Back from a payment: its row takes the keyboard once the list is where it was.
+    const back = untrack(() => host.draft(LIST_BACK));
+    if (back && (JSON.parse(back) as ListBack).row) {
+      untrack(() => host.setDraft(INTO_LIST, undefined));
+      return;
+    }
     // A payment pressed elsewhere may be pages below the first of its month.
     const wanted = host.draft(SELECTED);
     if (wanted && (view.at || list.days.some((d) => d.rows.some((r) => r.id === wanted)))) {
@@ -288,27 +294,32 @@
     });
   });
 
-  /* Back to the list as it was left: read on to the day that was at its head, then put there. */
+  /* Back to the list as it was left: read on to the day that was at its head and the payment
+     left from, put the day where it stood, and give the payment the keyboard. */
   let readTo: string | null = null;
   $effect(() => {
     const kept = host.draft(LIST_BACK);
     if (!kept || !list || stale || !lscroll) return;
-    const { day, offset } = JSON.parse(kept) as { day: string; offset: number };
-    if (!left && !blockOf(day) && list.next && day < list.next) {
+    const { day, offset = 0, to, row } = JSON.parse(kept) as ListBack;
+    const oldest = [day, to, row?.date].filter((d) => d !== undefined).sort()[0];
+    if (!left && oldest && !blockOf(oldest) && list.next && oldest < list.next) {
       if (readTo !== list.next) {
         readTo = list.next;
         untrack(() => host.showMore());
       }
       return;
     }
+    if (row) cursor = row.id;
     // After the list has set itself for what it now holds.
     void tick().then(() => {
       host.setDraft(LIST_BACK, undefined);
       const box = scroller();
-      const block = blockOf(day);
-      if (left || !box || !block) return;
-      box.scrollTop +=
-        block.getBoundingClientRect().top - box.getBoundingClientRect().top - offset;
+      if (left || !box) return;
+      const block = day ? blockOf(day) : null;
+      if (block)
+        box.scrollTop +=
+          block.getBoundingClientRect().top - box.getBoundingClientRect().top - offset;
+      if (row) rowOf(row.id)?.querySelector<HTMLElement>('.hit')?.focus({ preventScroll: true });
     });
   });
 

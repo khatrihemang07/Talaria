@@ -186,7 +186,7 @@
   min-width: 0;
 }
 .tx-brow .who {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .tx-brow b {
   display: block;
@@ -273,16 +273,47 @@
   color: var(--text2);
 }
 
-/* Beside the chart in a smaller window, names have the room of the small lines. */
+/*
+ * On a narrow row, as on a phone, names have the room of the small lines. The amount stands beside
+ * the name while its longest word leaves room, else beneath; how far statements go always has a
+ * line of its own.
+ */
 @container groups (max-width: 480px) {
   .tx-spark {
     display: none;
   }
-  .tx-brow:not(.kid) {
-    grid-template-columns: 36px minmax(0, 1fr) auto 20px;
+  .tx-brow {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: center;
   }
-  .tx-accrow.grouped .tx-brow {
-    grid-template-columns: 36px minmax(0, 1fr) auto;
+  .tx-brow .who {
+    flex: 1 1 0;
+    min-width: auto;
+    max-width: calc(100% - 48px);
+  }
+  .tx-brow .amt {
+    display: contents;
+  }
+  .tx-brow .amt b {
+    margin-left: auto;
+    text-align: right;
+  }
+  .tx-brow .amt small {
+    flex-basis: 100%;
+    text-align: right;
+  }
+  .tx-brow .chev {
+    display: none;
+  }
+  /* With large words each has its own line, from the left. */
+  :root[data-large] .tx-brow .who {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+  :root[data-large] .tx-brow .amt :is(b, small) {
+    margin-left: 0;
+    text-align: left;
   }
 }
 
@@ -548,15 +579,9 @@
   .tx-two {
     grid-template-columns: minmax(0, 1fr);
   }
-  .tx-brow,
-  .tx-accrow.grouped .tx-brow {
-    grid-template-columns: 36px minmax(0, 1fr) auto;
-  }
   .tx-brow.kid {
-    grid-template-columns: 30px minmax(0, 1fr) auto;
     padding-left: 28px;
   }
-  .tx-brow .chev,
   .tx-spark {
     display: none;
   }
