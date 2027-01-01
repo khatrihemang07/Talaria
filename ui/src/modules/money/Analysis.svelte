@@ -423,7 +423,7 @@
 {#snippet crow(c: MoneyCompared, isCounted: boolean)}
   {@const look = lookOf(categories, c.category)}
   {@const open = openedId === c.category}
-  <button type="button" class="tx-crow" class:tx-open={open} style:--c={look.colour} aria-label={categorySaid(c, isCounted)} aria-expanded={open} data-at="open-{c.category}" onclick={() => toggle(c.category)}>
+  <button type="button" class="tx-crow" class:tx-unfolded={open} style:--c={look.colour} aria-label={categorySaid(c, isCounted)} aria-expanded={open} data-at="open-{c.category}" onclick={() => toggle(c.category)}>
     <Tile {categories} id={c.category} />
     <b class="tx-cn">{look.name}</b>
     <i class="tx-cbar" aria-hidden="true"><i style:width={share(c.amount, largestOf)}></i></i>

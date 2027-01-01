@@ -20,7 +20,7 @@
   border-top: 1px solid var(--line);
   text-align: left;
 }
-.tx-crow.tx-open {
+.tx-crow.tx-unfolded {
   background: var(--sel);
 }
 .tx-crow .tx-cn {
@@ -639,7 +639,7 @@ body.is-phone .tx-overbox {
   .tx-cats .tx-unfold:hover {
     background: var(--hover);
   }
-  .tx-crow.tx-open:hover {
+  .tx-crow.tx-unfolded:hover {
     background: var(--sel);
   }
   .tx-cat:hover {
