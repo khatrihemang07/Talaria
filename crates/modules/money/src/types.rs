@@ -186,8 +186,8 @@ pub(crate) struct MoneyRow {
     /// The account's name.
     pub account: String,
     pub account_id: String,
-    /// What the account held or owed right after it, where a statement printed that. None on a
-    /// card, whose bills print no balance for each payment.
+    /// What the account held or owed right after it. On a card, what was owed on its bill, with
+    /// every card that shares it. None only where nothing can be told.
     pub balance: Option<MoneyDayBalance>,
     /// ₹200 or less, out, to a payee nobody placed: these fold into one row of the day.
     pub small: bool,
@@ -458,11 +458,16 @@ pub(crate) struct MoneyTransaction {
     pub account_name: String,
     pub time: Option<String>,
     pub note: String,
-    /// The balance printed right after it. None on a card.
+    /// The same as `row.balance`.
     pub after: Option<MoneyDayBalance>,
+    /// The names of the other cards `after` is of too, where the card shares its bill.
+    pub after_with: Vec<String>,
+    /// What tells of it.
+    pub told: MoneyTold,
     /// Net balance at the end of its day, whatever kind the account is. None where not known.
     pub net: Option<MoneyPoint>,
-    /// Each different way a statement printed it, fullest first.
+    /// Each different way a statement or PhonePe's export printed it, statements first, each
+    /// fullest first.
     pub printed: Vec<MoneyPrinted>,
     /// The other side of a transfer, such as "To Harbour Bank".
     pub transfer: Option<String>,
@@ -476,6 +481,18 @@ pub(crate) struct MoneyTransaction {
     pub only_this: bool,
     /// None for a transfer and inside a loan account.
     pub payee: Option<MoneyPayee>,
+}
+
+/// What tells of a transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MoneyTold {
+    /// A statement, whether PhonePe's export does too or not.
+    Statement,
+    /// Only PhonePe's export: no statement covers its day yet.
+    AppSoFar,
+    /// Only PhonePe's export, though a statement of its account covers the day. It counts.
+    AppAlone,
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -645,6 +662,9 @@ pub(crate) struct MoneyNewAccount {
     pub kind: MoneyAccountKind,
     /// The last digits, where printed.
     pub ending: Option<String>,
+    /// What PhonePe's export calls it, such as "HARBOUR R". It does not say what kind of account
+    /// that is, so `kind` is a guess and the user chooses. None on a statement.
+    pub app: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -958,7 +978,9 @@ pub(crate) struct MoneyDayBalance {
     pub amount: i64,
     /// It is what was owed, not held.
     pub owed: bool,
-    /// Worked out from the transactions since a printed amount, not itself printed.
+    /// Estimated, and shown with "≈": carried on from a printed amount, or from 0 with none to go
+    /// by, and no statement bears it out yet. False where one prints it, and between two printed
+    /// amounts that the statement's transactions add up to.
     pub worked_out: bool,
 }
 
@@ -982,12 +1004,18 @@ pub(crate) struct MoneyBalances {
     /// nothing is known of any bank account on this day.
     #[specta(type = Option<Number>)]
     pub net: Option<i64>,
+    /// Some of `net` is estimated.
+    pub estimated: bool,
+    /// `net` less `owed`, and so without loans. None where `net` is, or where no card is listed.
+    #[specta(type = Option<Number>)]
+    pub after_cards: Option<i64>,
     #[specta(type = Number)]
     pub held: i64,
     /// On the cards listed. Not in net.
     #[specta(type = Number)]
     pub owed: i64,
-    /// Names of bank accounts in net by an amount older than the day.
+    /// Names of bank accounts in net whose statements end before the day, so that their part is
+    /// estimated.
     pub behind: Vec<String>,
     /// Names of bank accounts that existed already and of which nothing is known on the day: no
     /// statement this far back, or no balance printed. Not in net.
@@ -1023,7 +1051,7 @@ pub(crate) struct MoneyHolding {
     pub lines: Vec<MoneyBalance>,
     /// The sum of `lines`. None where nothing is known.
     pub balance: Option<MoneyDayBalance>,
-    /// The earliest day any of `lines` is known for, where that is before the day asked for.
+    /// The earliest of the lines' `as_of`.
     pub as_of: Option<String>,
     /// What it held or owed on the days of `course`, for its small line.
     #[specta(type = Vec<Option<Number>>)]
@@ -1052,7 +1080,8 @@ pub(crate) struct MoneyBalance {
     /// The accounts it is of: several where cards share a bill.
     pub accounts: Vec<MoneyAccountName>,
     pub balance: MoneyDayBalance,
-    /// The last day it is known for, where that is before the day asked for.
+    /// The last day its statements cover, where that is before the day asked for. What is known
+    /// since is in `balance`, which is then estimated. None too where it has no statement at all.
     pub as_of: Option<String>,
 }
 
@@ -1127,7 +1156,7 @@ pub(crate) struct MoneyAnalysis {
     /// the span, so that the last less it is what the span did, or else of the first day known.
     /// Then every day of a span of 92 days or less, else every seventh day back from the span's
     /// last, each month's end and the first and last day. None before anything is known, and
-    /// none past the newest day statements cover.
+    /// none past the newest day anything is known of.
     pub balance: Vec<MoneyPoint>,
     /// Net balance on one list of days that `accounts` shares, oldest first, whatever account
     /// was asked for: every day that the course of Net balance or of any account has a point for.
@@ -1235,8 +1264,14 @@ pub(crate) struct MoneyPoint {
     /// None where nothing is known.
     #[specta(type = Option<Number>)]
     pub amount: Option<i64>,
-    /// An account is behind or unknown: of Net balance, a bank account.
+    /// An account is unknown, and so not in it: of Net balance, a bank account.
     pub incomplete: bool,
+    /// Some of it is estimated.
+    pub estimated: bool,
+    /// Of Net balance only: the amount less what was owed on cards that day. None elsewhere, and
+    /// where no card was known.
+    #[specta(type = Option<Number>)]
+    pub after_cards: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]

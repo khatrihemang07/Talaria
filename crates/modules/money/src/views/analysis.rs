@@ -511,6 +511,8 @@ fn point_on(book: &Book, on: &OnDay, day: i64, of: Option<&[u64]>) -> MoneyPoint
         day: date_of(day),
         amount,
         incomplete,
+        estimated: false,
+        after_cards: None,
     }
 }
 

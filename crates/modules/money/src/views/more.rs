@@ -352,6 +352,7 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<MoneyStop, AppError> {
                     id: Id::NewAccount(n).to_string(),
                     name: mask(&name, None),
                     kind: count::kind_of(section),
+                    app: None,
                     ending: count::visible_digits(section)
                         .map(|d| d[d.len().saturating_sub(4)..].to_string()),
                 })

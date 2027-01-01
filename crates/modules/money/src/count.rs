@@ -188,6 +188,7 @@ fn put_in(store: &mut Store, statement: &Statement) -> Result<(), AppError> {
                 statement: statement.id,
                 place,
                 live: true,
+                app: false,
                 date: row.date.clone(),
                 time: row.time.clone(),
                 text: row.description.clone(),

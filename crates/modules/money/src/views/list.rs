@@ -16,7 +16,7 @@ use crate::text::{
 };
 use crate::types::{
     MoneyCardPaid, MoneyDay, MoneyDirection, MoneyList, MoneyListInput, MoneyListMonth, MoneyPayee,
-    MoneyPlan, MoneyPrinted, MoneyTransaction,
+    MoneyPlan, MoneyPrinted, MoneyTold, MoneyTransaction,
 };
 use crate::views::analysis::net;
 use crate::views::balances::day_input;
@@ -446,6 +446,8 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
             }),
             cards_paid: cards_paid(&book, item),
             after: item.balance.clone(),
+            after_with: Vec::new(),
+            told: MoneyTold::Statement,
             net: days(&item.date).and_then(|day| net(&book, day)),
             transfer,
             can_unlink: item.line.way == Way::Transfer,

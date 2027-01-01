@@ -239,6 +239,8 @@ pub(crate) fn balances(run: &Run, input: MoneyBalancesInput) -> Result<MoneyBala
                     day: date_of(d),
                     amount: then.net(),
                     incomplete: then.incomplete(),
+                    estimated: false,
+                    after_cards: None,
                 }
             })
             .collect();
@@ -248,6 +250,8 @@ pub(crate) fn balances(run: &Run, input: MoneyBalancesInput) -> Result<MoneyBala
             earlier: has_before.then(|| date_of(before)),
             later: has_after.then(|| date_of(after.min(now))),
             net: on.net(),
+            estimated: false,
+            after_cards: None,
             held: on.held(),
             owed: on.owed(),
             behind: names(&book, on.behind()),

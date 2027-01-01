@@ -104,6 +104,8 @@ export type MoneyBalances = {
 	earlier: string | null,
 	later: string | null,
 	net: number | null,
+	estimated: boolean,
+	afterCards: number | null,
 	held: number,
 	owed: number,
 	behind: string[],
@@ -412,6 +414,7 @@ export type MoneyNewAccount = {
 	name: string,
 	kind: MoneyAccountKind,
 	ending: string | null,
+	app: string | null,
 };
 
 export type MoneyNoteInput = {
@@ -500,6 +503,8 @@ export type MoneyPoint = {
 	day: string,
 	amount: number | null,
 	incomplete: boolean,
+	estimated: boolean,
+	afterCards: number | null,
 };
 
 export type MoneyPrinted = {
@@ -624,6 +629,8 @@ export type MoneyStopRow = {
 	detail: string,
 };
 
+export type MoneyTold = "statement" | "app_so_far" | "app_alone";
+
 export type MoneyTransaction = {
 	row: MoneyRow,
 	account: string,
@@ -631,6 +638,8 @@ export type MoneyTransaction = {
 	time: string | null,
 	note: string,
 	after: MoneyDayBalance | null,
+	afterWith: string[],
+	told: MoneyTold,
 	net: MoneyPoint | null,
 	printed: MoneyPrinted[],
 	transfer: string | null,
@@ -709,4 +718,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "6d91549b4164";
+export const CONTRACT = "c10ff0049e5c";

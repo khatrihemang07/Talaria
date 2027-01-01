@@ -161,6 +161,9 @@ pub(crate) struct Printing {
     /// Off while its statement is taken out. The transaction keeps its id, and so the user's
     /// choices about it.
     pub live: bool,
+    /// From a payment app's export, not a statement.
+    #[serde(default)]
+    pub app: bool,
     pub date: String,
     pub time: Option<String>,
     pub text: String,
