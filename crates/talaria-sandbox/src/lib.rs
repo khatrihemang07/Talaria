@@ -12,6 +12,7 @@ use talaria_core::{AiRunner, AppError, Device, Engine, ItemRef, Module, Note, No
 mod ai_past;
 mod contracts;
 mod mail_ai;
+mod money_ai;
 mod resume_ai;
 mod sample_ai;
 #[cfg(feature = "serve")]

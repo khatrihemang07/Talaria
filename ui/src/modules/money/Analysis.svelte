@@ -622,7 +622,7 @@
   {#if data.overview?.who.count}
     {@const strip = data.overview.who}
     <button type="button" class="tx-strip tx-sortline surface" aria-haspopup="dialog" onclick={sort}>
-      <span class="grow"><b>Sort {plural(strip.count, 'payee')}</b><small>{rupees(strip.total)} not sorted</small></span>
+      <span class="grow"><b>Sort {plural(strip.count, 'payee')}</b><small>{strip.guessed ? `${rupees(strip.total)} to look at, ${strip.guessed} guessed by AI` : `${rupees(strip.total)} not sorted`}{data.overview.guessing.asking ? ' · AI is guessing' : ''}</small></span>
       <Icon name="chevron" />
     </button>
   {/if}

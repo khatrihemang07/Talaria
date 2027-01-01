@@ -291,6 +291,13 @@ export function fakeEngine(options: FakeOptions = {}) {
         group: null,
         control: { type: 'toggle', default: false },
       },
+      {
+        key: 'guess_categories',
+        label: 'Guess categories with AI',
+        help: 'AI is sent the names of businesses nobody placed. Never people or amounts.',
+        group: 'Categories',
+        control: { type: 'toggle', default: false },
+      },
     ];
     moneyInfo.links = [
       { from: 'mail', setting: 'mail_statements', unavailable: options.noMail ?? null },

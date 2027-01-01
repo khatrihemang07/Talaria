@@ -8,6 +8,7 @@ use super::{Held, MoneyAccountKind, Own, text, transfers};
 
 /// One name a transaction was printed with, cleaned.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)] // What is known of it.
 pub(super) struct Name {
     pub shown: String,
     pub norm: String,
@@ -19,6 +20,9 @@ pub(super) struct Name {
     pub full: bool,
     /// Read out of a UPI handle: it names the row, and joins nothing.
     pub guess: bool,
+    /// Beyond doubt a shop's, and so one that may leave the Mac (ADR 0026): printed whole with
+    /// a word only a business has, or by a card at a shop's counter.
+    pub proven: bool,
 }
 
 impl Name {
@@ -72,6 +76,19 @@ impl Row<'_> {
         self.names
             .iter()
             .max_by_key(|name| (!name.guess, !name.cut, name.rank()))
+    }
+
+    /// Money paid by card or UPI, whose words speak of nothing else. A UPI row's note and
+    /// bank are not asked, only its names.
+    fn purchase(&self) -> bool {
+        if !self.held.out || self.instalment.is_some() {
+            return false;
+        }
+        match self.what {
+            What::Card => !self.texts().any(text::no_purchase),
+            What::Upi => !self.names.iter().any(|name| text::no_purchase(&name.raw)),
+            _ => false,
+        }
     }
 
     pub(super) fn label(&self) -> String {
@@ -129,8 +146,16 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own], pass: &mut Pass<'_>) -> Row<
     if let Some(full) = held.full_name.as_ref().filter(asked) {
         row.add(full, false, true, false);
     }
+    // A card can pay a person by UPI.
+    let by_upi = held.full_name.is_some()
+        || held
+            .printed
+            .iter()
+            .any(|text| text.to_ascii_lowercase().contains("upi"));
     for printed in &held.printed {
         let parsed = pass.parse(printed, kind == MoneyAccountKind::Card);
+        let counter = parsed.what == What::Card && parsed.shop && !by_upi;
+        let before = row.names.len();
         row.reversal |= parsed.what == What::Reversal;
         // A printing with stray words in front reads as a purchase; any other may say what
         // the money in is.
@@ -139,6 +164,11 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own], pass: &mut Pass<'_>) -> Row<
         }
         for (name, cut) in &parsed.names {
             row.add(name, *cut, false, parsed.stray);
+        }
+        if counter {
+            for name in &mut row.names[before..] {
+                name.proven |= !name.cut && !name.guess;
+            }
         }
         if let Some(id) = parsed.upi.as_deref().filter(|_| parsed.handle) {
             if text::is_qr_name(id) {
@@ -173,6 +203,11 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own], pass: &mut Pass<'_>) -> Row<
     }
     row.brand = brand_of(&row).or(handle);
     row.settle(own);
+    if !row.purchase() {
+        for name in &mut row.names {
+            name.proven = false;
+        }
+    }
     row
 }
 
@@ -209,6 +244,7 @@ impl Row<'_> {
             self.add(&letters.to_uppercase(), false, false, false);
             for name in &mut self.names[before..] {
                 name.guess = true;
+                name.proven = false;
             }
         }
     }
@@ -318,8 +354,10 @@ impl Row<'_> {
         };
         let norm = text::norm(&shown);
         if !norm.is_empty() {
+            let proven = !cut && text::surely_business(raw);
             let raw = text::mask(raw);
             self.names.push(Name {
+                proven,
                 shown,
                 norm,
                 raw,

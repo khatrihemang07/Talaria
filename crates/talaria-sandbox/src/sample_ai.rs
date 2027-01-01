@@ -10,7 +10,7 @@ use talaria_core::{
     ErrorCode,
 };
 
-use crate::{mail_ai, resume_ai};
+use crate::{mail_ai, money_ai, resume_ai};
 
 const REPLY: &str =
     "Hello,\n\nThank you for your message. This reply was made up by the Sandbox.\n\nSam";
@@ -46,8 +46,8 @@ fn usage(request: &AiRequest, priced: bool) -> AiUsage {
     }
 }
 
-/// Answers after a moment: Mail and Resume in the shapes they ask for, anything else with the same
-/// reply.
+/// Answers after a moment: Mail, Resume and Transactions in the shapes they ask for, anything else
+/// with the same reply.
 /// A model called `fail` fails.
 pub struct SampleAi {
     pace: Duration,
@@ -169,7 +169,9 @@ impl AiRunner for SampleAi {
         report.version = Some("1.0.0".into());
         report.model = Some(model.map_or_else(|| "sample-small".into(), Clone::clone));
         report.usage = Some(usage(request, claude));
-        let value = mail_ai::answer(request).or_else(|| resume_ai::answer(request));
+        let value = money_ai::answer(request)
+            .or_else(|| mail_ai::answer(request))
+            .or_else(|| resume_ai::answer(request));
         Ok(AiAnswer {
             text: value
                 .as_ref()

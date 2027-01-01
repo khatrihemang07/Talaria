@@ -21,6 +21,7 @@ use crate::categories;
 use crate::count;
 use crate::derive::Readings;
 use crate::from_mail::{Kind, Post};
+use crate::guess::{self, Guesser};
 use crate::ids::Id;
 use crate::intake::Halves;
 use crate::mask::mask;
@@ -97,10 +98,12 @@ pub(crate) struct Run {
     /// How often the link to Mail was turned on or off.
     pub turned: AtomicU64,
     pub post_bell: Condvar,
+    /// The thread that asks AI about shops.
+    pub guess: Guesser,
     pub halves: Halves,
     /// Ends when the queue's thread has.
     gone: Mutex<Option<mpsc::Receiver<()>>>,
-    /// The same of the thread that asks Mail.
+    /// The same of the threads that ask Mail and AI.
     fetched: Mutex<Option<mpsc::Receiver<()>>>,
 }
 
@@ -267,6 +270,7 @@ impl Run {
             posted: Mutex::new([false; 2]),
             turned: AtomicU64::new(0),
             post_bell: Condvar::new(),
+            guess: Guesser::default(),
             halves: Halves::default(),
             gone: Mutex::new(Some(gone)),
             fetched: Mutex::new(None),
@@ -300,7 +304,7 @@ impl Run {
                 })
                 .map_err(|e| AppError::io("Transactions could not start fetching.", e))?;
         }
-        drop(fetching);
+        guess::start(&run, fetching)?;
         *lock(&run.fetched) = Some(fetched);
         run.record(pending);
         Ok(run)
@@ -311,6 +315,7 @@ impl Run {
         *lock(&self.inner) = None;
         self.bell.notify_all();
         self.post_wake();
+        self.guess.wake();
         // The queue ends what it runs; give it a moment, so that nothing outlives Talaria.
         for gone in [&self.gone, &self.fetched] {
             if let Some(gone) = lock(gone).take() {
@@ -569,6 +574,7 @@ impl Run {
         self.ctx.changed();
         // Room for another file from Mail.
         self.post_wake();
+        self.guess.wake();
     }
 
     /// The local date and time, `2026-12-26T10:20`.

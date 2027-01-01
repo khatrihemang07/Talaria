@@ -124,6 +124,14 @@ fn one(pattern: &str) -> Option<Regex> {
         .ok()
 }
 
+/// Who a row says holds an account, such as after "of Mr".
+pub(crate) fn holder_in(text: &str) -> Option<String> {
+    static HOLDER: OnceLock<Option<Regex>> = OnceLock::new();
+    let holder = HOLDER.get_or_init(|| one(&raw().holder)).as_ref()?;
+    let found = holder.captures(text.trim())?;
+    Some(found["name"].trim().to_owned())
+}
+
 fn shapes(on: &str) -> Shapes {
     let each: Vec<(OnceCell<Option<Regex>>, &Shape)> = raw()
         .format

@@ -185,6 +185,7 @@ fn held(data: &Data) -> (Vec<Held>, Vec<Item>) {
                 other: None,
                 category: None,
                 only_this: false,
+                guessed: false,
                 message: None,
                 part: None,
                 moved: None,
@@ -232,6 +233,15 @@ fn choices(data: &Data) -> Choices {
             choices
                 .parents
                 .insert(category.id.clone(), parent.id.clone());
+        }
+    }
+    let uncounted = data.categories.values().filter(|c| !c.counts);
+    choices.uncounted = uncounted.map(|c| c.id.clone()).collect();
+    for guess in data.guesses.values() {
+        if let Some(category) = &guess.category {
+            choices
+                .guesses
+                .insert(guess.payee.clone(), category.clone());
         }
     }
     for (key, value) in &data.choices {
@@ -602,6 +612,7 @@ impl Book {
             way: Self::way(item),
             amount: item.amount,
             category: item.line.category.clone(),
+            guessed: item.line.guessed,
             account: self.account_name(item.account),
             account_id: Id::Account(item.account).to_string(),
             balance: item.balance.clone(),

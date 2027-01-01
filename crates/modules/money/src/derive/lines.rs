@@ -49,6 +49,17 @@ impl<'a> Said<'a> {
         let choices = self.choices;
         self.find(key, |k| choices.names.get(k))
     }
+
+    /// AI's guess, for a shop alone.
+    fn guess(&self, key: &str, group: &Group) -> Option<String> {
+        let choices = self.choices;
+        let shop = group.kind == MoneyKind::Shop;
+        shop.then(|| self.find(key, |k| follow(choices, choices.guesses.get(k)?)))
+            .flatten()
+            .filter(|category| category != UNSORTED)
+            // A guess takes nothing out of what was spent.
+            .filter(|category| !choices.uncounted.contains(top(choices, category)))
+    }
 }
 
 /// What is known of a payee without the user: how it was paid, a brand or a shop's name, else
@@ -63,15 +74,30 @@ fn shipped(choices: &Choices, special: Option<&str>, group: &Group) -> (String, 
     (guess.unwrap_or_else(|| UNSORTED.to_owned()), false)
 }
 
-/// What one payment was for, where the user said nothing: as its payee, and where that tells
-/// nothing, as the payer's note does.
-fn unasked(choices: &Choices, row: &Row<'_>, special: Option<&str>, group: &Group) -> String {
+/// What one payment was for, where the user said nothing: as its payee, where that tells
+/// nothing as the payer's note does, and else as AI guessed. `true` where it is the guess.
+fn unasked(
+    said: &Said<'_>,
+    (key, group): (&str, &Group),
+    row: &Row<'_>,
+    special: Option<&str>,
+) -> (String, bool) {
+    let choices = said.choices;
     let (category, known) = shipped(choices, special, group);
+    if known {
+        return (category, false);
+    }
     let noted = || {
         let note = row.message.as_deref().filter(|_| row.held.out)?;
         follow(choices, text::noted(note)?)
     };
-    (!known).then(noted).flatten().unwrap_or(category)
+    if let Some(noted) = noted() {
+        return (noted, false);
+    }
+    match said.guess(key, group) {
+        Some(guess) => (guess, true),
+        None => (category, false),
+    }
 }
 
 /// What the way a payment was made says of it, whoever was paid.
@@ -88,6 +114,18 @@ fn paid_how(row: &Row<'_>, group: &Group) -> Option<&'static str> {
         What::Cash => Some("other.cash"),
         What::Charge | What::Interest => Some("other.charges"),
         _ => None,
+    }
+}
+
+/// What sets the row at `i` apart, whoever was paid: a lender or a bill it pays, or how it was
+/// paid.
+fn set_apart(found: &Found, i: usize, at: &Row<'_>, group: &Group) -> Option<&'static str> {
+    if found.loans.contains(&i) {
+        Some("loans")
+    } else if found.bills.contains(&i) {
+        Some("other")
+    } else {
+        paid_how(at, group)
     }
 }
 
@@ -144,7 +182,11 @@ fn payees(
         let (category, known) = shipped(said.choices, special, group);
         let name = said.name(key).unwrap_or(&group.read).clone();
         let by_user = chosen.is_some();
-        let category = chosen.unwrap_or(category);
+        let guess = (!by_user && !known)
+            .then(|| said.guess(key, group))
+            .flatten();
+        let guessed = guess.is_some();
+        let category = chosen.or(guess).unwrap_or(category);
         // A lender or a fund has no initials. Someone named as a person, whom the user put
         // there, stays one.
         let held = ["loans", "investments"].contains(&top(said.choices, &category));
@@ -152,7 +194,8 @@ fn payees(
             && by_user
             && !names_a_holder(&name)
             && !names_a_holder(&group.read);
-        let kind = if held && !person {
+        // A guess changes no face.
+        let kind = if held && !person && !guessed {
             MoneyKind::Bank
         } else {
             group.kind
@@ -161,7 +204,9 @@ fn payees(
             name,
             read: group.read.clone(),
             kind,
-            placed: by_user || known,
+            placed: by_user || known || guessed,
+            guessed,
+            proven: group.proven.clone(),
             category,
         };
         (key.clone(), payee)
@@ -296,13 +341,7 @@ pub(super) fn lines(
         // Money back that undoes one payment, and an instalment, go where that one went: by
         // how it was paid, and by its note.
         let at = paid.or(bought).unwrap_or(i);
-        let special = if found.loans.contains(&i) {
-            Some("loans")
-        } else if found.bills.contains(&i) {
-            Some("other")
-        } else {
-            paid_how(&rows[at], group)
-        };
+        let special = set_apart(found, i, &rows[at], group);
         let has_payee = matches!(way, Way::Out | Way::In | Way::Refund);
         if way == Way::Out {
             let one = apart.entry(key).or_insert(special);
@@ -319,8 +358,12 @@ pub(super) fn lines(
                 follow(choices, choices.transactions.get(&id)?)
             })
             .or_else(|| said.category(key))
-            .unwrap_or_else(|| unasked(choices, &rows[at], special, group))
+            .map_or_else(
+                || unasked(&said, (key, group), &rows[at], special),
+                |chosen| (chosen, false),
+            )
         });
+        let (category, guessed) = category.map_or((None, false), |c| (Some(c.0), c.1));
         let other = found.other.get(&i).map(|&at| rows[at].held.id);
         derived.lines.insert(
             id,
@@ -330,6 +373,7 @@ pub(super) fn lines(
                 other: other.filter(|_| way == Way::Transfer),
                 category,
                 only_this,
+                guessed,
                 message: row.message.clone(),
                 part,
                 moved: cancelled.get(&i).map(|&at| rows[at].held.id),

@@ -73,6 +73,19 @@
     </div>
   {/if}
   {@render rest?.([MAIL_SETTING])}
+  {#if overview?.guessing?.trouble}
+    <div class="group">
+      <div class="set">
+        <div class="l" role="status">
+          <b>Categories are not being guessed</b>
+          <small>{overview.guessing.trouble}</small>
+        </div>
+        <button type="button" class="btn" onclick={() => app.openSettings('ai')}>AI settings</button>
+      </div>
+    </div>
+  {:else if overview?.guessing?.asking}
+    <p class="sub" role="status">AI is guessing what some shops sell.</p>
+  {/if}
   <div class="group">
     {#if hasMail(app)}
       <LinkRow to={modulePane('money', 'mail')} name={SETTING.moneyMail} summary={fromMail} />

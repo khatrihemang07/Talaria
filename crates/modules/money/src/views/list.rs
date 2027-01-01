@@ -353,6 +353,7 @@ fn payee_of(
         was: (payee.name != payee.read).then(|| mask(&payee.read, None)),
         category: Some(payee.category.clone()),
         placed: payee.placed,
+        guessed: payee.guessed,
         paid,
         received,
         payments: u32::try_from(payments).unwrap_or(u32::MAX),

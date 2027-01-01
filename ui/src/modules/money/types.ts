@@ -274,6 +274,12 @@ export type MoneyGroupName = {
 	accounts: string[],
 };
 
+export type MoneyGuessing = {
+	on: boolean,
+	asking: boolean,
+	trouble: string | null,
+};
+
 export type MoneyHolding = {
 	id: string,
 	name: string,
@@ -440,6 +446,7 @@ export type MoneyOverview = {
 	groups: MoneyGroupName[],
 	who: MoneyWhoStrip,
 	used: MoneyUsed,
+	guessing: MoneyGuessing,
 };
 
 export type MoneyPace = {
@@ -486,6 +493,7 @@ export type MoneyPayee = {
 	was: string | null,
 	category: string | null,
 	placed: boolean,
+	guessed: boolean,
 	paid: number,
 	received: number,
 	payments: number,
@@ -555,6 +563,7 @@ export type MoneyRow = {
 	way: MoneyWay,
 	amount: number,
 	category: string | null,
+	guessed: boolean,
 	account: string,
 	accountId: string,
 	balance: MoneyDayBalance | null,
@@ -673,6 +682,7 @@ export type MoneyWho = {
 
 export type MoneyWhoName = {
 	face: MoneyFace,
+	guess: string | null,
 	total: number,
 	payments: number,
 	since: string,
@@ -688,6 +698,7 @@ export type MoneyWhoPayment = {
 
 export type MoneyWhoStrip = {
 	count: number,
+	guessed: number,
 	total: number,
 	faces: MoneyFace[],
 };
@@ -733,4 +744,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "50c49eb88fbf";
+export const CONTRACT = "3183d37d55fa";

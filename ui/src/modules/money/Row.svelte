@@ -50,6 +50,7 @@
   const instalment = $derived(
     row.instalment ? `Instalment ${row.instalment.number} of ${row.instalment.of}` : '',
   );
+  const guessed = $derived(counted && !!row.guessed);
   const waiting = $derived(
     row.waiting != null ? `${aboutRupees(row.waiting)} waiting for a card statement` : '',
   );
@@ -80,12 +81,12 @@
     <span class="who">
       <b class="tx-cut">{row.face.name}</b>
       <!-- What waits for a statement is read in full, so that line wraps. -->
-      <small class={waiting ? 'tx-wraps' : 'tx-cut'}>{#if same}<span class="catname">{`${pillOf(categories, row.way, row.category).name}${under ? ' · ' : ''}`}</span>{/if}{under}{#if row.note}<span class="noted"><Icon name="file" /><span class="sr">Has a note</span></span>{/if}</small>
+      <small class={waiting ? 'tx-wraps' : 'tx-cut'}>{#if same}<span class="catname">{`${pillOf(categories, row.way, row.category).name}${guessed ? ", AI's guess" : ''}${under ? ' · ' : ''}`}</span>{/if}{under}{#if row.note}<span class="noted"><Icon name="file" /><span class="sr">Has a note</span></span>{/if}</small>
     </span>
     <span class="sr">, {amount}</span>
   </button>
   <span class="cell">
-    <Pill way={row.way} category={row.category} {categories} change={counted ? (a) => change(row, a) : undefined} disabled={off} />
+    <Pill way={row.way} category={row.category} {categories} {guessed} change={counted ? (a) => change(row, a) : undefined} disabled={off} />
   </span>
   {#if slim}
     <span class="tx-money">

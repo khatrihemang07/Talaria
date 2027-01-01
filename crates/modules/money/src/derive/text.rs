@@ -256,6 +256,88 @@ pub(super) fn is_business(names: &[&str], ids: &[&str]) -> bool {
         || names.iter().any(|name| business(name) || company(name))
 }
 
+/// Whether a word is one a business has in its name, whoever else may have it.
+pub(crate) fn is_business_word(word: &str) -> bool {
+    let listed = &words().raw.business_words;
+    listed.iter().any(|w| word.eq_ignore_ascii_case(w))
+}
+
+/// Words of a row that is no purchase: a charge, fee, interest, markup, instalment, points,
+/// receipt or transfer.
+const NO_PURCHASE: [&str; 39] = [
+    "atm",
+    "autopay",
+    "balance",
+    "cash",
+    "charge",
+    "charges",
+    "chg",
+    "chgs",
+    "currency",
+    "emi",
+    "fcy",
+    "fee",
+    "fees",
+    "forex",
+    "gst",
+    "cgst",
+    "igst",
+    "sgst",
+    "imps",
+    "int",
+    "loan",
+    "mark",
+    "neft",
+    "outstanding",
+    "paid",
+    "payment",
+    "point",
+    "points",
+    "principal",
+    "receipt",
+    "received",
+    "refund",
+    "reversal",
+    "rtgs",
+    "tax",
+    "tfr",
+    "transfer",
+    "trf",
+    "waiver",
+];
+/// The same where a bank glues them to other letters.
+const NO_PURCHASE_WITHIN: [&str; 7] = [
+    "amort",
+    "cashback",
+    "instal",
+    "interest",
+    "markup",
+    "reward",
+    "surcharge",
+];
+
+/// Whether the words of a row say it is no purchase.
+pub(super) fn no_purchase(text: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphabetic()).any(|word| {
+        let word = word.to_ascii_lowercase();
+        NO_PURCHASE.contains(&word.as_str()) || NO_PURCHASE_WITHIN.iter().any(|w| word.contains(w))
+    })
+}
+
+/// Business words that a person's name can hold: a driver's trade, a surname a bank cut, and
+/// the cut forms of longer words.
+const DOUBTFUL: [&str; 7] = ["auto", "pri", "priv", "limi", "limit", "limite", "cente"];
+
+/// Whether a whole word of a name is one only a business has, by the strict test of what may
+/// leave the Mac. No UPI ID or company shape counts.
+pub(super) fn surely_business(name: &str) -> bool {
+    let listed = &words().raw.business_words;
+    name.split(|c: char| !c.is_alphanumeric()).any(|word| {
+        listed.iter().any(|w| word.eq_ignore_ascii_case(w))
+            && !DOUBTFUL.iter().any(|w| word.eq_ignore_ascii_case(w))
+    })
+}
+
 /// What a shop sells, when a whole word of its name says so.
 pub(super) fn category_of(name: &str) -> Option<&'static str> {
     let listed = &words().raw.category_words;

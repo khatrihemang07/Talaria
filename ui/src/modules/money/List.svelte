@@ -397,6 +397,7 @@
           title: `Category for ${row.face.name}`,
           current: row.category,
           ids: [row.id],
+          guessed: row.guessed,
           payee: payee && { id: payee.face.id, name: payee.face.name, payments: payee.payments },
         },
       },

@@ -183,6 +183,7 @@ pub(crate) enum MoneyWay {
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // What a row says of itself.
 pub(crate) struct MoneyRow {
     pub id: String,
     pub date: String,
@@ -192,6 +193,8 @@ pub(crate) struct MoneyRow {
     pub amount: i64,
     /// The category's id. None where nothing is counted, and for money in.
     pub category: Option<String>,
+    /// The category is AI's guess.
+    pub guessed: bool,
     /// The account's name.
     pub account: String,
     pub account_id: String,
@@ -287,6 +290,19 @@ pub(crate) struct MoneyOverview {
     pub groups: Vec<MoneyGroupName>,
     pub who: MoneyWhoStrip,
     pub used: MoneyUsed,
+    pub guessing: MoneyGuessing,
+}
+
+/// How "Guess categories with AI" stands.
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyGuessing {
+    /// The setting `guess_categories` is on.
+    pub on: bool,
+    /// Shops are being asked about now.
+    pub asking: bool,
+    /// While it is on, why nothing can be guessed now, for the user.
+    pub trouble: Option<String>,
 }
 
 /// The categories with the most payments, of people and shops that are placed, most first.
@@ -368,6 +384,8 @@ pub(crate) struct MoneyPart {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyWhoStrip {
     pub count: u32,
+    /// How many of them are placed by AI's guess.
+    pub guessed: u32,
     #[specta(type = Number)]
     pub total: i64,
     /// The first four.
@@ -532,8 +550,10 @@ pub(crate) struct MoneyPayee {
     /// The name read from the statements, when the user gave another.
     pub was: Option<String>,
     pub category: Option<String>,
-    /// The user or a known shop's name decided its category.
+    /// The user, a known shop's name or AI's guess decided its category.
     pub placed: bool,
+    /// Its category is AI's guess. `place` with it confirms it.
+    pub guessed: bool,
     #[specta(type = Number)]
     pub paid: i64,
     #[specta(type = Number)]
@@ -608,7 +628,8 @@ pub(crate) enum MoneyDot {
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyWho {
-    /// Every payee nobody placed, of all time, the most paid out first.
+    /// Every payee nobody placed, and every guessed one paid ₹1,000 or more, of all time, the
+    /// most paid out first.
     pub names: Vec<MoneyWhoName>,
 }
 
@@ -616,6 +637,8 @@ pub(crate) struct MoneyWho {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyWhoName {
     pub face: MoneyFace,
+    /// AI's guess of its category, where it has one, to be confirmed or changed with `place`.
+    pub guess: Option<String>,
     #[specta(type = Number)]
     pub total: i64,
     pub payments: u32,

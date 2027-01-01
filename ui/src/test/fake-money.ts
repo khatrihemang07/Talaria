@@ -18,6 +18,7 @@ import type {
   MoneyFace,
   MoneyFlow,
   MoneyGroupName,
+  MoneyGuessing,
   MoneyHolding,
   MoneyHoldings,
   MoneyKind,
@@ -103,6 +104,10 @@ export type FakeMoneyOptions = {
   phonepe?: boolean;
   /** Harbour Card has been paid more than it was owed. */
   credit?: boolean;
+  /** AI guessed the category of these payees, by their id. */
+  guesses?: Record<string, string>;
+  /** How "Guess categories with AI" stands; off and quiet where not said. */
+  guessing?: Partial<MoneyGuessing>;
 };
 
 type Payee = {
@@ -111,6 +116,8 @@ type Payee = {
   printed: string;
   kind: MoneyKind;
   category: string | null;
+  /** The category is AI's guess. */
+  guessed?: boolean;
 };
 type Tx = {
   id: string;
@@ -646,6 +653,10 @@ function seed(options: FakeMoneyOptions): State {
   }
   if (options.placed)
     for (const p of payees) if (!p.category && p.id !== 'salary') p.category = 'friends';
+  for (const p of payees) {
+    const guess = options.guesses?.[p.id];
+    if (guess) Object.assign(p, { category: guess, guessed: true });
+  }
 
   const stop = (
     id: string,
@@ -858,6 +869,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     way: t.way,
     amount: t.amount,
     category: categoryOf(t),
+    guessed: !t.only && !!payeeOf(t)?.guessed && (t.way === 'out' || t.way === 'refund'),
     account: nameOfAccount(t.account),
     accountId: t.account,
     balance: after(t),
@@ -1664,14 +1676,14 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   const latestOpen = () => shift(NOW, -1);
   function whoNames() {
     return state.payees
-      .filter((p) => !p.category && p.id !== 'salary')
+      .filter((p) => (!p.category || p.guessed) && p.id !== 'salary')
       .map((p) => {
         const list = state.txs
           .filter((t) => t.payee === p.id && t.way === 'out' && !t.only)
           .sort(newest);
         return { p, list, total: sum(list) };
       })
-      .filter((x) => x.total > 0)
+      .filter((x) => x.total >= (x.p.guessed ? 100000 : 1))
       .sort((a, b) => b.total - a.total || a.p.name.localeCompare(b.p.name));
   }
 
@@ -1715,9 +1727,11 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       used: { all: used(), people: used('person'), shops: used('shop') },
       who: {
         count: who.length,
+        guessed: who.filter((x) => x.p.guessed).length,
         total: who.reduce((n, x) => n + x.total, 0),
         faces: who.slice(0, 4).map((x) => faceOf(x.list[0]!)),
       },
+      guessing: { on: false, asking: false, trouble: null, ...options.guessing },
     };
   }
 
@@ -1839,6 +1853,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           : p.printed,
       category: p.category ?? 'unsorted',
       placed: !!p.category,
+      guessed: !!p.guessed,
       paid: sum(list.filter((t) => t.way === 'out')),
       received: sum(list.filter((t) => t.way === 'in' || t.way === 'refund')),
       payments,
@@ -1966,6 +1981,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   const who = (): MoneyWho => ({
     names: whoNames().map(({ p, list, total }) => ({
       face: { id: out(p.id), name: p.name, kind: p.kind },
+      guess: p.guessed ? p.category : null,
       total,
       payments: list.length,
       since: monthOf(list.at(-1)!.date),
@@ -2400,6 +2416,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
               const who = payeeOf(t);
               if (p.payee && who) {
                 who.category = p.category;
+                who.guessed = false;
                 for (const other of state.txs) if (other.payee === who.id) other.only = null;
               } else t.only = p.category;
             }
@@ -2418,6 +2435,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
             const to = chosen(p.category);
             const who = person(p.id);
             who.category = p.category;
+            who.guessed = false;
             return {
               message: fill(SAID.placed, who.name, to),
               title: SAID.sorted,

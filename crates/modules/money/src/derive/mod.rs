@@ -16,7 +16,8 @@ mod transfers;
 use std::collections::{HashMap, HashSet};
 
 pub(crate) use plans::Part;
-pub(crate) use printed::Readings;
+pub(crate) use printed::{Readings, holder_in};
+pub(crate) use text::is_business_word;
 pub(crate) use transfers::prints_number;
 
 /// Whether a savings row's words say it is money that came back: a reversal, or a payment
@@ -83,6 +84,10 @@ pub(crate) struct Choices {
     pub parents: HashMap<String, String>,
     /// Where the payees of a removed category went. Followed until one that exists.
     pub moved: HashMap<String, String>,
+    /// What AI guessed of a shop, by its key. Only where nothing else says.
+    pub guesses: HashMap<String, String>,
+    /// Top categories that do not count as spent.
+    pub uncounted: HashSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +115,8 @@ pub(crate) struct Line {
     pub category: Option<String>,
     /// The category was chosen for this one alone.
     pub only_this: bool,
+    /// The category is AI's guess.
+    pub guessed: bool,
     /// The words sent with a payment, when they say something.
     pub message: Option<String>,
     /// On a card instalment.
@@ -129,8 +136,12 @@ pub(crate) struct Payee {
     pub kind: MoneyKind,
     /// What its payments are for, `unsorted` when nobody knows.
     pub category: String,
-    /// The user, or a known shop, bank or lender, decided the category.
+    /// The user, a known shop, bank or lender, or AI's guess decided the category.
     pub placed: bool,
+    /// The category is AI's guess.
+    pub guessed: bool,
+    /// The name that may leave the Mac (ADR 0026), where one is beyond doubt a shop's.
+    pub proven: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]

@@ -114,6 +114,7 @@ fn accounts(book: &Book) -> Vec<MoneyAccountName> {
 
 pub(crate) fn overview(run: &Run) -> Result<MoneyOverview, AppError> {
     let from_mail = run.ctx.offers().allowed(FROM, OFFER);
+    let guessing = crate::guess::status(run);
     run.with(|inner| {
         let book = inner.book();
         let names = who_names(&book);
@@ -135,9 +136,11 @@ pub(crate) fn overview(run: &Run) -> Result<MoneyOverview, AppError> {
             used: used(&book),
             who: MoneyWhoStrip {
                 count: count(names.len()),
+                guessed: count(names.iter().filter(|n| n.guess.is_some()).count()),
                 total: total(names.iter().map(|n| n.total)),
                 faces: names.into_iter().take(4).map(|n| n.face).collect(),
             },
+            guessing,
         })
     })
 }

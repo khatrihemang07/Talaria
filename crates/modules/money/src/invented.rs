@@ -488,6 +488,9 @@ fn app_payments(store: &mut Store, run: &Run, lines: &[year::Line]) -> Result<()
                     let name = [
                         ("PRIYA NAMB", "Priya Nambissan"),
                         ("SANDEEP HA", "Sandeep Harolikar"),
+                        // Shops named in full, and so ones AI may be asked about.
+                        ("SRI VENKAT", "Sri Venkat Enterprise"),
+                        ("M S TRADERS", "M S Traders"),
                     ]
                     .iter()
                     .find(|cut| l.text.contains(cut.0))?

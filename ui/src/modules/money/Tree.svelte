@@ -15,10 +15,13 @@
     title,
     current = null,
     choose,
+    guessed = false,
     host,
   }: {
     title: string;
     current?: string | null;
+    /** `current` is AI's guess, which a line at the top keeps. */
+    guessed?: boolean;
     choose: (category: string) => void;
     host: PanelHost;
   } = $props();
@@ -129,6 +132,9 @@
     </form>
   {:else}
     <h2>{title}</h2>
+    {#if guessed && current}
+      <button type="button" class="btn tx-keep" disabled={host.off} onclick={() => choose(current)}><Icon name="check" />Keep {lookOf(categories, current).name}, AI's guess</button>
+    {/if}
     <label class="tx-search">
       <Icon name="search" />
       <input class="field" type="search" aria-label="Search categories" placeholder="Search categories" autocomplete="off" data-first={!host.phone || undefined} bind:value={query} onkeydown={enter} />
