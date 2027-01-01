@@ -48,9 +48,6 @@ describe('the drawing', () => {
     expect(rule('.tx-plot svg')).toMatch(/width: 100%/);
     expect(rule('.tx-plot svg')).toMatch(/height: auto/);
     expect(rule('.tx-plot svg')).toMatch(/stroke: none/);
-    expect(rule('.tx-crow .spark')).toMatch(/stroke: none/);
-    // Stretched across, its end must stay round.
-    expect(rule('.tx-crow .spark path')).toMatch(/vector-effect: non-scaling-stroke/);
   });
 
   it('shrinks a figure before it breaks one', async () => {

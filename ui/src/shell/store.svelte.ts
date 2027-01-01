@@ -795,6 +795,7 @@ export class App {
     name: string,
     input: unknown,
     undone?: () => void,
+    offered?: (undo: () => void) => void,
   ): Promise<boolean> {
     if (this.locked(module)) {
       this.toasts.show(this.updateLine(this.nameOf(module)));
@@ -807,6 +808,12 @@ export class App {
         if (await this.undoToken(token)) undone?.();
       };
       if (message) this.toasts.show(message, undo ? () => void back(undo) : undefined);
+      // Taken back in place, what the message offers is spent.
+      if (undo)
+        offered?.(() => {
+          if (this.toasts.current?.message === message) this.toasts.dismiss();
+          void back(undo);
+        });
     });
   }
 

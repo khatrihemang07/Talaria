@@ -1162,30 +1162,6 @@ body.is-phone .tx-detail section.tx-sec {
   text-align: center;
   margin-bottom: 6px;
 }
-.tx-picks {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-}
-.tx-pick {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 4px 6px;
-  border-radius: 10px;
-  font-size: max(12px, calc(13px * var(--ts)));
-  font-weight: 600;
-  line-height: 1.2;
-  text-align: left;
-}
-.tx-pick > span:nth-child(2) {
-  flex: 1;
-  min-width: 0;
-}
-.tx-pick[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--c) 14%, var(--card));
-}
 .tx-choices {
   display: flex;
   flex-direction: column;
@@ -1199,82 +1175,8 @@ body.is-phone .tx-detail section.tx-sec {
   font-weight: 650;
 }
 
-/* who is this */
-.dialog:has(.tx-who) .mh,
 .dialog:has(.tx-failedbox) .mh {
   flex-wrap: wrap;
-}
-.dialog.modal:has(.tx-who) {
-  width: min(520px, calc(100% - 32px));
-}
-.tx-who {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 8px 20px 20px;
-  overflow-y: auto;
-  min-height: 0;
-}
-.tx-who > * {
-  flex: none;
-}
-.tx-who .who-head,
-.tx-who .done {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 4px;
-}
-.tx-who .done {
-  gap: 8px;
-  padding: 24px 0;
-}
-.tx-who h2 {
-  font-size: max(12px, calc(20px * var(--ts)));
-  margin-top: 6px;
-  overflow-wrap: anywhere;
-}
-.tx-who .pay {
-  display: grid;
-  grid-template-columns: minmax(58px, auto) minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: center;
-  min-height: 32px;
-  border-top: 1px solid var(--line);
-  font-size: var(--fs2);
-}
-.tx-who .pay b {
-  font-variant-numeric: tabular-nums;
-}
-.tx-who .chips {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.tx-cchip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 4px 8px 4px 10px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--c, var(--cat-grey)) 13%, var(--card));
-  font-size: max(12px, calc(14px * var(--ts)));
-  font-weight: 600;
-  line-height: 1.2;
-  text-align: left;
-}
-.tx-cchip.else {
-  background: var(--chip);
-  grid-column: 1 / -1;
-  justify-content: center;
-}
-.tx-who footer {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
 }
 
 /* stops, adding, settings */
@@ -1537,17 +1439,63 @@ body.is-phone .tx-off summary {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 52px;
+  min-height: 54px;
 }
-.tx-cats textarea.field.bare {
-  field-sizing: content;
-  overflow: hidden;
-  resize: none;
+.tx-cats .fold {
+  width: 28px;
+  min-height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--text2);
 }
-:root[data-large] .tx-cats .catrow {
+.tx-cats .nm {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tx-cats .nm b {
+  display: block;
+  font-weight: 600;
+}
+.tx-cats .nm small,
+.tx-cats .kid small {
+  display: block;
+  color: var(--text2);
+  font-size: max(12px, calc(12.5px * var(--ts)));
+}
+.tx-cats .kids {
+  padding: 0 0 10px 76px;
+}
+.tx-cats .kid {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  border-top: 1px solid var(--line);
+}
+.tx-cats .kid small {
+  white-space: nowrap;
+}
+.tx-cats .addkid {
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+}
+.tx-cats .addkid .field {
+  flex: 1;
+  min-width: 0;
+}
+.tx-cats .editing > .field {
+  width: 100%;
+  max-width: none;
+}
+:root[data-large] .tx-cats .catrow,
+:root[data-large] .tx-cats .addkid {
   flex-wrap: wrap;
 }
-:root[data-large] .tx-cats textarea.field.bare {
+:root[data-large] .tx-cats .nm {
   order: -1;
   flex: 1 1 100%;
 }
@@ -1585,13 +1533,16 @@ body.is-phone .tx-off summary {
 }
 .tx-cats .swatches,
 .tx-cats .iconpick,
-.tx-cats .move {
+.tx-cats .move,
+.tx-catpanel .swatches,
+.tx-catpanel .iconpick {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
-.tx-cats .sw {
+.tx-cats .sw,
+.tx-catpanel .sw {
   width: 32px;
   height: 32px;
   border-radius: 50%;
@@ -1600,6 +1551,7 @@ body.is-phone .tx-off summary {
   display: grid;
   place-items: center;
 }
+.tx-catpanel .iconpick .ibtn[aria-pressed="true"],
 .tx-cats .iconpick .ibtn[aria-pressed="true"] {
   background: var(--sel);
   box-shadow: inset 0 0 0 2px var(--accent);
@@ -1863,10 +1815,6 @@ body.is-phone:has(.tx-split.picking) .fabslot {
 body.is-phone .tx-nodetail {
   display: none;
 }
-body.is-phone .tx-who {
-  padding: 4px 16px calc(20px + var(--safe-bottom, 0px));
-}
-
 @media (hover: hover) and (pointer: fine) {
   .tx-row:hover,
   .tx-line:hover,
@@ -1874,7 +1822,6 @@ body.is-phone .tx-who {
   .tx-chip:hover,
   .tx-x:hover,
   .tx-key:hover,
-  .tx-pick:hover,
   .tx-fold:hover,
   .tx-cats .tilebtn:hover {
     background: var(--hover);
@@ -1890,7 +1837,6 @@ body.is-phone .tx-who {
   .tx-row:hover .chk input {
     opacity: 1;
   }
-  .tx-cchip:hover,
   button.tx-pill:hover {
     background: color-mix(in srgb, var(--c, var(--cat-grey)) 26%, var(--card));
   }
@@ -1906,21 +1852,6 @@ body.is-phone .tx-who {
 }
 :root[data-large] :is(.tx-strip, .tx-note) .grow {
   flex: 1 1 100%;
-}
-:root[data-large] .tx-who .chips,
-:root[data-large] .tx-picks {
-  grid-template-columns: minmax(0, 1fr);
-}
-:root[data-large] .tx-who .pay {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-:root[data-large] .tx-who .pay .sub {
-  grid-row: 2;
-  grid-column: 1 / -1;
-}
-:root[data-large] .tx-who :is(.pay, .tx-cchip, h2, .sub) {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 :root[data-large] body.is-phone .tx-row,
 :root[data-large] body.is-phone .tx-row.same,
@@ -2333,64 +2264,6 @@ body.is-phone:has(.tx) .fab span {
 .tx-sheet .tx-pair > section {
   min-width: 0;
 }
-.tx-cats-over {
-  container-type: inline-size;
-}
-/* One grid for all the rows, so that every small line starts and ends where the others do. */
-.tx-cats-over .rows {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) 96px auto auto;
-  column-gap: 10px;
-}
-.tx-cats-over.alone .rows {
-  grid-template-columns: 30px minmax(0, 1fr) 96px auto;
-}
-.tx-crow {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-  min-height: 48px;
-  padding: 4px 0;
-  border-radius: 8px;
-  text-align: left;
-}
-.tx-crow .cn {
-  font-weight: 600;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.tx-crow .spark {
-  width: 100%;
-  height: 28px;
-  stroke: none;
-  overflow: visible;
-}
-/* Stretched to its column, with strokes that are not. */
-.tx-crow .spark path {
-  fill: none;
-  stroke: var(--c);
-  stroke-width: 2;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-.tx-crow .spark path.dash {
-  stroke-dasharray: 3 3;
-}
-.tx-crow .spark path.end {
-  stroke-width: 6;
-}
-.tx-crow .ca {
-  text-align: right;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.tx-crow .cd {
-  text-align: right;
-  font-size: max(12px, calc(12.5px * var(--ts)));
-  color: var(--text2);
-  font-variant-numeric: tabular-nums;
-}
 .tx-cats-over .total {
   display: flex;
   justify-content: space-between;
@@ -2400,30 +2273,6 @@ body.is-phone:has(.tx) .fab span {
   padding-top: 10px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-}
-/* Narrow: the change goes under the amount. */
-@container (max-width: 480px) {
-  .tx-cats-over .rows,
-  .tx-cats-over.alone .rows {
-    grid-template-columns: 30px minmax(0, 1fr) 60px auto;
-    column-gap: 8px;
-  }
-  .tx-crow .tx-tile,
-  .tx-crow .cn,
-  .tx-crow .spark {
-    grid-row: 1 / 3;
-  }
-  .tx-crow .ca {
-    grid-column: 4;
-    grid-row: 1;
-  }
-  .tx-crow .cd {
-    grid-column: 4;
-    grid-row: 2;
-  }
-  .tx-cats-over.alone .tx-crow .ca {
-    grid-row: 1 / 3;
-  }
 }
 .tx-prow {
   display: grid;
@@ -2461,7 +2310,6 @@ body.is-phone:has(.tx) .fab span {
   }
 }
 @media (hover: hover) and (pointer: fine) {
-  .tx-crow:hover,
   .tx-prow:hover {
     background: var(--hover);
   }
@@ -2473,23 +2321,13 @@ body.is-phone:has(.tx) .fab span {
   padding: 0;
   border-left: 0;
 }
-:root[data-large] .tx-cats-over .rows,
-:root[data-large] .tx-cats-over.alone .rows,
 :root[data-large] .tx-prow {
   grid-template-columns: minmax(0, 1fr);
 }
-:root[data-large] .tx-cats-over .tx-tile {
-  display: none;
-}
-:root[data-large] .tx-crow :is(.cn, .spark, .ca, .cd),
-:root[data-large] .tx-cats-over.alone .tx-crow .ca,
 :root[data-large] .tx-prow .tx-amt {
   grid-area: auto;
   grid-column: 1;
   text-align: left;
-}
-:root[data-large] .tx-crow .spark {
-  max-width: 160px;
 }
 
 /* A column below nothing hangs from the line for it, hollow: not by colour alone. */
@@ -2513,18 +2351,4 @@ body.is-phone:has(.tx) .fab span {
 .tx-listpane .lscroll[aria-busy="true"] {
   opacity: 0.45;
   transition: opacity 0.12s ease 0.08s;
-}
-.tx-cchip:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-/* Stacked, a category's amount would stand nearer the next name than its own. */
-:root[data-large] .tx-crow .spark {
-  height: 20px;
-}
-:root[data-large] .tx-crow + .tx-crow {
-  margin-top: 8px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
 }

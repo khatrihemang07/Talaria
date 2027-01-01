@@ -1,19 +1,22 @@
 //! What every place of the module needs, and Home's figure and waiting items.
 
+use std::collections::HashMap;
+
 use talaria_core::{
     AppError, Bar, BarSegment, Figure, HomeContribution, ItemRef, Timed, WaitingItem,
 };
 
-use crate::book::Book;
 use crate::book::groups::Group;
+use crate::book::{Book, UNSORTED};
+use crate::derive::Way;
 use crate::from_mail::{FROM, OFFER};
 use crate::ids::Id;
 use crate::model::State;
 use crate::run::{Inner, Run};
 use crate::text::{days, month_name, month_number, month_of, rupees, total};
 use crate::types::{
-    MoneyAccountName, MoneyColour, MoneyColumn, MoneyFailed, MoneyOverview, MoneyReading,
-    MoneyStopKind, MoneyWhoStrip,
+    MoneyAccountName, MoneyColour, MoneyColumn, MoneyFailed, MoneyKind, MoneyOverview,
+    MoneyReading, MoneyStopKind, MoneyUsed, MoneyWhoStrip,
 };
 use crate::views::analysis::pace;
 use crate::views::balances::account_name;
@@ -68,6 +71,36 @@ fn reading(inner: &Inner) -> MoneyReading {
     }
 }
 
+/// So many of the most used are said.
+const USED: usize = 8;
+
+/// The categories payments are in most, of placed people and of placed shops.
+fn used(book: &Book) -> MoneyUsed {
+    let mut counts: [HashMap<&str, u32>; 3] = Default::default();
+    for item in book.items.iter().filter(|i| i.line.way == Way::Out) {
+        let placed = item.line.payee.as_ref().and_then(|k| book.payees.get(k));
+        let Some(payee) = placed.filter(|p| p.placed) else {
+            continue;
+        };
+        let kind = match payee.kind {
+            MoneyKind::Person => 1,
+            MoneyKind::Shop => 2,
+            MoneyKind::Bank => continue,
+        };
+        if let Some(category) = item.line.category.as_deref().filter(|c| *c != UNSORTED) {
+            for at in [0, kind] {
+                *counts[at].entry(category).or_default() += 1;
+            }
+        }
+    }
+    let [all, people, shops] = counts.map(|counts| {
+        let mut all: Vec<(&str, u32)> = counts.into_iter().collect();
+        all.sort_by(|a, b| (b.1, a.0).cmp(&(a.1, b.0)));
+        all.into_iter().take(USED).map(|c| c.0.into()).collect()
+    });
+    MoneyUsed { all, people, shops }
+}
+
 /// Banks, then cards, then loans, each by name.
 fn accounts(book: &Book) -> Vec<MoneyAccountName> {
     let mut all: Vec<MoneyAccountName> = book
@@ -100,8 +133,10 @@ pub(crate) fn overview(run: &Run) -> Result<MoneyOverview, AppError> {
             categories: book.categories.clone(),
             accounts: accounts(&book),
             groups: book.groups.iter().map(Group::said).collect(),
+            used: used(&book),
             who: MoneyWhoStrip {
                 count: count(names.len()),
+                guessed: count(names.iter().filter(|n| n.guess.is_some()).count()),
                 total: total(names.iter().map(|n| n.total)),
                 faces: names.into_iter().take(4).map(|n| n.face).collect(),
             },

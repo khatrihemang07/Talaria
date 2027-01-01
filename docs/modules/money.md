@@ -1,6 +1,6 @@
 # Transactions
 
-Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget and does not pay or move money. The approved design is `design/prototypes/transactions-3/`; earlier ones are beside it.
+Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget and does not pay or move money. The approved design is `design/prototypes/transactions-3/`, and for categories and sorting payees `design/prototypes/categories/`; earlier ones are beside them.
 
 ## Places
 
@@ -55,7 +55,8 @@ Net balance and what Analysis says **stayed in the bank** can differ. The chief 
 - One month is compared with a usual one up to the same day: the running total against the average of up to six open months before, from three on. It goes as far as the bank account furthest behind.
 - Longer periods are compared with the same shape moved back by whole months, so that the two never overlap, and only where statements cover both.
 - The balance's course starts at the close of the day before the period, with every day up to 92, else every week and month end. It can be of Net balance, an account, cards on one bill or a group.
-- Every month is always of the last twelve months, whatever the period. "Who is this?" comes last.
+- Categories lists the top ones. Pressing one opens it in place: its subcategories, and under each the three paid the most. The line of a subcategory, or "All … payments", opens the list.
+- Every month is always of the last twelve months, whatever the period. The line that opens sorting comes last.
 
 ## Decisions
 
@@ -162,7 +163,7 @@ The first that applies decides:
 7. AI's guess, for a shop, where that is turned on;
 8. a person goes to People, and is still unplaced; anything else is Not sorted.
 
-**Who is this?** lists every person and shop nobody placed, and every guessed shop paid ₹1,000 or more in all, of all time, the most paid out first. Choosing any category for them places them.
+**Sort payees** lists every person and shop nobody placed, and every guessed shop paid ₹1,000 or more in all, of all time, the most paid out first, each with the three categories the user uses most for people or for shops. Choosing any category for them places them, and is taken back in the same row. Analysis ends with the line that opens it.
 
 **Guesses** (ADR 0026). "Guess categories with AI" is off at first. Turned on, and after statements are counted, shops nobody placed are asked about, only those beyond doubt a shop (a card or POS purchase that is not UPI, or a whole business word in a name printed whole) and only with the shipped, unrenamed categories that count as spent, never Family, People or Friends, 40 names to a request and at most 20 requests a day, each name once. Only a confident answer applies, and the payee then counts as placed and says it is a guess. Choosing its category, also the guessed one, makes it the user's. Activity says how many were guessed, and Undo takes that lot back for good. Turned off, guesses stay. With no AI connection, or after a failure, the page says why; a failure is tried again an hour later.
 

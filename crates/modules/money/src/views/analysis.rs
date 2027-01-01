@@ -24,6 +24,8 @@ use crate::views::balances::{counted, day_input};
 /// Ten years and a few days.
 const LONGEST: i64 = 3660;
 const PAYEES: usize = 10;
+/// So many of a category's payees show where it is opened.
+const OPENED: usize = 3;
 /// A span of no more days than this has a balance for each; a longer one, one a week.
 const DAILY: i64 = 92;
 const LARGEST: usize = 5;
@@ -377,10 +379,17 @@ fn by_month<'a>(items: &[&'a Item], trend: &[i32], span: Days, single: bool) -> 
 fn categories(
     book: &Book,
     counts: bool,
+    mine: &[&Item],
     now: &Sums,
     against: &Against,
     months: &[Sums],
 ) -> Vec<MoneyCompared> {
+    let mut filed: HashMap<&str, Vec<&Item>> = HashMap::new();
+    for item in mine {
+        if let Some(category) = &item.line.category {
+            filed.entry(category).or_default().push(item);
+        }
+    }
     let under = |parent: Option<&str>| {
         let mut all: Vec<MoneyCompared> = book
             .categories
@@ -398,6 +407,9 @@ fn categories(
                     payments,
                     change,
                     months: months.iter().map(|m| of(book, m, &c.id).0).collect(),
+                    payees: filed
+                        .get(c.id.as_str())
+                        .map_or_else(Vec::new, |items| paid(book, items, OPENED)),
                 })
             })
             .collect();
@@ -426,16 +438,24 @@ fn largest(book: &Book, items: &[&Item], noted: &HashSet<u64>) -> Vec<MoneyRow> 
 }
 
 pub(crate) fn payees(book: &Book, items: &[&Item]) -> Vec<MoneyPaid> {
+    let counted: Vec<&Item> = items
+        .iter()
+        .copied()
+        .filter(|i| i.line.category.as_deref().is_some_and(|c| book.counts(c)))
+        .collect();
+    paid(book, &counted, PAYEES)
+}
+
+/// Who got the most of what is filed somewhere among `items`.
+fn paid(book: &Book, items: &[&Item], most: usize) -> Vec<MoneyPaid> {
     let mut all: HashMap<&str, (i64, u32, &str)> = HashMap::new();
     for item in items {
         let (Some(key), Some(category)) = (&item.line.payee, &item.line.category) else {
             continue;
         };
-        if book.counts(category) {
-            let entry = all.entry(key).or_insert((0, 0, category));
-            entry.0 = entry.0.saturating_add(item.net());
-            entry.1 += u32::from(item.line.way == Way::Out);
-        }
+        let entry = all.entry(key).or_insert((0, 0, category));
+        entry.0 = entry.0.saturating_add(item.net());
+        entry.1 += u32::from(item.line.way == Way::Out);
     }
     let mut paid: Vec<MoneyPaid> = all
         .into_iter()
@@ -448,7 +468,7 @@ pub(crate) fn payees(book: &Book, items: &[&Item]) -> Vec<MoneyPaid> {
         })
         .collect();
     paid.sort_by(|a, b| (b.amount, &a.face.name).cmp(&(a.amount, &b.face.name)));
-    paid.truncate(PAYEES);
+    paid.truncate(most);
     paid
 }
 
@@ -924,8 +944,8 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
             balance: course(&book, &shared, span, of.as_deref()),
             net,
             accounts,
-            categories: categories(&book, true, &now, &against, &by_month),
-            uncounted: categories(&book, false, &now, &against, &by_month),
+            categories: categories(&book, true, &mine, &now, &against, &by_month),
+            uncounted: categories(&book, false, &mine, &now, &against, &by_month),
             payees: payees(&book, &mine),
             largest: largest(&book, &mine, &noted(&inner.store.data)),
             choices: choices.into_iter().map(|c| c.said).collect(),

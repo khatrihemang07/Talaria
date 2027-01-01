@@ -207,6 +207,7 @@ export type MoneyCompared = {
 	payments: number,
 	change: number | null,
 	months: number[],
+	payees: MoneyPaid[],
 };
 
 export type MoneyCourse = {
@@ -299,7 +300,7 @@ export type MoneyHoldings = {
 	categories: MoneyCategoryUse[],
 };
 
-export type MoneyIcon = "house" | "heart" | "people" | "basket" | "bag" | "fork" | "train" | "bank" | "rising" | "dots" | "question" | "pill" | "book" | "ticket" | "gift" | "phone" | "paw" | "tools";
+export type MoneyIcon = "house" | "heart" | "people" | "basket" | "bag" | "fork" | "train" | "bank" | "rising" | "dots" | "question" | "pill" | "book" | "ticket" | "gift" | "phone" | "paw" | "tools" | "plane" | "shield";
 
 export type MoneyIdInput = {
 	id: string,
@@ -444,6 +445,7 @@ export type MoneyOverview = {
 	accounts: MoneyAccountName[],
 	groups: MoneyGroupName[],
 	who: MoneyWhoStrip,
+	used: MoneyUsed,
 	guessing: MoneyGuessing,
 };
 
@@ -666,6 +668,12 @@ export type MoneyTransaction = {
 	payee: MoneyPayee | null,
 };
 
+export type MoneyUsed = {
+	all: string[],
+	people: string[],
+	shops: string[],
+};
+
 export type MoneyWay = "out" | "in" | "refund" | "transfer" | "loan";
 
 export type MoneyWho = {
@@ -690,6 +698,7 @@ export type MoneyWhoPayment = {
 
 export type MoneyWhoStrip = {
 	count: number,
+	guessed: number,
 	total: number,
 	faces: MoneyFace[],
 };
@@ -735,4 +744,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "38705bad2473";
+export const CONTRACT = "3183d37d55fa";

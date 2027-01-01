@@ -129,6 +129,8 @@ pub(crate) enum MoneyIcon {
     Phone,
     Paw,
     Tools,
+    Plane,
+    Shield,
 }
 
 /// A category or subcategory as rows and charts show it. `unsorted` is the id of Not sorted,
@@ -287,6 +289,7 @@ pub(crate) struct MoneyOverview {
     /// Accounts of one bank and kind, where there are two or more.
     pub groups: Vec<MoneyGroupName>,
     pub who: MoneyWhoStrip,
+    pub used: MoneyUsed,
     pub guessing: MoneyGuessing,
 }
 
@@ -300,6 +303,15 @@ pub(crate) struct MoneyGuessing {
     pub asking: bool,
     /// While it is on, why nothing can be guessed now, for the user.
     pub trouble: Option<String>,
+}
+
+/// The categories with the most payments, of people and shops that are placed, most first.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyUsed {
+    pub all: Vec<String>,
+    pub people: Vec<String>,
+    pub shops: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
@@ -372,6 +384,8 @@ pub(crate) struct MoneyPart {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyWhoStrip {
     pub count: u32,
+    /// How many of them are placed by AI's guess.
+    pub guessed: u32,
     #[specta(type = Number)]
     pub total: i64,
     /// The first four.
@@ -1328,6 +1342,8 @@ pub(crate) struct MoneyCompared {
     /// Its amount in each month of the analysis's `trend`, in the same order.
     #[specta(type = Vec<Number>)]
     pub months: Vec<i64>,
+    /// Who got the most of what is filed on it itself, its subcategories apart: three at most.
+    pub payees: Vec<MoneyPaid>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]

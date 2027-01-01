@@ -56,12 +56,6 @@ export function changeSaid(change: number): string {
   if (Math.abs(change) < SAME) return 'About the same as before';
   return `${aboutRupees(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than before`;
 }
-/** The same of one category, in a column of its own. Against a usual month it is `as usual`. */
-export function categoryChange(change: number, usual: boolean): string {
-  if (Math.abs(change) < SAME) return usual ? 'as usual' : 'about the same';
-  return `${aboutRupees(Math.abs(change))} ${change > 0 ? 'more' : 'less'}`;
-}
-
 /** How far a balance moved, with what it is measured from, such as "31 May". */
 export function movedSince(change: number, from: string, estimated = false): string {
   if (Math.abs(change) < 100_00) return `about the same as on ${from}`;

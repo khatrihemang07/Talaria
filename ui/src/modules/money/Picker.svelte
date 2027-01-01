@@ -4,12 +4,11 @@
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import Icon from '../../lib/design/Icon.svelte';
   import type { PanelHost } from '../../lib/modules/types';
   import type { MoneyData } from './adapter';
   import { plural } from './format';
   import { lookOf } from './looks';
-  import Tile from './Tile.svelte';
+  import Tree from './Tree.svelte';
 
   let {
     title,
@@ -30,38 +29,15 @@
   } = $props();
 
   const categories = $derived(host.data<MoneyData>().overview?.categories ?? []);
-  // Not sorted can be left, never chosen.
-  const shown = $derived(categories.filter((c) => c.id !== 'unsorted' || current === 'unsorted'));
   let chosen = $state<string | null>(null);
   let box = $state<HTMLElement>();
-  let naming = $state(false);
-  let added = $state('');
-  let wrong = $state('');
-
-  async function focus(selector: string) {
-    await tick();
-    box?.querySelector<HTMLElement>(selector)?.focus();
-  }
-  async function add(event: SubmitEvent) {
-    event.preventDefault();
-    const name = added.trim();
-    wrong = !name
-      ? 'Give it a name.'
-      : categories.some((c) => c.name.toLowerCase() === name.toLowerCase())
-        ? 'There is a category of that name.'
-        : '';
-    if (wrong) return focus('input');
-    const input = { id: crypto.randomUUID(), new: true, name, counts: true };
-    if (!(await host.act('category_save', { ...input, colour: 'grey', icon: 'dots' }))) return;
-    naming = false;
-    await choose(input.id);
-  }
 
   async function choose(category: string) {
     if (category === current) return host.close();
     if (ids.length === 1 && payee && payee.payments > 1) {
       chosen = category;
-      return focus('.btn');
+      await tick();
+      return box?.querySelector<HTMLElement>('.btn')?.focus();
     }
     if (ids.length) move(category, false);
     else if (payee) {
@@ -83,27 +59,7 @@
     <button type="button" class="btn primary" disabled={host.off} onclick={() => move(chosen!, true)}>All payments to {payee.name}</button>
     <p class="sub">{plural(payee.payments, 'payment')}, and those still to come</p>
     <button type="button" class="btn" disabled={host.off} onclick={() => move(chosen!, false)}>Only this one</button>
-  {:else if naming}
-    <h2>New category</h2>
-    <form class="tx-form" onsubmit={add}>
-      <input class="field" aria-label="New category name" placeholder="Name" maxlength="30" bind:value={added} />
-      {#if wrong}<p class="err" role="alert">{wrong}</p>{/if}
-      <button type="submit" class="btn primary" disabled={host.off}>Add</button>
-      <button type="button" class="btn" onclick={() => { naming = false; void focus('.tx-pick'); }}>Cancel</button>
-    </form>
   {:else}
-    <h2>{title}</h2>
-    <div class="tx-picks">
-      {#each shown as c, i (c.id)}
-        <button type="button" class="tx-pick" style:--c={lookOf(categories, c.id).colour} aria-pressed={c.id === current} data-first={(current ? c.id === current : i === 0) || undefined} disabled={host.off} onclick={() => choose(c.id)}>
-          <Tile {categories} id={c.id} />
-          <span>{c.name}</span>
-          {#if c.id === current}<Icon name="check" />{/if}
-        </button>
-      {/each}
-    </div>
-    <button type="button" class="nav" onclick={() => { naming = true; wrong = ''; void focus('input'); }}>
-      <Icon name="plus" /><span class="lbl">New category</span>
-    </button>
+    <Tree {title} {current} {choose} {host} />
   {/if}
 </div>

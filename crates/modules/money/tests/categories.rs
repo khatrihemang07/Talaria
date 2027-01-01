@@ -46,12 +46,12 @@ fn the_categories_are_a_list_of_two_levels() {
         family people people.friends other other.cash other.charges other.taxes unsorted";
     assert_eq!(all, expected.split_whitespace().collect::<Vec<_>>());
     for (id, expected) in [
-        ("food", "food Food - gold"),
-        ("food.delivery", "food.delivery Delivery food gold"),
-        ("bills", "bills Bills - cyan"),
+        ("food", "food Food - green"),
+        ("food.delivery", "food.delivery Delivery food green"),
+        ("bills", "bills Bills - lime"),
         ("trips", "trips Travel - brown"),
         ("transport", "transport Transport - teal"),
-        ("leisure.gym", "leisure.gym Gym leisure lime"),
+        ("leisure.gym", "leisure.gym Gym leisure gold"),
         ("insurance", "insurance Insurance - slate"),
         ("people.friends", "people.friends Friends people violet"),
     ] {
@@ -102,6 +102,29 @@ fn a_subcategory_is_added_moved_and_kept_to_two_levels() {
     assert_eq!(named(&w, "mum"), "mum Mum family orange off");
     w.act("category_save", save("mum", false, "Mum", None, true));
     assert_eq!(named(&w, "mum"), "mum Mum - orange");
+}
+
+#[test]
+fn a_new_colour_is_taken_by_the_subcategories_that_had_the_old() {
+    let w = World::new();
+    let colour = |id: &str, colour: &str, parent: Option<&str>| {
+        let name = category(&w, id).unwrap()["name"].clone();
+        w.act(
+            "category_save",
+            json!({"id": id, "new": false, "name": name, "colour": colour, "icon": "fork",
+                "counts": true, "parent": parent}),
+        )
+    };
+    colour("food.delivery", "red", Some("food"));
+    colour("food", "teal", None);
+    assert_eq!(
+        named(&w, "food.groceries"),
+        "food.groceries Groceries food teal"
+    );
+    assert_eq!(
+        named(&w, "food.delivery"),
+        "food.delivery Delivery food red"
+    );
 }
 
 fn three_shops() -> World {
@@ -160,6 +183,20 @@ fn views_group_by_category_and_break_it_down() {
         month["total"]["parts"][0],
         json!({"category": "food", "amount": 170_000})
     );
+    // Opened, a category names who got its own payments, and each subcategory its own.
+    let paid = |c: &Value| {
+        let all = c["payees"].as_array().unwrap();
+        all.iter().map(|p| p["amount"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(paid(food), [json!(10_000)]);
+    assert_eq!(paid(&food["subcategories"][0]), [json!(90_000)]);
+    // The most used are of placed payees, shops and people apart.
+    let most = w.overview()["used"].clone();
+    assert_eq!(
+        most["shops"],
+        json!(["food", "food.delivery", "food.groceries"])
+    );
+    assert_eq!(most["people"], json!([]));
     // A row and a payee say the most exact one.
     assert_eq!(w.row("ZORBA")["category"], "food.delivery");
     for (input, count) in [
@@ -217,7 +254,7 @@ fn removing_a_category_takes_its_subcategories_and_all_goes_to_one_place() {
     assert_eq!(w.row("ZORBA")["category"], "food.delivery");
     assert_eq!(
         named(&w, "food.delivery"),
-        "food.delivery Delivery food gold"
+        "food.delivery Delivery food green"
     );
     // A subcategory alone.
     w.act(
@@ -482,7 +519,7 @@ fn a_rename_that_now_collides_leaves_one_of_each_name() {
     );
     assert_eq!(
         named(&w, "food.groceries"),
-        "food.groceries Groceries food gold"
+        "food.groceries Groceries food green"
     );
     assert_eq!(w.row("ZORBA")["category"], "people");
     assert_eq!(w.row("QUILL")["category"], "food");
@@ -578,13 +615,13 @@ fn undo_of_a_change_made_before_the_move_still_works() {
     // A colour the user left as it was is the new one's.
     assert_eq!(
         named(&w, "food.groceries"),
-        "food.groceries Kirana food gold"
+        "food.groceries Kirana food green"
     );
     assert_eq!(named(&w, "home"), "home Home - teal");
     w.undo(&renamed).unwrap();
     assert_eq!(
         named(&w, "food.groceries"),
-        "food.groceries Groceries food gold"
+        "food.groceries Groceries food green"
     );
     assert!(category(&w, "groceries").is_none());
     w.undo(&home).unwrap();
