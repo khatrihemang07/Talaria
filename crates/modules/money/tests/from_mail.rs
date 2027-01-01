@@ -962,7 +962,7 @@ fn the_whole_count_is_known_before_the_first_file() {
 }
 
 #[test]
-fn it_is_not_busy_once_nothing_can_go_on() {
+fn nothing_is_under_way_once_nothing_can_go_on() {
     // Mail turned off while a file is on its way.
     let (w, giver) = world();
     giver.mail("a", 30, &[("northway-nov.pdf", &statement("2026-11", "1"))]);
@@ -976,7 +976,7 @@ fn it_is_not_busy_once_nothing_can_go_on() {
         json!({"id": "mail", "enabled": false}),
     )
     .unwrap();
-    w.until("not busy", || idle(&w));
+    w.until("idle", || idle(&w));
     giver.hold.store(false, Ordering::SeqCst);
 
     // A reader that cannot be set up takes nothing: the fetching does not say it is going on.
@@ -999,7 +999,7 @@ fn it_is_not_busy_once_nothing_can_go_on() {
     });
     turn(&w, true, "all");
     w.until("three to wait", || giver.asked("file").len() == 3);
-    w.until("not busy", || idle(&w));
+    w.until("idle", || idle(&w));
 }
 
 #[test]
@@ -1376,7 +1376,9 @@ fn statements_are_fetched_while_all_the_mail_is_searched() {
     assert_eq!(mail(&w)["search"]["whole"], true);
     giver.hold_senders.store(false, Ordering::SeqCst);
     quiet(&w);
-    assert_eq!(giver.asked("senders").len(), 2, "no short one beside it");
+    let asked = giver.asked("senders");
+    assert_eq!(asked.len(), 3, "the latest once more, after it");
+    assert!(asked[1]["since"].is_null() && !asked[2]["since"].is_null());
 }
 
 #[test]
@@ -1415,6 +1417,25 @@ fn news_that_comes_while_new_senders_are_searched_for_has_them_searched_for_once
     w.until("the new sender", || listed(&w).len() == 2);
     quiet(&w);
     assert_eq!(giver.asked("senders").len(), 3);
+}
+
+#[test]
+fn a_search_that_waits_for_a_check_that_failed_is_not_shown_as_under_way() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.park_next.store(true, Ordering::SeqCst);
+    giver.parked.store(true, Ordering::SeqCst);
+    tell(&giver);
+    w.until("the search", || giver.asked("senders").len() == 2);
+    giver.given.lock().unwrap().broken_ask = Some("mails");
+    tell(&giver);
+    w.until("the failure", || !mail(&w)["trouble"].is_null());
+    assert_eq!(mail(&w)["search"]["whole"], false);
+    giver.parked.store(false, Ordering::SeqCst);
+    w.until("nothing under way", || mail(&w)["search"].is_null());
+    assert_eq!(giver.asked("senders").len(), 2, "it waits for the check");
 }
 
 #[test]

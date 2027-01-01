@@ -583,7 +583,6 @@ describe('where no sender is known', () => {
 
   it.each([
     ['after a search', { searched: { found: 0 } }, 'Last searched today 08:30.'],
-    ['after a check alone', {}, 'Last searched today 09:00.'],
     [
       'after a search that ran out of time',
       { searched: { found: 0, late: true } },
@@ -594,6 +593,12 @@ describe('where no sender is known', () => {
     await waitFor(() => expect(text(settings())).toContain(NONE));
     expect(text(settings())).toContain(said);
     expect(times('Last searched')).toBe(1);
+  });
+
+  it('does not call a check a search', async () => {
+    await subpage(on('none', {}));
+    await waitFor(() => expect(text(settings())).toContain(NONE));
+    expect(times('Last searched')).toBe(0);
   });
 
   it('says it for a search that has ended without any check', async () => {

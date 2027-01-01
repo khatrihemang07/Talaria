@@ -60,20 +60,22 @@
   });
   const checkedFor = $derived(duration(gone(mail?.run?.seconds, answered, seen, now)));
   const searchedFor = $derived(duration(gone(mail?.search?.seconds, answered, answered, now)));
-  /** Set by a press of Search: the progress it sets off is then brought into view. */
-  let pressed = false;
+  /** When Search was pressed: the progress it sets off is then brought into view. */
+  let pressed = 0;
   let found = $state<HTMLElement>();
   $effect(() => {
     // Both are read first: a run that reads neither would never be run again.
     const line = searching ? found : undefined;
     if (!pressed || !line) return;
-    pressed = false;
-    line.scrollIntoView?.({ block: 'nearest' });
+    // Not for a later search, where the one pressed for ended before it was seen.
+    const late = Date.now() - pressed > 5000;
+    pressed = 0;
+    if (!late) line.scrollIntoView?.({ block: 'nearest' });
   });
   async function search() {
     if (mail?.search) return;
-    pressed = true;
-    if (!(await host.act('mail_find', null))) pressed = false;
+    pressed = Date.now();
+    if (!(await host.act('mail_find', null))) pressed = 0;
   }
   /** What the engine says the switch does. */
   const help = $derived(app.info('money')?.settings.find((d) => d.key === MAIL_SETTING)?.help);
@@ -192,7 +194,7 @@
         <p class="sub tx-time">{checkedFor} so far</p>
       {:else if none}
         <p role="status">No mails with statements were found.</p>
-        <p class="sub">Last searched {whenSaid(mail.searched?.at ?? mail.checked!, host.now.date)}{mail.searched?.late ? ', and ran out of time' : ''}. A sender shows here once it mails a statement.</p>
+        <p class="sub">{#if mail.searched}Last searched {whenSaid(mail.searched.at, host.now.date)}{mail.searched.late ? ', and ran out of time' : ''}. {/if}A sender shows here once it mails a statement.</p>
       {:else}
         <p class="tx-time" role="status">{idleSaid(mail, host.now.date)}</p>
       {/if}

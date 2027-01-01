@@ -149,7 +149,7 @@ fn log(run: &Run, line: &str) {
 /// ones.
 pub(super) fn look_for_news(inner: &mut Inner) -> Result<(), AppError> {
     inner.post.add(Job::All);
-    if !inner.post.finding() && inner.store.meta("mail_found")?.is_some() {
+    if inner.store.meta("mail_found")?.is_some() {
         // Data from before new senders were looked for, or whose searches were all partial.
         if inner.store.meta(SOUGHT)?.is_none()
             && let Some(at) = inner.store.meta("mail_checked_at")?
@@ -576,6 +576,8 @@ impl Run {
                 store.set_meta(SEARCHED, &searched)?;
                 store.set_meta("mail_found", "1")
             })?;
+            // A short one that follows has its own time.
+            inner.post.search = None;
             if inner.post.then_fetch() {
                 inner.post.add(Job::All);
             }
@@ -622,6 +624,9 @@ impl Run {
             // what came since.
             if inner.post.newcomers == nth {
                 inner.post.done(&job);
+            } else if !inner.post.finding() {
+                // It may have to wait for a check, and shows again once it starts.
+                inner.post.search = None;
             }
             Ok(())
         });

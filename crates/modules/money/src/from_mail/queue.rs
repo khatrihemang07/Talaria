@@ -161,10 +161,7 @@ impl Post {
             *then_fetch |= self.searches.jobs.contains(&Job::Find { then_fetch: true });
             // All the mail holds the latest too.
             self.searches.jobs.retain(|j| *j != Job::Newcomers);
-        } else if job == Job::Newcomers && self.finding() {
-            return;
-        }
-        if job == Job::Newcomers {
+        } else if job == Job::Newcomers {
             self.newcomers += 1;
         }
         let jobs = &mut self.lane(job.kind()).jobs;
