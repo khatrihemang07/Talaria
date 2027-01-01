@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  began,
   duration,
+  elapsed,
   fetching,
-  gone,
   idleSaid,
   lastSaid,
   linksOnly,
@@ -51,11 +52,27 @@ describe('what is under way', () => {
     expect(runSaid(with_({ run: none }))).toBe('Looking for new statements');
   });
 
-  it('counts on from what the engine says, else from when the run was first seen', () => {
-    expect(gone(90, 5000, 1000, 8500)).toBe(93);
-    expect(gone(undefined, 5000, 1000, 8500)).toBe(7);
-    // An answer that arrived after the last tick.
-    expect(gone(90, 9000, 1000, 8500)).toBe(90);
+  it('counts from one moment on, however often and roughly the engine tells', () => {
+    // Told 7.9 s as 7, and two seconds later 9.9 s as 9: that is the same moment.
+    const first = began(null, { started: 'a', seconds: 7 }, 10_000);
+    expect(elapsed(first.at, 10_000)).toBe(7);
+    const next = began(first, { started: 'a', seconds: 9 }, 12_000);
+    expect(next.at).toBe(first.at);
+    // Later told more than was counted: the count was behind.
+    expect(began(first, { started: 'a', seconds: 10 }, 12_000).at).toBe(2000);
+    // An answer on its way for a moment sets nothing back.
+    expect(began(first, { started: 'a', seconds: 9 }, 12_900).at).toBe(first.at);
+  });
+
+  it('takes the word of the engine where a run stood still, and for another run', () => {
+    const first = began(null, { started: 'a', seconds: 90 }, 100_000);
+    expect(began(first, { started: 'a', seconds: 90 }, 130_000).at).toBe(40_000);
+    expect(began(first, { started: 'b', seconds: 0 }, 100_500).at).toBe(100_500);
+  });
+
+  it('is never less than nothing', () => {
+    expect(elapsed(9000, 8500)).toBe(0);
+    expect(elapsed(1000, 8500)).toBe(7);
   });
 });
 

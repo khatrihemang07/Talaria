@@ -1815,7 +1815,7 @@ body.is-phone .tx-detail section.tx-sec {
   gap: 4px 10px;
   padding-bottom: 8px;
   /* Brought into view, it keeps clear of the edge. */
-  scroll-margin-bottom: 16px;
+  scroll-margin-bottom: calc(16px + var(--safe-bottom));
 }
 body.is-phone .sbody .group > .tx-searched {
   padding-bottom: 12px;

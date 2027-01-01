@@ -576,9 +576,35 @@ describe('a search for new senders, and a check', () => {
     }
   });
 
+  it('leaves the page alone when a search that nobody pressed for ends', async () => {
+    const brought: Element[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      if (this.matches('.tx-searched')) brought.push(this);
+    };
+    const rect = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => new DOMRect(0, 100, 100, 20));
+    try {
+      const app = await subpage(on(undefined, { slow: true }));
+      app.engine.money.setMail(false);
+      app.engine.money.setMail(true);
+      app.engine.changed();
+      await waitFor(() => expect(text(below())).toContain('Searching your mail'));
+      app.engine.money.settle();
+      await waitFor(() => expect(text(below())).toContain('Last searched'));
+      await settle();
+      expect(brought).toEqual([]);
+    } finally {
+      rect.mockRestore();
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
   it.each([
     ['keeps how it ended in view, as senders it found push it down', 100, 2],
     ['does not go there when it ends out of view', 5000, 1],
+    ['nor when only its edge is', 765, 1],
   ])('%s', async (_, at, times) => {
     const brought: string[] = [];
     const before = Element.prototype.scrollIntoView;

@@ -12,7 +12,7 @@
   import type { MoneyData } from './adapter';
   import { useApp } from '../../shell/store.svelte';
   import { MAIL_SETTING, openMail, unavailable } from './mail-link';
-  import { duration, gone, idleSaid, linksOnly, runSaid, searchedSaid, whenSaid } from './mail-words';
+  import { began, duration, elapsed, idleSaid, linksOnly, runSaid, searchedSaid, whenSaid, type Began } from './mail-words';
   import { whileBusy } from './polling.svelte';
   import { reading } from './reading.svelte';
   import { see } from './seen.svelte';
@@ -58,10 +58,22 @@
     const timer = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(timer);
   });
-  const checkedFor = $derived(duration(gone(mail?.run?.seconds, answered, seen, now)));
-  const searchedFor = $derived(duration(gone(mail?.search?.seconds, answered, answered, now)));
+  let check = $state.raw<Began | null>(null);
+  let searchBegan = $state.raw<Began | null>(null);
+  $effect.pre(() => {
+    const run = mail?.run;
+    check = run ? began(untrack(() => check), run, answered) : null;
+  });
+  $effect.pre(() => {
+    const run = mail?.search;
+    searchBegan = run ? began(untrack(() => searchBegan), run, answered) : null;
+  });
+  const checkedFor = $derived(duration(elapsed(check?.at ?? seen, now)));
+  const searchedFor = $derived(duration(elapsed(searchBegan?.at ?? answered, now)));
   /** When Search was pressed: the progress it sets off is then brought into view. */
   let pressed = 0;
+  /** The search under way is the one pressed for here. */
+  let mine = false;
   let found = $state<HTMLElement>();
   $effect(() => {
     // Both are read first: a run that reads neither would never be run again.
@@ -70,20 +82,29 @@
     // Not for a later search, where the one pressed for ended before it was seen.
     const late = Date.now() - pressed > 5000;
     pressed = 0;
-    if (!late) line.scrollIntoView?.({ block: 'nearest' });
+    if (late) return;
+    mine = true;
+    line.scrollIntoView?.({ block: 'nearest' });
   });
-  // Senders just found make the page longer above it: seen before, it is still seen after.
+  // Senders just found make the page longer above it. Still looked at, it is kept in view.
   let inView = false;
   let searched = false;
   $effect.pre(() => {
     if (!mail) return;
-    const box = untrack(() => found)?.getBoundingClientRect();
-    inView = !!box && box.top < window.innerHeight && box.bottom > 0;
+    const line = untrack(() => found);
+    if (!line) return void (inView = false);
+    const { top, bottom } = line.getBoundingClientRect();
+    // What the margin keeps clear of holds the phone's own bar.
+    const clear = Number.parseFloat(getComputedStyle(line).scrollMarginBottom) || 0;
+    inView = top >= 0 && bottom <= window.innerHeight - Math.max(0, clear - 16);
   });
   $effect(() => {
     const ended = searched && !searching;
     searched = searching;
-    if (ended && inView) untrack(() => found)?.scrollIntoView?.({ block: 'nearest' });
+    if (!ended) return;
+    const keep = mine && inView;
+    mine = false;
+    if (keep) untrack(() => found)?.scrollIntoView?.({ block: 'nearest' });
   });
   async function search() {
     if (mail?.search) return;

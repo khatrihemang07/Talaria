@@ -24,19 +24,26 @@ export function duration(seconds: number): string {
   return min ? `${min} min${s ? ` ${s} s` : ''}` : `${s} s`;
 }
 
+/** When a run began, by this device's clock, in milliseconds. */
+export type Began = { started: string; at: number };
+
 /**
- * How long a run has gone on. The engine says how long it had when it answered, and time is counted
- * on from there; where it says nothing, from when the run was first seen here.
+ * From when a run is counted. The engine says whole seconds, and its answer takes a moment, so each
+ * answer alone would put it a little late: the earliest stands, unless the run has stood still.
  */
-export function gone(
-  seconds: number | undefined,
+export function began(
+  before: Began | null,
+  run: { started: string; seconds: number },
   answered: number,
-  seen: number,
-  now: number,
-): number {
-  const since = seconds === undefined ? seen : answered;
-  return (seconds ?? 0) + Math.max(0, Math.floor((now - since) / 1000));
+): Began {
+  const at = answered - run.seconds * 1000;
+  const same = before?.started === run.started && at >= before.at && at - before.at < 2000;
+  return same ? before : { started: run.started, at };
 }
+
+/** The whole seconds since. */
+export const elapsed = (since: number, now: number) =>
+  Math.max(0, Math.floor((now - since) / 1000));
 
 /** `today 15:37`, or `26 Dec 15:37`. */
 export const whenSaid = (at: string, today: string) =>
