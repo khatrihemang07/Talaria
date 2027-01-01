@@ -18,7 +18,7 @@ reference = [
 ]
 # An id the issuer printed for each Transaction (not a row counter), and a UPI/bank reference column.
 source_id = ["SerNo.", "Transaction ID", "Txn ID"]
-utr = ["UTR", "UTR No", "RRN"]
+utr = ["UTR", "UTR No", "UPI Ref No", "RRN"]
 type = ["Transaction Type", "Dr/Cr", "Credit/Debit", "Type", "Mode"]
 debit = ["Debit", "Outflow", "Withdrawal", "Withdrawals", "Withdrawal Amt.", "Withdrawal Amount (INR)", "Dr"]
 credit = ["Credit", "Inflow", "Deposit", "Deposits", "Deposit Amt.", "Deposit Amount (INR)", "Cr"]
