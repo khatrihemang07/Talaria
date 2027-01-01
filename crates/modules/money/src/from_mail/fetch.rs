@@ -591,10 +591,7 @@ impl Run {
                         .atomic(|store| keep_mails(store, address, mails, passed, now))?;
                     // Nothing new, or nothing more: what is wanted now is all there is.
                     if !more || new == 0 {
-                        // Not where it was asked again while Mail answered.
-                        inner
-                            .post
-                            .change(&job, |now| now.listed = now.heard == look.heard);
+                        inner.post.change(&job, |look| look.listed = true);
                     }
                     Ok(())
                 });

@@ -36,8 +36,6 @@ pub(crate) struct Look {
     pub(super) nth: u64,
     /// How often each mail's file could not be had in this look.
     pub(super) tried: BTreeMap<String, u32>,
-    /// How often it was asked again while it waited or ran.
-    pub(super) heard: u32,
     /// When it first asked Mail, in seconds.
     pub(super) began: Option<i64>,
 }
@@ -140,10 +138,7 @@ impl Post {
             _ => None,
         });
         match running {
-            Some(look) => {
-                look.listed = false;
-                look.heard = look.heard.saturating_add(1);
-            }
+            Some(look) => look.listed = false,
             None => self.look(address),
         }
     }
