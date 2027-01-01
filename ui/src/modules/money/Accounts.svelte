@@ -6,11 +6,13 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
   import AccountMembers from './AccountMembers.svelte';
+  import AfterCards from './AfterCards.svelte';
   import AccountRow from './AccountRow.svelte';
   import { figure } from './accounts-words';
   import type { MoneyData } from './adapter';
   import { balanceDrawn } from './chart-line';
-  import { dayLong, names, rupees } from './format';
+  import Est from './Est.svelte';
+  import { approx, dayLong, names, rupees } from './format';
   import { comeBack, openAccount, pressed, RETURN } from './go';
   import LineChart from './LineChart.svelte';
   import { putBack, setDay } from './put-back';
@@ -83,7 +85,10 @@
     if (!shown) return '';
     if (shown.net !== null) {
       const old = shown.bank.flatMap((h) => (h.asOf ? [h.asOf] : [])).sort()[0];
-      const from = old ? ` From statements up to ${dayLong(old, today)}.` : '';
+      const from =
+        old && shown.estimated
+          ? ` Statements go up to ${dayLong(old, today)}, and the rest is estimated.`
+          : '';
       return `Held in your bank accounts. Cards and loans are not in it.${from}`;
     }
     const silent = shown.old.some((h) => h.kind === 'bank');
@@ -101,7 +106,9 @@
       ? 'Its statements stopped more than 60 days before this day. It is not in net.'
       : 'Their statements stopped more than 60 days before this day. They are not in net.',
   );
-  const owed = (amount: number) => figure({ amount, owed: true });
+  /** What a group of cards or loans owes together, estimated where any of it is. */
+  const owed = (amount: number, all: MoneyHolding[]) =>
+    figure({ amount, owed: true, workedOut: all.some((h) => h.balance?.workedOut) });
   const loans = (all: MoneyHolding[]) => all.reduce((n, h) => n + (h.balance?.amount ?? 0), 0);
 
   const points = $derived(shown?.course.filter((p) => p.amount !== null) ?? []);
@@ -129,7 +136,7 @@
     <section class="tx-bgroup" aria-label={title}>
       <header>
         <h2>{title}</h2>
-        {#if rows.length && total}<span>{total}</span>{/if}
+        {#if rows.length && total}<span><Est said={total} /></span>{/if}
       </header>
       {#if rows.length}
         <div class="surface tx-brows">
@@ -162,8 +169,11 @@
       <section class="tx-netbox" aria-label="Net balance on {said}">
         <h2>{label} {shown.day === today ? 'today' : `on ${said}`}</h2>
         <p class="tx-netfig" class:unknown={shown.net === null}>
-          <span {@attach shrinkToFit}>{shown.net === null ? 'Not known' : rupees(shown.net)}</span>
+          <span {@attach shrinkToFit}><Est said={shown.net === null ? 'Not known' : approx(rupees(shown.net), shown.estimated)} /></span>
         </p>
+        {#if shown.afterCards}
+          <p class="tx-after"><AfterCards after={shown.afterCards} /></p>
+        {/if}
         <p class="say" aria-live="polite">{sentence}</p>
         {#if shown.unknown.length}
           <p class="sub">No balance is known for {names(shown.unknown)} on this day. Not in net.</p>
@@ -180,9 +190,9 @@
   </div>
   {#if shown}
     <div class="tx-groups">
-      {@render group('Bank accounts', rupees(shown.held), shown.bank)}
-      {@render group('Cards', owed(shown.owed), shown.cards, noCardAmount)}
-      {@render group('Loans', owed(loans(shown.loans)), shown.loans)}
+      {@render group('Bank accounts', approx(rupees(shown.held), shown.estimated), shown.bank)}
+      {@render group('Cards', owed(shown.owed, shown.cards), shown.cards, noCardAmount)}
+      {@render group('Loans', owed(loans(shown.loans), shown.loans), shown.loans)}
       {@render group('Older accounts', '', shown.old, shown.old.length ? stopped : '')}
     </div>
   {/if}

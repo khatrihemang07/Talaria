@@ -1,5 +1,14 @@
 /** Where everything in Analysis's line charts goes: scale, ticks, lines, gaps and words. */
-import { dayLong, monthFull, monthName, owedSaid, rupees, shortMonth } from './format';
+import {
+  approx,
+  dayLong,
+  monthFull,
+  monthName,
+  owedSaid,
+  rupees,
+  shortMonth,
+  spoken,
+} from './format';
 import type { MoneyFlow, MoneyPace, MoneyPoint } from './types';
 import { monthEnd } from './view';
 
@@ -325,7 +334,7 @@ export function balanceDrawn(
     owed: boolean;
     today: string;
     /** What a reading lists under its amount: each bank's of that day, where it has one. */
-    banks?: { name: string; at: Map<string, number> }[];
+    banks?: { name: string; at: Map<string, { amount: number; estimated: boolean }> }[];
     /** Stands on nothing, with its ground filled: where the height of the line is what is read. */
     zero?: boolean;
     /** Lower than a chart that is a page's own subject. */
@@ -383,9 +392,10 @@ export function balanceDrawn(
   const written = new Set<string>();
   for (const point of wanted) {
     if (!point) continue;
-    const text = shortAmount(point.amount!);
-    if (written.has(text)) continue;
-    written.add(text);
+    const short = shortAmount(point.amount!);
+    if (written.has(short)) continue;
+    written.add(short);
+    const text = approx(short, point.estimated);
     const spot = at(point);
     const w = text.length * LETTER * zoom;
     const left = Math.max(drawn.left + 2, Math.min(spot.x - w / 2, width - w - 2));
@@ -451,11 +461,11 @@ export function balanceDrawn(
     const spot = at(p);
     const said = dayLong(p.day, of.today);
     const title = `${said}${p.incomplete ? ', incomplete' : ''}`;
-    const amount = { amount: p.amount!, owed: of.owed };
+    const amount = { amount: p.amount!, owed: of.owed, workedOut: p.estimated };
     const value = owedSaid(amount);
     const rows = (of.banks ?? []).flatMap(({ name, at }) => {
       const held = at.get(p.day);
-      return held === undefined ? [] : [{ name, value: rupees(held) }];
+      return held ? [{ name, value: approx(rupees(held.amount), held.estimated) }] : [];
     });
     return {
       x: spot.x,
@@ -463,7 +473,7 @@ export function balanceDrawn(
       title,
       value,
       rows,
-      said: [`${title}: ${value}`, ...rows.map((r) => `${r.name} ${r.value}`)].join(', '),
+      said: spoken([`${title}: ${value}`, ...rows.map((r) => `${r.name} ${r.value}`)].join(', ')),
       button: `Open Accounts on ${said}`,
       opens: p.day,
     };

@@ -38,6 +38,7 @@ import type {
   MoneySpan,
   MoneyStatement,
   MoneyStop,
+  MoneyTold,
   MoneyTransaction,
   MoneyWay,
   MoneyWho,
@@ -53,7 +54,7 @@ export type FakeMoneyOptions = {
   empty?: boolean;
   reader?: MoneyReader;
   /** Which statements are held back. All three unless said. */
-  stops?: ('password' | 'account' | 'figures')[];
+  stops?: ('password' | 'account' | 'figures' | 'phonepe')[];
   /** This many statements held back, the kinds taking turns. */
   held?: number;
   /** How "Get statements from Mail" stands. Off unless said. */
@@ -92,6 +93,14 @@ export type FakeMoneyOptions = {
   instalments?: boolean;
   /** Payments over several card bills with part of them still waiting for a statement. */
   cardBills?: boolean;
+  /**
+   * PhonePe's export has been added: a payment from Harbour Card that no statement covers yet,
+   * one that its statement does not list, "Quayside Wallet" that no statement
+   * tells of, and the label HARBOUR R waiting for an account.
+   */
+  phonepe?: boolean;
+  /** Harbour Card has been paid more than it was owed. */
+  credit?: boolean;
 };
 
 type Payee = {
@@ -124,6 +133,8 @@ type Tx = {
   credit?: boolean;
   /** The card's side of this payment, listed only in the card's own list. */
   paidBy?: string;
+  /** What tells of it, where no statement does. */
+  told?: MoneyTold;
 };
 type State = {
   categories: MoneyCategory[];
@@ -227,6 +238,7 @@ export const SAID = {
   fromMail: 'Statements from Mail',
   notAddUp: 'A statement does not add up',
   newAccountEnding: 'A new account: ending {ending}',
+  newAccount: 'A new account',
 } as const;
 const fill = (words: string, ...with_: string[]) => {
   let n = 0;
@@ -357,6 +369,7 @@ function accountsOf(options: FakeMoneyOptions): State['accounts'] {
         ]
       : []),
     account('aloan', 'Northway Loan', 'loan', '2290'),
+    ...(options.phonepe ? [account('awallet', 'Quayside Wallet', 'bank', '')] : []),
   ];
 }
 /** Accounts of one bank and kind, where there are two or more. */
@@ -384,6 +397,8 @@ const OPENED: Record<string, { paise: number; from: string }> = {
   agold: { paise: 0, from: `${FIRST}-01` },
   aplat: { paise: 0, from: `${FIRST}-01` },
   aclassic: { paise: 0, from: `${FIRST}-01` },
+  // Only PhonePe tells of it: from nothing, as far back as its first payment.
+  awallet: { paise: 0, from: '2026-12-02' },
 };
 const LOAN_FALLS = 12_000_00;
 /** The last day each account's statements cover, where that is before today. */
@@ -395,6 +410,7 @@ const COVERED: Record<string, string> = {
   agold: `${NOW}-17`,
   aplat: `${NOW}-17`,
   aclassic: '2025-09-30',
+  awallet: '',
 };
 /** The cards that are owed on one bill. */
 const BILLS = [
@@ -585,6 +601,18 @@ function seed(options: FakeMoneyOptions): State {
       add(on, null, rupees, card, 'transfer', { name: 'Payment received', paidBy });
     add('2026-11-12', null, 4500, 'bank', 'transfer', { name: 'Card bills', waiting: 4500_00 });
   }
+  if (options.phonepe) {
+    payee('ferry', 'Harbour Ferry', 'shop', 'travel');
+    add('2026-12-02', null, 2000, 'wallet', 'in', { name: 'Received', told: 'app_so_far' });
+    add('2026-12-05', 'ferry', 25, 'wallet', 'out', { told: 'app_so_far' });
+    add('2026-12-14', 'ferry', 300, 'card', 'out', { told: 'app_alone' });
+    add('2026-12-22', 'ferry', 450, 'card', 'out', { told: 'app_so_far' });
+  }
+  if (options.credit)
+    add('2026-12-23', null, 500000, 'card', 'transfer', {
+      name: 'Payment received',
+      paidBy: 'outside',
+    });
   if (options.placed)
     for (const p of payees) if (!p.category && p.id !== 'salary') p.category = 'friends';
 
@@ -616,7 +644,7 @@ function seed(options: FakeMoneyOptions): State {
       fill(SAID.newAccountEnding, '4417'),
       'Quayside-Nov.pdf, 1 to 30 November 2026',
       {
-        accounts: [{ id: 'n0', name: 'Quayside Card', kind: 'card', ending: '4417' }],
+        accounts: [{ id: 'n0', name: 'Quayside Card', kind: 'card', ending: '4417', app: null }],
         transactions: 14,
         sample,
       },
@@ -634,6 +662,14 @@ function seed(options: FakeMoneyOptions): State {
       sample,
     }),
   ].filter((s) => (options.stops ?? ['password', 'account', 'figures']).includes(s.row.kind));
+  if (options.phonepe || options.stops?.includes('phonepe'))
+    stops.push(
+      stop('st-app', 'account', SAID.newAccount, 'PhonePe-Dec.pdf, 1 to 24 December 2026', {
+        accounts: [{ id: 'n1', name: 'Harbour R', kind: 'bank', ending: null, app: 'HARBOUR R' }],
+        transactions: 6,
+        sample,
+      }),
+    );
   for (let n = 0; stops.length < (options.held ?? 0); n++) {
     const like = stops[n % 3]!;
     const id = `${like.row.id}-${n}`;
@@ -657,6 +693,18 @@ function seed(options: FakeMoneyOptions): State {
         on: m === NOW ? '2026-12-19' : day(shift(m, 1), 3),
       });
     }
+
+  if (options.phonepe)
+    statements.unshift({
+      id: 's-phonepe',
+      file: 'PhonePe-Dec.pdf',
+      about: 'PhonePe payments',
+      from: '2026-12-01',
+      to: '2026-12-24',
+      transactions: 4,
+      added: 4,
+      on: '2026-12-24',
+    });
 
   const empty = !!options.empty;
   return {
@@ -776,10 +824,14 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const out = t.way === 'out' || t.way === 'transfer' || t.way === 'loan';
     return (out === card ? 1 : -1) * t.amount;
   };
+  /** The last day the account's statements cover; empty where it has none. */
   const through = (id: string) => {
     const last = options.late && id === 'anorth' ? `${NOW}-17` : COVERED[id];
-    return last && last < TODAY ? last : TODAY;
+    return last ?? TODAY;
   };
+  /** The newest day anything is known of it, which is what makes it long silent. */
+  const newestOf = (id: string) =>
+    [through(id), ...state.txs.filter((t) => t.account === id).map((t) => t.date)].sort().at(-1)!;
   /** What one account held or owed at the end of a day it is known for. */
   function closing(id: string, on: string): number | null {
     const account = state.accounts.find((a) => a.id === id);
@@ -797,13 +849,10 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         .reduce((n, t) => n + moved(t, true), opened.paise);
     return rows.reduce((n, t) => n + moved(t, false), opened.paise);
   }
+  /** Estimated past what its statements cover. */
   const balanceOf = (id: string, amount: number, on: string): MoneyDayBalance => {
     const kind = state.accounts.find((a) => a.id === id)!.kind;
-    return {
-      amount,
-      owed: kind !== 'bank',
-      workedOut: kind === 'card' && on !== monthEnd(monthOf(on)),
-    };
+    return { amount, owed: kind !== 'bank', workedOut: through(id) < on };
   };
   /** What `onDay` found, until something changes. */
   const days = new Map<string, ReturnType<typeof linesOn>>();
@@ -825,9 +874,10 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       const ids = billOf(account.id);
       for (const id of ids) done.add(id);
       const names = ids.map(nameOfAccount);
-      const known = asked < through(account.id) ? asked : through(account.id);
-      const amounts = ids.map((id) => closing(id, known));
-      const stale = daysApart(through(account.id), reference) > STALE;
+      // What is known since the statements is carried on, past their last day.
+      const amounts = ids.map((id) => closing(id, asked));
+      const stale = daysApart(newestOf(account.id), reference) > STALE;
+      const covered = through(account.id);
       if (amounts.some((a) => a === null)) {
         if (account.kind !== 'loan' && !stale)
           (account.kind === 'card' ? all.unknownCards : all.unknown).push(...names);
@@ -839,14 +889,14 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           const a = state.accounts.find((x) => x.id === id)!;
           return { id, name: a.name, kind: a.kind };
         }),
-        balance: balanceOf(account.id, amount, known),
-        asOf: known < asked ? known : null,
+        balance: balanceOf(account.id, amount, asked),
+        asOf: covered && covered < asked ? covered : null,
       };
       if (stale && account.kind !== 'loan') all.old.push(line);
       else if (account.kind === 'loan') all.loans.push(line);
       else {
         (account.kind === 'card' ? all.cards : all.bank).push(line);
-        if (line.asOf && account.kind === 'bank') all.behind.push(...names);
+        if (line.balance.workedOut && account.kind === 'bank') all.behind.push(...names);
       }
     }
     all.behind.sort();
@@ -855,7 +905,16 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const held = all.bank.reduce((n, b) => n + b.balance.amount, 0);
     const owed = all.cards.reduce((n, b) => n + b.balance.amount, 0);
     const net = all.bank.length ? held : null;
-    return { ...all, held, owed, net };
+    const estimated = all.behind.length > 0;
+    const afterCards: MoneyDayBalance | null =
+      net === null || !all.cards.length
+        ? null
+        : {
+            amount: net - owed,
+            owed: false,
+            workedOut: estimated || all.cards.some((c) => c.balance.workedOut),
+          };
+    return { ...all, held, owed, net, estimated, afterCards };
   }
   function onDay(asked: string) {
     let on = days.get(asked);
@@ -894,13 +953,15 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   function member(id: string): MoneyMember {
     const a = state.accounts.find((x) => x.id === id)!;
     const list = state.txs.filter((t) => t.account === id).sort(newest);
+    // Northway Bank lists no payments, and has statements all the same.
+    const covered = through(id) || null;
     return {
       id,
       name: a.name,
       kind: a.kind,
-      ending: a.ending,
-      from: list.at(-1)?.date ?? null,
-      to: list.length ? through(id) : null,
+      ending: a.ending || null,
+      from: covered && (list.at(-1)?.date ?? OPENED[id]?.from ?? null),
+      to: covered,
       gap: id === 'anorth' ? 'Nothing for March 2026' : null,
     };
   }
@@ -911,7 +972,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const kind = state.accounts.find((a) => a.id === ids[0])!.kind;
     const lines = linesOf(ids, on);
     const reference = on < TODAY ? on : TODAY;
-    const silent = (i: string) => !!group && daysApart(through(i), reference) > STALE;
+    const silent = (i: string) => !!group && daysApart(newestOf(i), reference) > STALE;
     const amount = total(lines);
     return {
       id,
@@ -962,6 +1023,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       earlier: before >= `${FIRST}-01` ? before : null,
       later: asked < TODAY ? (after < TODAY ? after : TODAY) : null,
       net: all.net,
+      estimated: all.estimated,
+      afterCards: all.afterCards,
       held: all.held,
       owed: all.owed,
       behind: all.behind,
@@ -1027,21 +1090,28 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   function point(on: string, of: string[] | null): MoneyPoint {
     if (!of) {
       const all = onDay(on);
-      const incomplete = all.behind.length + all.unknown.length > 0;
-      return { day: on, amount: all.net, incomplete };
+      return {
+        day: on,
+        amount: all.net,
+        incomplete: all.unknown.length > 0,
+        estimated: all.estimated,
+        afterCards: all.afterCards,
+      };
     }
-    const amounts = of.map((id) => closing(id, on < through(id) ? on : through(id)));
+    const amounts = of.map((id) => closing(id, on));
     const known = amounts.every((a) => a !== null);
     return {
       day: on,
       amount: known ? amounts.reduce((n: number, a) => n + a!, 0) : null,
-      incomplete: !known || of.some((id) => through(id) < on),
+      incomplete: !known,
+      estimated: known && of.some((id) => through(id) < on),
+      afterCards: null,
     };
   }
   /** The day before the span, then every day of 92 or fewer, else weeks and month ends. */
   function course(span: MoneySpan, of: string[] | null): MoneyPoint[] {
     if (options.untold || !state.txs.length) return [];
-    const newest = of ? of.map(through).sort().at(-1)! : TODAY;
+    const newest = of ? of.map(newestOf).sort().at(-1)! : TODAY;
     const before = dayOn(span.from, -1);
     const from = before > `${FIRST}-01` ? before : `${FIRST}-01`;
     const to = span.to < newest ? span.to : newest;
@@ -1071,12 +1141,11 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       const apart = (d: string) =>
         onDay(d).old.some((l) => l.accounts.some((a) => ids.includes(a.id)));
       const amounts = days.map((d) => (apart(d) ? null : point(d, ids).amount));
-      const last = amounts.reduce((at: number, a, i) => (a === null ? at : i), -1);
-      if (last < 0) return [];
+      if (amounts.every((a) => a === null)) return [];
       const till = through(ids[0]!);
-      const known = days[last]! < till ? days[last]! : till;
-      const asOf = known < days.at(-1)! ? known : null;
-      return [{ id, name, kind, asOf, amounts }];
+      const asOf = till && till < days.at(-1)! ? till : null;
+      const estimated = days.map((d, i) => amounts[i] !== null && point(d, ids).estimated);
+      return [{ id, name, kind, asOf, amounts, estimated }];
     });
     return { net, accounts };
   }
@@ -1117,7 +1186,9 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
 
   /** A single month's spending by each day, against a usual one. */
   function paceOf(month: string) {
-    const banks = state.accounts.filter((a) => a.kind === 'bank' && a.id !== 'aold');
+    const banks = state.accounts.filter(
+      (a) => a.kind === 'bank' && a.id !== 'aold' && through(a.id),
+    );
     const ends = [TODAY, monthEnd(month), ...banks.map((a) => through(a.id))];
     const end = ends.sort()[0]!;
     const to = end >= `${month}-01` ? end : null;
@@ -1200,7 +1271,9 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       return d === monthEnd(monthOf(d)) || same > monthEnd(m) ? monthEnd(m) : same;
     };
     // A period that ends today goes as far as the bank account furthest behind.
-    const banks = state.accounts.filter((a) => a.kind === 'bank' && a.id !== 'aold');
+    const banks = state.accounts.filter(
+      (a) => a.kind === 'bank' && a.id !== 'aold' && through(a.id),
+    );
     const upto =
       span.to === TODAY ? [TODAY, ...banks.map((a) => through(a.id))].sort()[0]! : span.to;
     const then = period.whole
@@ -1362,13 +1435,15 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         : [...shown]
             .reverse()
             .flatMap((x) => {
-              let low: { month: string; day: string; amount: number } | null = null;
-              for (let d = x.from; d <= x.to; d = dayOn(d, 1)) {
-                if (ids.some((i) => d > through(i))) break;
+              let low: { month: string; day: string; amount: number; estimated: boolean } | null =
+                null;
+              for (let d = x.from; d <= x.to && d <= TODAY; d = dayOn(d, 1)) {
                 const amounts = ids.map((i) => closing(i, d));
                 if (amounts.some((a) => a === null)) continue;
                 const amount = amounts.reduce((n: number, a) => n + a!, 0);
-                if (!low || amount < low.amount) low = { month: x.month, day: d, amount };
+                const estimated = ids.some((i) => d > through(i));
+                if (!low || amount < low.amount)
+                  low = { month: x.month, day: d, amount, estimated };
               }
               return low ? [low] : [];
             })
@@ -1556,7 +1631,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const whole = !input.category && !input.direction && !input.payee && !words.length;
     const closes = (on: string): MoneyDayBalance | null => {
       const id = input.account!;
-      if (ids!.length > 1 || billOf(id).length > 1 || on > through(id)) return null;
+      if (ids!.length > 1 || billOf(id).length > 1) return null;
       const amount = closing(id, on);
       return amount === null ? null : balanceOf(id, amount, on);
     };
@@ -1653,17 +1728,18 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     if (!t) throw missing(SAID.noTransaction);
     return t;
   };
-  /** What a bank or a loan printed after a payment; cards print no such thing. */
+  /** What the account held or owed right after a payment; on a card, its whole bill. */
   function after(t: Tx): MoneyDayBalance | null {
-    const kind = state.accounts.find((a) => a.id === t.account)!.kind;
-    if (kind === 'card') return null;
-    const close = closing(t.account, t.date);
-    if (close === null) return null;
+    const ids = billOf(t.account).filter((id) => state.accounts.some((a) => a.id === id));
+    const closes = ids.map((id) => closing(id, t.date));
+    if (closes.some((c) => c === null)) return null;
+    const card = state.accounts.find((a) => a.id === t.account)!.kind === 'card';
     const later = state.txs.filter(
-      (o) => o.account === t.account && o.date === t.date && newest(o, t) < 0,
+      (o) => ids.includes(o.account) && o.date === t.date && newest(o, t) < 0,
     );
-    const amount = close - later.reduce((n, o) => n + moved(o, false), 0);
-    return { amount, owed: kind === 'loan', workedOut: false };
+    const amount =
+      closes.reduce((n: number, c) => n + c!, 0) - later.reduce((n, o) => n + moved(o, card), 0);
+    return balanceOf(t.account, amount, t.date);
   }
   function planOf(t: Tx): MoneyTransaction['plan'] {
     if (!t.plan) return null;
@@ -1684,10 +1760,16 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       time: t.time,
       note: t.note,
       after: after(t),
+      afterWith: billOf(t.account)
+        .filter((i) => i !== t.account)
+        .map(nameOfAccount),
+      told: t.told ?? 'statement',
       net: netOn(t.date),
       printed: [
         {
-          from: state.statements.find((s) => s.id === t.statement)?.file ?? 'Harbour-Bank.pdf',
+          from: t.told
+            ? 'PhonePe-Dec.pdf'
+            : (state.statements.find((s) => s.id === t.statement)?.file ?? 'Harbour-Bank.pdf'),
           text: t.printed,
         },
       ],

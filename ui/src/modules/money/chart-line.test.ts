@@ -113,7 +113,13 @@ describe('the chart of in and out', () => {
 
 describe('the chart of a balance', () => {
   const of = { from: '2026-06-01', to: '2026-11-30', owed: false, today: '2026-12-26' };
-  const point = (day: string, amount: number | null) => ({ day, amount, incomplete: false });
+  const point = (day: string, amount: number | null) => ({
+    day,
+    amount,
+    incomplete: false,
+    estimated: false,
+    afterCards: null,
+  });
 
   it('has a zero line below nothing, and breaks at what is not known', () => {
     const drawn = balanceDrawn(
@@ -141,13 +147,14 @@ describe('the chart of a balance', () => {
   });
 
   it('lists each bank’s balance of the day beside Net balance, where it has one', () => {
+    const held = (amount: number, estimated = false) => ({ amount, estimated });
     const banks = [
-      { name: 'Harbour Bank', at: new Map([['2026-07-31', 30_000_00]]) },
+      { name: 'Harbour Bank', at: new Map([['2026-07-31', held(30_000_00)]]) },
       {
         name: 'Northway Bank',
         at: new Map([
-          ['2026-06-30', 1_000_00],
-          ['2026-07-31', 20_000_00],
+          ['2026-06-30', held(1_000_00)],
+          ['2026-07-31', held(20_000_00)],
         ]),
       },
     ];

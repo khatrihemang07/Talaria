@@ -23,7 +23,21 @@
   } from './chart-line';
   import Choices from './Choices.svelte';
   import Face from './Face.svelte';
-  import { dayLong, dayShort, monthFull, monthName, names, owedSaid, plural, rupees } from './format';
+  import AfterCards from './AfterCards.svelte';
+  import Est from './Est.svelte';
+  import {
+    afterCardsSaid,
+    approx,
+    dayLong,
+    dayShort,
+    monthFull,
+    monthName,
+    names,
+    owedSaid,
+    plural,
+    rupees,
+    spoken,
+  } from './format';
   import {
     comeBack,
     EVERY,
@@ -167,10 +181,14 @@
     // A bank long silent has no amount by then, and is no part of it.
     const banks = shown.accounts.filter((a) => a.kind === 'bank' && a.amounts[at] != null);
     const upTo = banks.flatMap((a) => a.asOf ?? []).sort()[0];
-    // Behind is said by the day; incomplete with no bank behind means one is not there at all.
-    const unknown = net.incomplete && !upTo;
-    const day = upTo ? `from statements up to ${dayLong(upTo, today)}` : `on ${dayLong(netDay, today)}`;
-    return `${day}${unknown ? ', incomplete' : ''}`;
+    const behind = upTo && net.estimated ? `, statements up to ${dayLong(upTo, today)}` : '';
+    return `on ${dayLong(netDay, today)}${behind}${net.incomplete ? ', incomplete' : ''}`;
+  });
+  /** The whole of the figure's button, in words. */
+  const netSaid = $derived.by(() => {
+    if (!net) return '';
+    const after = net.afterCards ? `. ${afterCardsSaid(net.afterCards)}` : '';
+    return spoken(`Net balance, ${approx(rupees(net.amount!), net.estimated)} ${netNote}${after}`);
   });
   function accountsThen() {
     host.setDraft(PRESSED, 'net');
@@ -255,11 +273,11 @@
     const first = known[0];
     const last = known.at(-1);
     if (!first || !last) return null;
-    const amount = { amount: last.amount!, owed };
+    const amount = { amount: last.amount!, owed, workedOut: last.estimated };
     const figure = owedSaid(amount);
     const change = last.amount! - first.amount!;
     const from = dayLong(first.day, today);
-    const moved = known.length < 2 ? '' : `, ${movedSince(change, from)}`;
+    const moved = known.length < 2 ? '' : `, ${movedSince(change, from, first.estimated || last.estimated)}`;
     // An end not all known says so, and with it that the difference is no sure one.
     // The same amount of Net balance is said to be of the same day as its figure.
     const on =
@@ -285,9 +303,10 @@
           .map((a) => ({
             name: a.name,
             at: new Map(
-              shown!.net.flatMap((p, i): [string, number][] => {
+              shown!.net.flatMap((p, i) => {
                 const amount = a.amounts[i];
-                return amount == null ? [] : [[p.day, amount]];
+                if (amount == null) return [];
+                return [[p.day, { amount, estimated: !!a.estimated[i] }] as const];
               }),
             ),
           }));
@@ -456,9 +475,10 @@
             <dt>Net balance</dt>
             <dd>
               {#if net}
-                <button type="button" class="open" data-at="net" aria-label="Net balance, {rupees(net.amount!)} {netNote}. Open Accounts" onclick={accountsThen}>
-                  <b><span {@attach shrinkToFit}>{rupees(net.amount!)}</span></b>
+                <button type="button" class="open" data-at="net" aria-label="{netSaid}. Open Accounts" onclick={accountsThen}>
+                  <b><span {@attach shrinkToFit}><Est said={approx(rupees(net.amount!), net.estimated)} /></span></b>
                   <small>{netNote}</small>
+                  {#if net.afterCards}<small><AfterCards after={net.afterCards} /></small>{/if}
                 </button>
               {:else}
                 <small>Not known</small>
@@ -488,7 +508,7 @@
         {#if side === 'balance'}
           {#if course}
             <div class="tx-course" bind:clientHeight={charted}>
-              <p class="said"><b>{course.figure}</b>{course.rest}</p>
+              <p class="said"><b><Est said={course.figure} /></b><Est said={course.rest} /></p>
               <p class="tx-keyline">
                 <span><i class="line" class:owed aria-hidden="true"></i>{subject}</span>
                 {#if known.some((p) => p.incomplete)}<span><i class="line dash" aria-hidden="true"></i>Incomplete</span>{/if}

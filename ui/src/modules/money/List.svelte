@@ -10,7 +10,8 @@
   import Detail from './Detail.svelte';
   import Face from './Face.svelte';
   import Filters from './Filters.svelte';
-  import { dayName, plural, rupees } from './format';
+  import Est from './Est.svelte';
+  import { approx, dayName, plural, rupees } from './format';
   import { useApp } from '../../shell/store.svelte';
   import { INTO_LIST, openAccount, type Other, SELECTED, showPayee } from './go';
   import MonthBar from './MonthBar.svelte';
@@ -483,9 +484,9 @@
       <span>{dayName(day.date)}</span>
       {#if day.out > 0}<small>{rupees(day.out)} out</small>{:else if day.out < 0}<small class="in">+{rupees(-day.out)} in</small>{:else if day.moneyIn}<small class="in">+{rupees(day.moneyIn)} in</small>{/if}
     </span>
-    <!-- Past a bank's last statement it would be the same figure day after day: the panel says it. -->
+    <!-- With a bank not known it would not be Net balance: the panel says what there is. -->
     {#if day.net && day.net.amount !== null && !day.net.incomplete}
-      <span class="tx-dnet">Net balance {rupees(day.net.amount)}</span>
+      <span class="tx-dnet">Net balance <Est said={approx(rupees(day.net.amount), day.net.estimated)} /></span>
     {/if}
   </h3>
 {/snippet}

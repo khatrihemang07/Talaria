@@ -16,7 +16,8 @@
   import { balanceDrawn } from './chart-line';
   import Choices from './Choices.svelte';
   import { spanSaid } from './dates';
-  import { dayLong, monthFull, rupees } from './format';
+  import Est from './Est.svelte';
+  import { approx, dayLong, monthFull, rupees } from './format';
   import { closePage, comeBack, NARROWED_FROM, openDay, pressed, RETURN, stepBack } from './go';
   import LineChart from './LineChart.svelte';
   import List from './List.svelte';
@@ -66,12 +67,13 @@
   });
   const under = $derived.by(() => {
     if (!page || !holding?.balance) return '';
-    if (page.sharedWith.length) return sharing(page.sharedWith);
-    const old = since(holding.asOf, holding.balance, today);
-    const when = old || 'today';
-    if (!holding.balance.owed) return when;
+    const old = since(holding, today);
+    if (page.sharedWith.length) return [sharing(page.sharedWith), old].filter(Boolean).join('. ');
+    // A card in credit owes nothing, which its figure says.
+    const owes = holding.balance.owed && holding.balance.amount >= 0;
+    const when = old || (owes ? 'owed today' : 'today');
     const bills = group && holding.kind === 'card' && holding.lines.length > 1 ? `, on ${holding.lines.length} bills` : '';
-    return `owed ${when}${bills}`;
+    return `${when}${holding.balance.owed ? bills : ''}`;
   });
 
   /* ---------- the period ---------- */
@@ -116,9 +118,13 @@
     if (!first || !last || known.length < 2) return '';
     if (owed) {
       const top = known.reduce((a, b) => (b.amount! > a.amount! ? b : a));
-      return `Highest ${rupees(top.amount!)} on ${dayLong(top.day, today)}`;
+      return `Highest ${approx(rupees(top.amount!), top.estimated)} on ${dayLong(top.day, today)}`;
     }
-    const moved = movedSince(last.amount! - first.amount!, dayLong(first.day, today));
+    const moved = movedSince(
+      last.amount! - first.amount!,
+      dayLong(first.day, today),
+      first.estimated || last.estimated,
+    );
     return moved.charAt(0).toUpperCase() + moved.slice(1);
   });
   const chart = $derived.by(() => {
@@ -170,7 +176,7 @@
         {#each gaps(holding) as gap (gap)}<p class="sub tx-missing"><Icon name="warn" />{gap}</p>{/each}
       </div>
       <div class="held">
-        <b {@attach shrinkToFit}>{holding.balance ? figure(holding.balance) : 'Not known'}</b>
+        <b {@attach shrinkToFit}><Est said={holding.balance ? figure(holding.balance) : 'Not known'} /></b>
         {#if under}<span class="sub">{under}</span>{/if}
       </div>
     </header>
@@ -181,7 +187,7 @@
       <section class="surface tx-box" aria-label={title} aria-busy={stale || undefined}>
         <header>
           <h3>{title}</h3>
-          {#if note}<span>{note}</span>{/if}
+          {#if note}<span><Est said={note} /></span>{/if}
         </header>
         <LineChart label="{holding.name}, {title.toLowerCase()}" about={data.accountOf} make={chart} phone={host.phone} {touch} noun="a day" open={(day) => openDay(host, day)} />
       </section>

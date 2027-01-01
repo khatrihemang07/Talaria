@@ -96,9 +96,9 @@ describe('Accounts', () => {
 
   it('gives the last known amount of a day not covered, with its date', async () => {
     await accounts({ money: { late: true } });
-    expect(text(net())).toContain('From statements up to 17 December.');
+    expect(text(net())).toContain('Statements go up to 17 December, and the rest is estimated.');
     expect(text(net())).not.toContain('incomplete');
-    expect(text(row('Bank accounts', /^Northway Bank/))).toContain('as of 17 Dec');
+    expect(text(row('Bank accounts', /^Northway Bank/))).toContain('Statements up to 17 Dec');
   });
 
   it('says of which card no amount is known', async () => {

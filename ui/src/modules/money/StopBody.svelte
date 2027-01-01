@@ -8,7 +8,7 @@
   import NotRead from './NotRead.svelte';
   import { dayShort, plural, rupees } from './format';
   import { openStatement, stopKey } from './stops';
-  import type { MoneyStop } from './types';
+  import type { MoneyNewAccount, MoneyStop } from './types';
 
   let { read, id, host }: { read: ItemRead<MoneyStop>; id: string; host: BodyHost } = $props();
   const app = useApp();
@@ -58,6 +58,12 @@
   const accounts = $derived(host.screen.data<MoneyData>().overview?.accounts ?? []);
   const draft = (name: string) => host.draft(stopKey(id, name));
   const keep = (name: string, value: string) => host.setDraft(stopKey(id, name), value);
+  /** An account already here brings its kind, which PhonePe's label could not say. */
+  function choose(account: MoneyNewAccount, id: string) {
+    keep(`same:${account.id}`, id);
+    if (account.app)
+      host.setDraft(stopKey(read.value!.row.id, `kind:${account.id}`), accounts.find((a) => a.id === id)?.kind);
+  }
   const KINDS = [
     ['bank', 'Bank account'],
     ['card', 'Card'],
@@ -95,17 +101,24 @@
       {#each stop.accounts as account (account.id)}
         {@const same = draft(`same:${account.id}`) ?? ''}
         {@const kind = draft(`kind:${account.id}`) ?? account.kind}
-        {@const here = accounts.filter((a) => a.kind === kind)}
+        <!-- PhonePe's label says no kind, so it may be an account of any. -->
+        {@const here = account.app ? accounts : accounts.filter((a) => a.kind === kind)}
         <fieldset>
-          <legend>{account.name}{account.ending ? `, ending ${account.ending}` : ''}</legend>
+          <legend>{account.app ? `PhonePe calls it ${account.app}` : `${account.name}${account.ending ? `, ending ${account.ending}` : ''}`}</legend>
+          {#snippet which()}
+            {#if here.length}
+              <Choose id="stop-same-{account.id}" label="It is this account" value={same} options={[{ value: '', label: 'No, it is new' }, ...here.map((a) => ({ value: a.id, label: a.name }))]} host={host.screen} onchange={(v) => choose(account, v)} />
+            {/if}
+          {/snippet}
+          {#if account.app}{@render which()}{/if}
           {#if !same}
             <label for="stop-name-{account.id}">Name</label>
             <input id="stop-name-{account.id}" class="field" maxlength="40" value={draft(`name:${account.id}`) ?? account.name} oninput={(e) => keep(`name:${account.id}`, e.currentTarget.value)} />
           {/if}
-          <Choose id="stop-kind-{account.id}" label="Kind" value={kind} options={KINDS.map(([value, label]) => ({ value, label }))} host={host.screen} onchange={(v) => { keep(`same:${account.id}`, ''); keep(`kind:${account.id}`, v); }} />
-          {#if here.length}
-            <Choose id="stop-same-{account.id}" label="It is this account" value={same} options={[{ value: '', label: 'No, it is new' }, ...here.map((a) => ({ value: a.id, label: a.name }))]} host={host.screen} onchange={(v) => keep(`same:${account.id}`, v)} />
+          {#if !account.app || !same}
+            <Choose id="stop-kind-{account.id}" label="Kind" value={kind} options={KINDS.map(([value, label]) => ({ value, label }))} host={host.screen} onchange={(v) => { keep(`same:${account.id}`, ''); keep(`kind:${account.id}`, v); }} />
           {/if}
+          {#if !account.app}{@render which()}{/if}
         </fieldset>
       {/each}
     {:else}

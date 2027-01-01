@@ -105,7 +105,7 @@ export type MoneyBalances = {
 	later: string | null,
 	net: number | null,
 	estimated: boolean,
-	afterCards: number | null,
+	afterCards: MoneyDayBalance | null,
 	held: number,
 	owed: number,
 	behind: string[],
@@ -212,6 +212,7 @@ export type MoneyCourse = {
 	kind: MoneyAccountKind,
 	asOf: string | null,
 	amounts: (number | null)[],
+	estimated: boolean[],
 };
 
 export type MoneyDay = {
@@ -335,6 +336,7 @@ export type MoneyLowest = {
 	month: string,
 	day: string,
 	amount: number,
+	estimated: boolean,
 };
 
 export type MoneyMail = {
@@ -504,7 +506,7 @@ export type MoneyPoint = {
 	amount: number | null,
 	incomplete: boolean,
 	estimated: boolean,
-	afterCards: number | null,
+	afterCards: MoneyDayBalance | null,
 };
 
 export type MoneyPrinted = {

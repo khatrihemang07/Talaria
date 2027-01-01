@@ -333,22 +333,29 @@ describe('Transactions', () => {
     );
   });
 
-  it('says Net balance on a day only where it is all known, and in the panel either way', async () => {
+  it('says Net balance with “≈” on the days past a bank’s statements', async () => {
     const app = await list({ money: { late: true } });
     const blocks = [...region('Transactions').querySelectorAll<HTMLElement>('[data-day]')];
-    const net = (b: HTMLElement) => b.querySelector('.tx-dnet');
-    const after = blocks.filter((b) => b.dataset.day! > '2026-12-17');
-    expect(after.length).toBeGreaterThan(0);
-    expect(after.filter(net)).toHaveLength(0);
-    expect(text(region('Transactions'))).not.toContain('incomplete');
-    expect(text(net(blocks.find((b) => b.dataset.day! <= '2026-12-17')!)!)).toMatch(
-      /^Net balance ₹[\d,.]+$/,
-    );
-    const hit = after.map((d) => d.querySelector<HTMLElement>('.tx-row .hit')).find(Boolean);
-    await app.user.click(hit!);
-    await waitFor(() =>
-      expect(text(pane())).toMatch(/Net balance that day ?₹[\d,.]+ not all statements are in/),
-    );
+    const net = (b: HTMLElement) => text(b.querySelector('.tx-dnet')!);
+    const after = blocks.find((b) => b.dataset.day! > '2026-12-17' && b.querySelector('.tx-row'))!;
+    expect(net(after)).toMatch(/^Net balance ≈ ₹[\d,.]+about ₹[\d,.]+$/);
+    const covered = blocks.find((b) => b.dataset.day! <= '2026-12-17')!;
+    expect(net(covered)).toMatch(/^Net balance ₹[\d,.]+$/);
+    await app.user.click(after.querySelector<HTMLElement>('.tx-row .hit')!);
+    await waitFor(() => expect(text(pane())).toMatch(/Net balance that day ?≈ ₹[\d,.]+/));
+    expect(text(pane())).not.toContain('not every bank is in it');
+  });
+
+  it('leaves out of a day a Net balance that a bank is missing from', async () => {
+    const app = await list();
+    // Northway Bank's statements begin in January.
+    await app.user.click(within(bar()).getByRole('button', { name: 'December 2026' }));
+    await app.user.click(within(dialog('Months')).getByRole('button', { name: /^October 2025/ }));
+    await waitFor(() => expect(text(bar())).toContain('October 2025'));
+    const first = region('Transactions').querySelector<HTMLElement>('[data-day]')!;
+    expect(first.querySelector('.tx-dnet')).toBeNull();
+    await app.user.click(first.querySelector<HTMLElement>('.tx-row .hit')!);
+    await waitFor(() => expect(text(pane())).toContain('not every bank is in it'));
   });
 
   it('opens a large payment pressed in Analysis, pages below its month’s start', async () => {

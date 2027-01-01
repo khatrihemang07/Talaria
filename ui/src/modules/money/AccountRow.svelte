@@ -2,7 +2,8 @@
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
   import { figure, gaps, holds, KIND_ICON, since, SPARK, sparkLines } from './accounts-words';
-  import { owedSaid } from './format';
+  import Est from './Est.svelte';
+  import { owedSaid, spoken } from './format';
   import type { MoneyHolding } from './types';
 
   let {
@@ -20,11 +21,11 @@
   } = $props();
 
   const under = $derived(holds(h));
-  const old = $derived(since(h.asOf, h.balance, today));
+  const old = $derived(since(h, today));
   const missing = $derived(gaps(h));
   const lines = $derived(sparkLines(h.course));
   const said = $derived(
-    [h.name, under.replace('··', 'ending'), h.balance ? owedSaid(h.balance) : 'no amount known', old, missing.length ? 'statements missing' : '']
+    [h.name, under.replace('··', 'ending'), h.balance ? spoken(owedSaid(h.balance)) : 'no amount known', old, missing.length ? 'statements missing' : '']
       .filter(Boolean)
       .join(', '),
   );
@@ -42,7 +43,7 @@
       {#each lines as line, i (i)}<path d={line.d} />{/each}
     </svg>
     <span class="amt">
-      <b>{h.balance ? figure(h.balance) : 'Not known'}</b>
+      <b><Est said={h.balance ? figure(h.balance) : 'Not known'} /></b>
       {#if old}<small>{old}</small>{/if}
     </span>
     {#if !h.group}<span class="chev" aria-hidden="true"><Icon name="chevron" /></span>{/if}

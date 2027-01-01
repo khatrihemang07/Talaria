@@ -78,6 +78,11 @@
   color: var(--text2);
   font-size: max(12px, calc(40px * var(--ts)));
 }
+.tx-after {
+  font-size: max(12px, calc(14px * var(--ts)));
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
 .tx-netbox .say {
   font-size: max(12px, calc(17px * var(--ts)));
   max-width: 34ch;

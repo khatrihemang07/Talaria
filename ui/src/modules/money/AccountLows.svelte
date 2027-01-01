@@ -1,6 +1,7 @@
 <!-- The lowest a bank account stood in each month. -->
 <script lang="ts">
-  import { monthName, rupees } from './format';
+  import Est from './Est.svelte';
+  import { approx, monthName, rupees } from './format';
   import type { MoneyLowest } from './types';
 
   let {
@@ -34,7 +35,7 @@
   {#each lowest as l (l.month)}
     <button type="button" class="tx-acline" data-at="low-{l.month}" onclick={() => pick(l.month)}>
       <span class="g">{named(l.month)}<small>on the {ordinal(Number(l.day.slice(8)))}</small></span>
-      <b>{rupees(l.amount)}</b>
+      <b><Est said={approx(rupees(l.amount), l.estimated)} /></b>
     </button>
   {/each}
 </section>

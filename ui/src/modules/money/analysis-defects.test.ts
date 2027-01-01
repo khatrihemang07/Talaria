@@ -92,7 +92,13 @@ describe('the chart’s words', () => {
     expect(names.slice(0, 3)).toEqual(['Dec 2025', 'Jan 2026', 'Feb']);
   });
 
-  const point = (day: string, amount: number) => ({ day, amount, incomplete: false });
+  const point = (day: string, amount: number) => ({
+    day,
+    amount,
+    incomplete: false,
+    estimated: false,
+    afterCards: null,
+  });
   const of = { from: '2025-12-01', to: '2026-11-30', owed: false, today: '2026-12-26' };
 
   it('labels days where they are, not before the line begins', () => {

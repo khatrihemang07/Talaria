@@ -43,10 +43,10 @@ describe('the balance headline', () => {
     const app = await open({ money: { late: true } });
     await balance(app);
     // Northway Bank's statements stop on the 17th: behind, so nothing is missing from the amount.
-    expect(headline()).toMatch(/ from statements up to 17 December, /);
+    expect(headline()).toMatch(/ on 26 December, statements up to 17 December, /);
     expect(headline()).not.toContain('incomplete');
-    const figure = screen.getByRole('button', { name: /^Net balance, ₹/ });
-    expect(text(figure)).toContain('from statements up to 17 December');
+    const figure = screen.getByRole('button', { name: /^Net balance, about ₹/ });
+    expect(text(figure)).toContain('on 26 December, statements up to 17 December');
     expect(text(figure)).not.toContain('incomplete');
   });
 

@@ -5,6 +5,7 @@
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
   import { ending, figure, KIND_ICON } from './accounts-words';
+  import Est from './Est.svelte';
   import { monthFull, monthName, plural } from './format';
   import type { MoneyHolding, MoneyMember } from './types';
 
@@ -56,7 +57,7 @@
       {#if ending(m)}<small>{ending(m)}</small>{/if}
       {#if m.gap}<small class="tx-missing"><Icon name="warn" />Statements missing</small>{/if}
     </span>
-    <span class="amt"><b>{amountOf(m.id)}</b></span>
+    <span class="amt"><b><Est said={amountOf(m.id)} /></b></span>
     <span class="chev" aria-hidden="true"><Icon name="chevron" /></span>
   </button>
 {/snippet}
@@ -64,7 +65,7 @@
 <div class="tx-members" role="group" aria-label={h.name}>
   {#each blocks as block, i (i)}
     {#if block.title}
-      <p class="tx-bill"><span>{block.title}</span><span>{block.amount}</span></p>
+      <p class="tx-bill"><span>{block.title}</span><span><Est said={block.amount} /></span></p>
     {/if}
     {#each block.members as m (m.id)}{@render member(m)}{/each}
   {/each}

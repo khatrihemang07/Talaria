@@ -1,8 +1,9 @@
 <!-- One payment in the list. -->
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
+  import Est from './Est.svelte';
   import Face from './Face.svelte';
-  import { aboutRupees, rupees } from './format';
+  import { aboutRupees, rupees, signed } from './format';
   import { faceIcon, pillOf } from './looks';
   import Pill from './Pill.svelte';
   import type { MoneyCategory, MoneyRow } from './types';
@@ -65,9 +66,7 @@
   );
   const amount = $derived(`${incoming || row.way === 'refund' ? '+' : ''}${rupees(row.amount)}`);
   /** What the account held after it: owed is a minus, with no word for it. */
-  const held = $derived(
-    row.balance ? rupees(row.balance.owed ? -row.balance.amount : row.balance.amount) : '',
-  );
+  const held = $derived(row.balance ? signed(row.balance) : '');
 </script>
 
 <div class="item tx-row" class:full={!slim} class:on={selected} class:picked={checked} class:boxed={box} class:same data-key="money:{row.id}" data-list="all">
@@ -91,15 +90,15 @@
   {#if slim}
     <span class="tx-money">
       <span class="tx-amt" class:in={incoming} class:muted={row.way === 'transfer' || row.way === 'loan'}>{amount}</span>
-      {#if held}<small class="tx-held">{held}</small>{/if}
+      {#if held}<small class="tx-held"><Est said={held} /></small>{/if}
     </span>
   {:else}
     <span class="tx-acct">
       {#if alone}
-        {#if held}<span>{held}</span><small>balance after</small>{/if}
+        {#if held}<span><Est said={held} /></span><small>balance after</small>{/if}
       {:else}
         <span class="tx-cut">{row.account}</span>
-        {#if held}<small>{held}</small>{/if}
+        {#if held}<small><Est said={held} /></small>{/if}
       {/if}
     </span>
     <span class="tx-amt" class:in={incoming} class:muted={row.way === 'transfer' || row.way === 'loan'}>{amount}</span>

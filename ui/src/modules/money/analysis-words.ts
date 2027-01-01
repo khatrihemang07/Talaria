@@ -1,6 +1,6 @@
 /** What Analysis says in words: its period, and how it changed. */
 import { spanSaid as daysSaid } from './dates';
-import { aboutRupees, monthFull, monthName, shortMonth } from './format';
+import { aboutRupees, approx, monthFull, monthName, shortMonth } from './format';
 import type { MoneyPeriodKind, MoneySpan } from './types';
 import { monthEnd } from './view';
 
@@ -63,9 +63,10 @@ export function categoryChange(change: number, usual: boolean): string {
 }
 
 /** How far a balance moved, with what it is measured from, such as "31 May". */
-export function movedSince(change: number, from: string): string {
+export function movedSince(change: number, from: string, estimated = false): string {
   if (Math.abs(change) < 100_00) return `about the same as on ${from}`;
-  return `${aboutRupees(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than on ${from}`;
+  const by = approx(aboutRupees(Math.abs(change)), estimated);
+  return `${by} ${change > 0 ? 'more' : 'less'} than on ${from}`;
 }
 
 /** The days of a month that a period takes only part of, `5 to 30 June`; else nothing. */
