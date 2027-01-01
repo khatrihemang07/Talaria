@@ -1,16 +1,19 @@
-//! What is still to ask Mail, in order.
+//! What is still to ask Mail, in order: checks of the senders that are on, and searches for
+//! senders. Each has its own thread, so that neither waits for an answer of the other.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::types::{MoneyMailBusy, MoneyMailRun};
-
-/// How often a search for new senders is dropped for what came after it, before it is let
-/// finish: asked for again and again, it would else never end.
-const GIVES_WAY: u32 = 2;
+use crate::types::{MoneyMailRun, MoneyMailSearch};
 
 /// The seconds between two moments.
 pub(super) fn seconds(from: i64, to: i64) -> u32 {
     u32::try_from(to - from).unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Checks,
+    Searches,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +75,13 @@ impl Round {
 }
 
 impl Job {
+    pub(super) fn kind(&self) -> Kind {
+        match self {
+            Job::Find { .. } | Job::Newcomers => Kind::Searches,
+            Job::All | Job::Look(_) => Kind::Checks,
+        }
+    }
+
     fn about_the_same(&self, other: &Job) -> bool {
         match (self, other) {
             (Job::Find { .. }, Job::Find { .. })
@@ -83,43 +93,81 @@ impl Job {
     }
 }
 
+/// The jobs of one kind, and how asking Mail for them has gone.
+#[derive(Default)]
+pub(crate) struct Lane {
+    pub(super) jobs: VecDeque<Job>,
+    /// Why the last ask failed.
+    pub(super) failed: Option<String>,
+    pub(super) failures: u32,
+    pub(super) paused_until: i64,
+}
+
+impl Lane {
+    /// What the user asks for is done now, whatever failed before.
+    pub(super) fn forget_failures(&mut self) {
+        self.failed = None;
+        self.failures = 0;
+        self.paused_until = 0;
+    }
+
+    /// Where this very job stands, if nothing has taken its place.
+    fn place(&self, job: &Job) -> Option<usize> {
+        self.jobs.iter().position(|j| match (j, job) {
+            (Job::Look(a), Job::Look(b)) => a.nth == b.nth,
+            _ => j.about_the_same(job),
+        })
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Post {
-    pub(super) jobs: VecDeque<Job>,
+    checks: Lane,
+    searches: Lane,
     looks: u64,
     /// This start has had its first look.
     pub(super) begun: bool,
-    /// Why Mail could not give now, and why the last ask failed.
+    /// Why Mail could not give now.
     pub unready: Option<String>,
-    pub failed: Option<String>,
-    pub(super) failures: u32,
-    pub(super) paused_until: i64,
-    pub busy: Option<MoneyMailBusy>,
+    /// The senders that are on are being looked at.
+    pub checking: bool,
     pub round: Option<Round>,
-    /// When the search for senders that Mail is at was asked for, as said and in seconds.
+    /// When the search for senders that is shown was asked for, as said and in seconds.
     pub(super) search: Option<(String, i64)>,
-    /// How often the search for new senders was dropped since one last ended.
-    gave_way: u32,
 }
 
 impl Post {
-    pub fn add(&mut self, mut job: Job) {
-        if let Job::Find { then_fetch } = &mut job {
-            *then_fetch |= self.jobs.contains(&Job::Find { then_fetch: true });
-        }
-        self.jobs.retain(|j| !j.about_the_same(&job));
-        match job {
-            // It only asks which senders are on, so it waits for nothing.
-            Job::All => self.jobs.push_front(job),
-            Job::Newcomers => self.jobs.push_back(job),
-            // The search for new senders is long: everything else is done before it.
-            _ => self.before_newcomers(job),
+    pub(super) fn lane(&mut self, kind: Kind) -> &mut Lane {
+        match kind {
+            Kind::Checks => &mut self.checks,
+            Kind::Searches => &mut self.searches,
         }
     }
 
-    fn before_newcomers(&mut self, job: Job) {
-        let at = self.jobs.iter().position(|j| *j == Job::Newcomers);
-        self.jobs.insert(at.unwrap_or(self.jobs.len()), job);
+    /// Why the last ask failed, of either kind.
+    pub fn failed(&self) -> Option<&String> {
+        self.checks
+            .failed
+            .as_ref()
+            .or(self.searches.failed.as_ref())
+    }
+
+    pub fn add(&mut self, mut job: Job) {
+        if let Job::Find { then_fetch } = &mut job {
+            *then_fetch |= self.searches.jobs.contains(&Job::Find { then_fetch: true });
+            // All the mail holds the latest too.
+            self.searches.jobs.retain(|j| *j != Job::Newcomers);
+        } else if job == Job::Newcomers && self.finding() {
+            return;
+        }
+        let jobs = &mut self.lane(job.kind()).jobs;
+        jobs.retain(|j| !j.about_the_same(&job));
+        // It only asks which senders are on, so it waits for nothing.
+        if job == Job::All {
+            jobs.push_front(job);
+        } else {
+            jobs.push_back(job);
+        }
     }
 
     /// Looks at one sender anew.
@@ -135,7 +183,7 @@ impl Post {
     /// Looks at one sender as part of looking at all. A look that waits or runs keeps its
     /// place and what it tried, and lists the mails once more, as more may have come.
     pub(super) fn look_again(&mut self, address: String) {
-        let running = self.jobs.iter_mut().find_map(|j| match j {
+        let running = self.checks.jobs.iter_mut().find_map(|j| match j {
             Job::Look(l) if l.address == address => Some(l),
             _ => None,
         });
@@ -146,32 +194,69 @@ impl Post {
     }
 
     pub(super) fn looking(&self, address: &str) -> bool {
-        self.jobs
-            .iter()
-            .any(|j| matches!(j, Job::Look(l) if l.address == address))
+        self.waiting_looks().any(|a| a == address)
     }
 
-    /// What goes on and for how long: a search for senders, or the round of looks.
-    pub(super) fn run(&self, now: i64) -> Option<MoneyMailRun> {
-        if self.busy? == MoneyMailBusy::Fetching {
-            return self.round_run(now);
+    /// The job to ask Mail about now. New senders are searched for once no check is left, also
+    /// not one that waits after a failure; all the mail waits for none.
+    pub(super) fn next(&self, kind: Kind, now: i64) -> Option<Job> {
+        let lane = match kind {
+            Kind::Checks => &self.checks,
+            Kind::Searches => &self.searches,
+        };
+        if now < lane.paused_until {
+            return None;
         }
-        let (started, began) = self.search.as_ref()?;
-        Some(MoneyMailRun {
-            at: 0,
-            of: 0,
-            started: started.clone(),
-            seconds: seconds(*began, now),
-        })
+        lane.jobs
+            .front()
+            .filter(|job| **job != Job::Newcomers || self.checks.jobs.is_empty())
+            .cloned()
     }
 
-    /// How far the round has come. One looked at again counts as not done.
-    fn round_run(&self, now: i64) -> Option<MoneyMailRun> {
-        let round = self.round.as_ref()?;
+    /// Whether the six hours may bring a check: none is left, and none is to come with a search.
+    pub(super) fn may_check(&self) -> bool {
+        let brings_one = |j: &Job| matches!(j, Job::Newcomers | Job::Find { then_fetch: true });
+        self.checks.jobs.is_empty() && !self.searches.jobs.iter().any(brings_one)
+    }
+
+    pub(super) fn checks_left(&self) -> bool {
+        !self.checks.jobs.is_empty()
+    }
+
+    pub(super) fn searches_left(&self) -> bool {
+        !self.searches.jobs.is_empty()
+    }
+
+    pub(super) fn all_to_come(&self) -> bool {
+        self.checks.jobs.contains(&Job::All)
+    }
+
+    pub(super) fn finding(&self) -> bool {
+        self.searches
+            .jobs
+            .iter()
+            .any(|j| matches!(j, Job::Find { .. }))
+    }
+
+    pub(super) fn then_fetch(&self) -> bool {
+        self.searches.jobs.contains(&Job::Find { then_fetch: true })
+    }
+
+    pub(super) fn waits_for(&self, job: &Job) -> bool {
+        match job.kind() {
+            Kind::Checks => self.checks.place(job).is_some(),
+            Kind::Searches => self.searches.place(job).is_some(),
+        }
+    }
+
+    /// How far the round of checks has come, while it is shown.
+    pub(super) fn run(&self, now: i64) -> Option<MoneyMailRun> {
+        let round = self.round.as_ref().filter(|_| self.checking)?;
         let waiting: BTreeSet<&String> = self.waiting_looks().collect();
         if waiting.is_empty() {
             return None;
         }
+        // One looked at again counts as not done.
         let mut all: BTreeSet<&String> = round.senders.iter().collect();
         all.extend(&waiting);
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
@@ -180,6 +265,16 @@ impl Post {
             of: count(all.len()),
             started: round.started.clone(),
             seconds: round.worked(now),
+        })
+    }
+
+    /// The search that is shown, and for how long.
+    pub(super) fn shown_search(&self, now: i64) -> Option<MoneyMailSearch> {
+        let (started, since) = self.search.as_ref()?;
+        Some(MoneyMailSearch {
+            whole: self.finding(),
+            started: started.clone(),
+            seconds: seconds(*since, now),
         })
     }
 
@@ -200,71 +295,59 @@ impl Post {
 
     /// Whose looks wait or run.
     pub(super) fn waiting_looks(&self) -> impl Iterator<Item = &String> {
-        self.jobs.iter().filter_map(|j| match j {
+        self.checks.jobs.iter().filter_map(|j| match j {
             Job::Look(l) => Some(&l.address),
             _ => None,
         })
     }
 
-    pub(super) fn finding(&self) -> bool {
-        self.jobs.iter().any(|j| matches!(j, Job::Find { .. }))
-    }
-
-    /// Where this very job stands, if nothing has taken its place.
-    fn place(&self, job: &Job) -> Option<usize> {
-        self.jobs.iter().position(|j| match (j, job) {
-            (Job::Look(a), Job::Look(b)) => a.nth == b.nth,
-            _ => j.about_the_same(job),
-        })
-    }
-
-    /// Whether the search for new senders that runs is still waited for. The one thread that
-    /// asks Mail gives it up for whatever is queued before it, and asks again afterwards.
-    pub(super) fn waits_for_newcomers(&self) -> bool {
-        if self.gave_way < GIVES_WAY {
-            self.jobs.front() == Some(&Job::Newcomers)
-        } else {
-            self.jobs.contains(&Job::Newcomers)
-        }
-    }
-
-    /// A search for new senders was dropped while it is still to be made.
-    pub(super) fn gave_way(&mut self) {
-        if self.jobs.contains(&Job::Newcomers) {
-            self.gave_way = self.gave_way.saturating_add(1);
-        }
-    }
-
     pub(super) fn done(&mut self, job: &Job) {
-        if *job == Job::Newcomers {
-            self.gave_way = 0;
+        let lane = self.lane(job.kind());
+        if let Some(at) = lane.place(job) {
+            lane.jobs.remove(at);
         }
-        if let Some(at) = self.place(job) {
-            self.jobs.remove(at);
+        if self.searches.jobs.is_empty() {
+            self.search = None;
         }
     }
 
     /// Behind the others: one that failed holds none of them up.
     pub(super) fn behind(&mut self, job: &Job) {
-        if let Some(job) = self.place(job).and_then(|at| self.jobs.remove(at)) {
-            self.before_newcomers(job);
+        let lane = self.lane(job.kind());
+        if let Some(job) = lane.place(job).and_then(|at| lane.jobs.remove(at)) {
+            lane.jobs.push_back(job);
         }
     }
 
     pub(super) fn change(&mut self, job: &Job, change: impl FnOnce(&mut Look)) {
-        if let Some(at) = self.place(job)
-            && let Some(Job::Look(look)) = self.jobs.get_mut(at)
+        let lane = self.lane(job.kind());
+        if let Some(at) = lane.place(job)
+            && let Some(Job::Look(look)) = lane.jobs.get_mut(at)
         {
             change(look);
         }
     }
 
-    /// What the user asks for is done now, whatever failed before, and shows as under way at
-    /// once.
-    pub fn now(&mut self, doing: MoneyMailBusy) {
-        self.busy = Some(doing);
-        self.failures = 0;
-        self.paused_until = 0;
-        self.failed = None;
+    /// A check the user asks for shows as under way at once.
+    pub fn ask_check(&mut self) {
+        self.checks.forget_failures();
+        self.checking = true;
+    }
+
+    /// So does a search of all the mail. One asked for already keeps its time.
+    pub fn ask_find(&mut self, now: String, at: i64) {
+        if !self.finding() {
+            self.search = None;
+        }
+        self.search.get_or_insert((now, at));
+        self.searches.forget_failures();
+        self.add(Job::Find { then_fetch: false });
+    }
+
+    /// The search for new senders that came with a check the user asked for.
+    pub fn ask_newcomers(&mut self) {
+        if self.searches.jobs.contains(&Job::Newcomers) {
+            self.searches.forget_failures();
+        }
     }
 }

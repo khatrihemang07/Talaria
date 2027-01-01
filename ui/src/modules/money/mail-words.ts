@@ -1,7 +1,7 @@
 /** How the senders, and the looking and fetching, are said. */
 import { backSaid } from './back';
 import { dayBrief, plural } from './format';
-import type { MoneyMail, MoneySender } from './types';
+import type { MoneyMail, MoneyMailSearched, MoneySender } from './types';
 
 /** Never sent a file: there is nothing to fetch, so nothing to decide. */
 export const linksOnly = (s: MoneySender) => s.state === 'new' && s.withoutFile >= s.mails;
@@ -12,9 +12,8 @@ export function fetching(mail: MoneyMail): string {
   return left ? `Fetching, ${plural(left, 'file')} left` : 'Looking for new statements';
 }
 
-/** A search for new senders says so, alone (`newcomers`) or not. */
+/** What the check under way says of itself. */
 export function runSaid(mail: MoneyMail): string {
-  if (mail.busy !== 'fetching') return 'Searching your mail for new senders';
   return mail.run?.of ? `Checking sender ${mail.run.at} of ${mail.run.of}` : fetching(mail);
 }
 
@@ -51,6 +50,14 @@ export function idleSaid(mail: MoneyMail, today: string): string {
     said.push(`took ${duration(seconds)}`);
     said.push(statements ? plural(statements, 'new statement') : 'no new statements');
   }
+  return said.join(' · ');
+}
+
+/** How the last full search ended. */
+export function searchedSaid({ at, found, late }: MoneyMailSearched, today: string): string {
+  const said = [`Last searched ${whenSaid(at, today)}`];
+  if (late) said.push('ran out of time');
+  said.push(found ? plural(found, 'new sender') : 'no new senders');
   return said.join(' · ');
 }
 

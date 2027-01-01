@@ -12,7 +12,7 @@
   import type { MoneyData } from './adapter';
   import { useApp } from '../../shell/store.svelte';
   import { MAIL_SETTING, openMail, unavailable } from './mail-link';
-  import { duration, gone, idleSaid, linksOnly, runSaid, whenSaid } from './mail-words';
+  import { duration, gone, idleSaid, linksOnly, runSaid, searchedSaid, whenSaid } from './mail-words';
   import { whileBusy } from './polling.svelte';
   import { reading } from './reading.svelte';
   import { see } from './seen.svelte';
@@ -36,24 +36,45 @@
   const waiting = $derived(senders.filter((s) => s.state === 'new' && !linksOnly(s)));
   const off = $derived(senders.filter((s) => s.state === 'off'));
   const links = $derived(senders.filter(linksOnly));
-  const none = $derived(!senders.length && !mail?.busy && !!mail?.checked);
-  /** A search for new senders alone holds up no check. */
-  const checking = $derived(mail?.busy === 'finding' || mail?.busy === 'fetching');
-
+  /** No sender is known, though mail has been looked through. */
+  const none = $derived(!senders.length && !mail?.search && !!(mail?.searched || mail?.checked));
+  // A check and a search for senders go on apart, and may both be under way.
   /** Under way as far as this device can know: nothing is heard while changes are off. */
-  const running = $derived(!!mail?.busy && !host.off);
-  // Looking and fetching move on by themselves.
+  const checking = $derived(!!mail?.checking && !host.off);
+  const searching = $derived(!!mail?.search && !host.off);
+  const running = $derived(checking || searching);
+  // Looking, fetching and searching move on by themselves.
   whileBusy(app, () => running);
   const answered = $derived(mail ? Date.now() : 0);
+  /** When the check was first seen here, for where the engine says nothing of its time. */
   let seen = $state(Date.now());
   let now = $state(Date.now());
   $effect(() => {
+    if (checking) seen = Date.now();
+  });
+  $effect(() => {
     if (!running) return;
-    seen = now = Date.now();
+    now = Date.now();
     const timer = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(timer);
   });
-  const elapsed = $derived(duration(gone(mail?.run?.seconds, answered, seen, now)));
+  const checkedFor = $derived(duration(gone(mail?.run?.seconds, answered, seen, now)));
+  const searchedFor = $derived(duration(gone(mail?.search?.seconds, answered, answered, now)));
+  /** Set by a press of Search: the progress it sets off is then brought into view. */
+  let pressed = false;
+  let found = $state<HTMLElement>();
+  $effect(() => {
+    // Both are read first: a run that reads neither would never be run again.
+    const line = searching ? found : undefined;
+    if (!pressed || !line) return;
+    pressed = false;
+    line.scrollIntoView?.({ block: 'nearest' });
+  });
+  async function search() {
+    if (mail?.search) return;
+    pressed = true;
+    if (!(await host.act('mail_find', null))) pressed = false;
+  }
   /** What the engine says the switch does. */
   const help = $derived(app.info('money')?.settings.find((d) => d.key === MAIL_SETTING)?.help);
   // Seeing the senders here counts as being told of them.
@@ -165,13 +186,13 @@
 
   {#if mail.allowed}
     <div class="group tx-mailstate">
-      {#if running}
+      {#if checking}
         <p role="status"><span class="spin" aria-hidden="true"></span>{runSaid(mail)}</p>
         <!-- Outside the status, so that it is not read out each second. -->
-        <p class="sub tx-time">{elapsed} so far</p>
+        <p class="sub tx-time">{checkedFor} so far</p>
       {:else if none}
         <p role="status">No mails with statements were found.</p>
-        <p class="sub">Last searched {whenSaid(mail.checked!, host.now.date)}. A sender shows here once it mails a statement.</p>
+        <p class="sub">Last searched {whenSaid(mail.searched?.at ?? mail.checked!, host.now.date)}{mail.searched?.late ? ', and ran out of time' : ''}. A sender shows here once it mails a statement.</p>
       {:else}
         <p class="tx-time" role="status">{idleSaid(mail, host.now.date)}</p>
       {/if}
@@ -185,7 +206,7 @@
       <!-- While Mail cannot give, nothing can be checked or searched for. -->
       {#if approved.length && !why}
         <!-- Under way it only says it is off: a button that is off drops the keyboard. -->
-        <button type="button" class="btn primary" disabled={host.off} aria-disabled={checking || undefined} onclick={() => checking || host.act('mail_check', null)}>Check now</button>
+        <button type="button" class="btn primary" disabled={host.off} aria-disabled={mail.checking || undefined} onclick={() => mail.checking || host.act('mail_check', null)}>Check now</button>
         <p class="sub">Checks your approved senders for new statements. The more that is new, the longer it takes.</p>
       {/if}
     </div>
@@ -214,8 +235,19 @@
           <b>Find new senders</b>
           <small>Searches all your mail. Takes a few minutes. Fetches no statements.</small>
         </div>
-        <button type="button" class="btn" aria-label="Find new senders" disabled={host.off || !!why} aria-disabled={!!mail.busy || undefined} onclick={() => mail.busy || host.act('mail_find', null)}>Search</button>
+        <button type="button" class="btn" aria-label="Find new senders" disabled={host.off || !!why} aria-disabled={!!mail.search || undefined} onclick={search}>Search</button>
       </div>
+      <!-- A search is said under the button that asks for it, so that it is seen from there.
+           Where no sender is known, how the last one ended is already said at the top. -->
+      {#if searching || (mail.searched && !none)}
+        <div class="tx-searched" bind:this={found}>
+          <!-- One status for both, so that how a search ended is read out. -->
+          <p class={searching ? undefined : 'sub tx-time'} role="status">
+            {#if searching}<span class="spin" aria-hidden="true"></span>Searching your mail for new senders{:else}{searchedSaid(mail.searched!, host.now.date)}{/if}
+          </p>
+          {#if searching}<p class="sub tx-time">{searchedFor} so far</p>{/if}
+        </div>
+      {/if}
     </div>
   {/if}
 {/if}

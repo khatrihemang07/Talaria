@@ -123,7 +123,7 @@ describe('statements coming from Mail', () => {
   it('stops saying so where the Mac does not answer', async () => {
     const app = await open('Overview', {
       modules: ['mail', 'money'],
-      money: { mail: { allowed: true, found: 'some', busy: 'fetching' } },
+      money: { mail: { allowed: true, found: 'some', checking: true } },
       device: companion,
     });
     const said = () => screen.queryByText('Getting statements from Mail');

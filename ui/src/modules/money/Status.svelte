@@ -27,7 +27,7 @@
     () => host.data(),
     () => host.query('mail', null),
   );
-  const fromMail = $derived(overview.fromMail && asked.value?.busy === 'fetching' ? asked.value : null);
+  const fromMail = $derived(overview.fromMail && asked.value?.checking ? asked.value : null);
   whileBusy(app, () => !!fromMail && !host.off);
   const share = $derived((reading.done / (reading.done + reading.waiting + 1)) * 100);
   const bad = $derived(uploads.refused.length + reading.failed.length);

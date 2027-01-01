@@ -52,7 +52,12 @@ export type FakeMoneyOptions = {
     /** What a look found: nothing, a few senders or many. None looked for yet unless said. */
     found?: 'none' | 'some' | 'many';
     trouble?: string;
-    busy?: 'finding' | 'fetching';
+    /** A check for new statements is under way. */
+    checking?: boolean;
+    /** A search for new senders is under way: all the mail, or only what is new. */
+    searching?: 'whole' | 'short';
+    /** How the last full search ended. */
+    searched?: { found: number; late?: boolean };
     /** One more sender, found by itself since. */
     arrived?: boolean;
   };
@@ -627,13 +632,19 @@ function seed(options: FakeMoneyOptions): State {
     mail: {
       allowed: !!options.mail?.allowed,
       trouble: options.mail?.trouble ?? null,
-      busy: options.mail?.busy ?? null,
+      checking: !!options.mail?.checking,
       run: null,
+      search: options.mail?.searching
+        ? { whole: options.mail.searching === 'whole', started: `${TODAY}T10:20`, seconds: 0 }
+        : null,
+      searched: options.mail?.searched
+        ? { late: false, ...options.mail.searched, at: `${TODAY}T08:30` }
+        : null,
       last: null,
       checked: options.mail?.found ? '2026-12-26T09:00' : null,
       senders: [
         ...senders(options.mail?.found ?? 'none').map((s, i) =>
-          options.mail?.busy === 'fetching' && i === 0
+          options.mail?.checking && i === 0
             ? { ...s, state: 'on' as const, fetched: 2, left: 10 }
             : s,
         ),
@@ -1578,18 +1589,20 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
 
   /** A look for senders, whose answer comes a moment later. */
   function findSenders() {
-    state.mail.busy = 'finding';
+    state.mail.search = { whole: true, started: `${TODAY}T10:20`, seconds: 0 };
     soon(() => {
-      state.mail.busy = null;
-      state.mail.checked = `${TODAY}T10:20`;
+      state.mail.search = null;
       const known = new Set(state.mail.senders.map((s) => s.address));
-      state.mail.senders.push(...senders('some').filter((s) => !known.has(s.address)));
+      const added = senders('some').filter((s) => !known.has(s.address));
+      state.mail.senders.push(...added);
+      const found = added.filter((s) => s.withoutFile < s.mails).length;
+      state.mail.searched = { at: `${TODAY}T10:20`, found, late: false };
     });
   }
   function fetch() {
-    state.mail.busy = 'fetching';
+    state.mail.checking = true;
     soon(() => {
-      state.mail.busy = null;
+      state.mail.checking = false;
       state.mail.checked = `${TODAY}T10:20`;
       for (const s of state.mail.senders) {
         if (!s.left) continue;
@@ -1622,7 +1635,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     setMail(allowed: boolean) {
       state.mail.allowed = allowed;
       if (!allowed) {
-        state.mail.busy = null;
+        state.mail.checking = false;
+        state.mail.search = null;
         return;
       }
       // Turned on, it searches every time, and then looks at the senders already on.

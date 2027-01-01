@@ -212,8 +212,8 @@ describe('a search for new senders', () => {
     engine.transport.send = async (method, params) => {
       const reply = await send(method, params);
       if (method !== 'module_query' || (params as { name: string }).name !== 'mail') return reply;
-      const run = { at: 0, of: 0, started: '2026-12-26T09:00', seconds: 95 };
-      return { ...(reply as object), busy: 'finding', run };
+      const search = { whole: true, started: '2026-12-26T09:00', seconds: 95 };
+      return { ...(reply as object), search };
     };
     await subpage(options, engine);
     await waitFor(() => expect(text(settings())).toMatch(/1 min 3[5-7] s so far/));

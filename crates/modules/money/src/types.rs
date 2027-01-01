@@ -798,15 +798,18 @@ pub(crate) struct MoneyMail {
     pub allowed: bool,
     /// Why Mail could not give now, for the user.
     pub trouble: Option<String>,
-    /// Looking for senders, or fetching.
-    pub busy: Option<MoneyMailBusy>,
-    /// How far the senders that are on have been looked at, while they are; or for how long
-    /// senders have been searched for.
+    /// The senders that are on are being looked at for new statements.
+    pub checking: bool,
+    /// How far that has come, once it is known.
     pub run: Option<MoneyMailRun>,
     /// How the last finished round of looking at them went.
     pub last: Option<MoneyMailLast>,
-    /// When it last looked, `2026-12-27T21:00`.
+    /// When the senders that are on were last looked at, `2026-12-27T21:00`.
     pub checked: Option<String>,
+    /// The search for senders that goes on, which may be beside a check.
+    pub search: Option<MoneyMailSearch>,
+    /// How the last search of all the mail ended. Nothing before the first.
+    pub searched: Option<MoneyMailSearched>,
     /// Those that arrived first, then on, then those to decide about, then those turned off; the
     /// most mails first.
     pub senders: Vec<MoneySender>,
@@ -815,12 +818,12 @@ pub(crate) struct MoneyMail {
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyMailRun {
-    /// Which sender is being looked at, from 1. This and `of` are 0 for a search.
+    /// Which sender is being looked at, from 1.
     pub at: u32,
     pub of: u32,
     /// When it started, as `checked` is written.
     pub started: String,
-    /// How long it has gone on. A round's leaves out what it stood still.
+    /// How long it has gone on, without what it stood still.
     pub seconds: u32,
 }
 
@@ -832,13 +835,25 @@ pub(crate) struct MoneyMailLast {
     pub statements: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum MoneyMailBusy {
-    Finding,
-    Fetching,
-    /// Only the search for new senders is left.
-    Newcomers,
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyMailSearch {
+    /// All the mail is searched, not only the latest.
+    pub whole: bool,
+    /// When it was asked for, as `checked` is written.
+    pub started: String,
+    pub seconds: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyMailSearched {
+    /// When it ended, as `checked` is written.
+    pub at: String,
+    /// Senders to decide about that were not known before. Those with only links do not count.
+    pub found: u32,
+    /// It ran out of time before all the mail was searched.
+    pub late: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

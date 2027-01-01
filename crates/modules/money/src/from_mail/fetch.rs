@@ -1,12 +1,13 @@
-//! The thread that asks Mail: for senders, for their statement mails and for one file at a
-//! time. No lock is held while Mail is asked, and what is still to do is in the database, so
-//! that quitting at any moment loses and doubles nothing.
+//! The two threads that ask Mail: one for the statement mails of senders and for one file at a
+//! time, one for senders. No lock is held while Mail is asked, and what is still to do is in the
+//! database, so that quitting at any moment loses and doubles nothing.
 
+use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
-use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -16,13 +17,13 @@ use talaria_core::{AppError, ErrorCode, Note};
 
 use super::answers::{self, Handed, Mails, Senders};
 use super::kept::{had, keep_mails, keep_newcomers, keep_senders, since};
-use super::queue::{Job, Look, Post, Round, seconds};
+use super::queue::{Job, Kind, Look, Post, Round, seconds};
 use super::{FROM, OFFER};
 use crate::intake;
 use crate::model::{Sender, State, Wanted};
 use crate::run::{Inner, Run};
 use crate::store::Store;
-use crate::types::{MoneyMailBusy, MoneyMailLast, MoneyReaderState, MoneySenderState};
+use crate::types::{MoneyMailLast, MoneyMailSearched, MoneyReaderState, MoneySenderState};
 
 const EVERY: i64 = 6 * 60 * 60;
 /// A look for new senders starts this long before the last one.
@@ -31,6 +32,8 @@ const MARGIN: i64 = 24 * 60 * 60;
 const UNKNOWN: i64 = 30 * MARGIN;
 /// When senders were last looked for, in seconds.
 const SOUGHT: &str = "mail_searched_at";
+/// How the last search of all the mail ended.
+pub(super) const SEARCHED: &str = "mail_last_search";
 /// Files from Mail wait for the reader only while fewer than this do.
 const FEW: usize = 3;
 /// No sender has more statement mails than are fetched in one look.
@@ -52,7 +55,7 @@ const LOOK_AROUND: Duration = Duration::from_secs(2);
 
 /// What each sender whose look is over has brought since it was last said.
 fn brought(store: &mut Store, post: &Post) -> Result<Vec<Note>, AppError> {
-    if post.jobs.contains(&Job::All) {
+    if post.all_to_come() {
         return Ok(Vec::new());
     }
     let senders: Vec<Sender> = store
@@ -95,7 +98,7 @@ fn tally(run: &Run, inner: &mut Inner) -> Result<(), AppError> {
             .round
             .get_or_insert_with(|| Round::new(run.now()));
         round.senders.extend(waiting);
-    } else if !inner.post.jobs.contains(&Job::All)
+    } else if !inner.post.all_to_come()
         && let Some(round) = inner.post.round.take()
         // One of which every look failed says nothing, as `checked` then does not either.
         && round.over
@@ -124,12 +127,15 @@ fn tally(run: &Run, inner: &mut Inner) -> Result<(), AppError> {
 /// with the one before kept beside it.
 const STEPS: &str = "mail-steps.log";
 const STEPS_FULL: u64 = 128 * 1024;
+/// Both threads write there.
+static WRITING: Mutex<()> = Mutex::new(());
 
 /// How long the steps take, for the log. Durations and counts only: never an address, a subject
 /// or a file's name. Kept in a file too: what a Mac app writes to its console is lost.
 fn log(run: &Run, line: &str) {
     eprintln!("money mail: {line}");
     let path = run.dir.join(STEPS);
+    let _one = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     if fs::metadata(&path).is_ok_and(|m| m.len() >= STEPS_FULL) {
         let _ = fs::rename(&path, path.with_extension("log.1"));
     }
@@ -156,8 +162,8 @@ pub(super) fn look_for_news(inner: &mut Inner) -> Result<(), AppError> {
     Ok(())
 }
 
-/// What to do next, having seen whether the link is allowed.
-fn next(run: &Run, inner: &mut Inner, allowed: bool) -> Result<Option<Job>, AppError> {
+/// What to do next of one kind, having seen whether the link is allowed.
+fn next(run: &Run, inner: &mut Inner, kind: Kind, allowed: bool) -> Result<Option<Job>, AppError> {
     let on = inner.store.meta("mail_on")?.as_deref() == Some("1");
     if !allowed {
         inner.post = Post::default();
@@ -173,38 +179,39 @@ fn next(run: &Run, inner: &mut Inner, allowed: bool) -> Result<Option<Job>, AppE
     // Just turned on, or a search never got through: senders are looked for, nothing fetched.
     if !on || (!inner.post.begun && !found) {
         inner.store.set_meta("mail_on", "1")?;
+        inner.post.search.get_or_insert((run.now(), now));
         inner.post.add(Job::Find { then_fetch: true });
-    } else if !inner.post.begun || (inner.post.jobs.is_empty() && now >= at + EVERY) {
+    } else if !inner.post.begun || (inner.post.may_check() && now >= at + EVERY) {
         look_for_news(inner)?;
     }
     inner.post.begun = true;
-    tally(run, inner)?;
-    if now < inner.post.paused_until {
-        return Ok(None);
+    if kind == Kind::Checks {
+        tally(run, inner)?;
     }
-    Ok(inner.post.jobs.front().cloned())
+    Ok(inner.post.next(kind, now))
 }
 
 impl Run {
-    pub fn fetch_mail(&self) {
+    pub fn fetch_mail(&self, kind: Kind) {
         let mut looked_around = None::<Instant>;
         while !self.stopped.load(Ordering::Relaxed) {
-            if !self.mail_step(&mut looked_around) {
-                self.sleep(TICK);
+            if !self.mail_step(kind, &mut looked_around) {
+                self.sleep(kind, TICK);
             }
         }
     }
 
-    /// Sleeps until woken by an action, a setting, the reader or stopping, at most `time`.
-    fn sleep(&self, time: Duration) {
+    /// Sleeps until woken by an action, a setting, the reader, the other thread or stopping,
+    /// at most `time`.
+    fn sleep(&self, kind: Kind, time: Duration) {
         let posted = self.posted.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut posted, _) = self
             .post_bell
             .wait_timeout_while(posted, time, |woken| {
-                !*woken && !self.stopped.load(Ordering::Relaxed)
+                !woken[kind as usize] && !self.stopped.load(Ordering::Relaxed)
             })
             .unwrap_or_else(PoisonError::into_inner);
-        let woken = std::mem::take(&mut *posted);
+        let woken = std::mem::take(&mut posted[kind as usize]);
         drop(posted);
         if woken && !self.stopped.load(Ordering::Relaxed) {
             std::thread::sleep(STORED);
@@ -212,20 +219,24 @@ impl Run {
     }
 
     /// One step, which asks Mail once at most. `false` when there is nothing to do for now.
-    fn mail_step(&self, looked_around: &mut Option<Instant>) -> bool {
+    fn mail_step(&self, kind: Kind, looked_around: &mut Option<Instant>) -> bool {
         let offers = self.ctx.offers();
-        let allowed = offers.allowed(FROM, OFFER);
-        let Ok((job, notes)) = self.with(|inner| {
-            let job = next(self, inner, allowed)?;
+        let Ok((allowed, turned, job, notes)) = self.with(|inner| {
+            // Seen under the lock: one seen before it could undo what the other thread did
+            // since.
+            let allowed = offers.allowed(FROM, OFFER);
+            let turned = self.turned.load(Ordering::SeqCst);
+            let job = next(self, inner, kind, allowed)?;
             // What a look brought is said once it is over, however it ended.
-            let said = inner.store.data.senders.values().any(|s| s.brought > 0);
+            let said =
+                kind == Kind::Checks && inner.store.data.senders.values().any(|s| s.brought > 0);
             let notes = if said {
                 let post = &inner.post;
                 inner.store.atomic(|store| brought(store, post))?
             } else {
                 Vec::new()
             };
-            Ok((job, notes))
+            Ok((allowed, turned, job, notes))
         }) else {
             return false;
         };
@@ -236,8 +247,11 @@ impl Run {
         if !allowed {
             return false;
         }
-        // Takes Mail's own lock: not too often where there is nothing to ask.
-        if job.is_some() || looked_around.is_none_or(|at| at.elapsed() >= LOOK_AROUND) {
+        // Takes Mail's own lock: not too often where there is nothing to ask. Only one of the
+        // two threads looks around while idle.
+        let due =
+            kind == Kind::Checks && looked_around.is_none_or(|at| at.elapsed() >= LOOK_AROUND);
+        if job.is_some() || due {
             *looked_around = Some(Instant::now());
             let unready = offers.unavailable(FROM, OFFER);
             let now = (self.setup.clock.now)();
@@ -246,7 +260,8 @@ impl Run {
                     let changed = inner.post.unready != unready;
                     inner.post.unready.clone_from(&unready);
                     if unready.is_some() {
-                        inner.post.busy = None;
+                        inner.post.checking = false;
+                        inner.post.search = None;
                         inner.post.stall(now);
                     }
                     Ok((unready.is_none(), changed))
@@ -259,17 +274,43 @@ impl Run {
                 return false;
             }
         }
-        match job {
+        let asked = job.is_some();
+        let went_on = match job {
             None => false,
-            Some(job @ Job::Find { .. }) => self.find(&job),
-            Some(Job::Newcomers) => self.newcomers(),
-            Some(Job::All) => self.all(),
-            Some(Job::Look(look)) => self.look(look),
+            Some(job @ Job::Find { .. }) => self.find(&job, turned),
+            Some(Job::Newcomers) => self.newcomers(turned),
+            Some(Job::All) => self.all(turned),
+            Some(Job::Look(look)) => self.look(look, turned),
+        };
+        if asked {
+            self.hand_on(kind);
+        }
+        went_on
+    }
+
+    /// Wakes the other thread where this one's step left it something to do.
+    fn hand_on(&self, kind: Kind) {
+        let other = self.with(|inner| {
+            let post = &inner.post;
+            Ok(match kind {
+                // New senders are searched for once no check is left.
+                Kind::Checks => {
+                    (!post.checks_left() && post.searches_left()).then_some(Kind::Searches)
+                }
+                Kind::Searches => post.checks_left().then_some(Kind::Checks),
+            })
+        });
+        if let Ok(Some(other)) = other {
+            self.post_wake_one(other);
         }
     }
 
-    fn all(&self) -> bool {
+    fn all(&self, turned: u64) -> bool {
         let done = self.with(|inner| {
+            // Taken before the link was turned off and on: the search comes first now.
+            if self.turned_since(turned) {
+                return Ok(());
+            }
             inner.post.done(&Job::All);
             let on: Vec<String> = inner
                 .store
@@ -281,24 +322,25 @@ impl Run {
                 .collect();
             if on.is_empty() {
                 inner.store.atomic(|store| checked(store, self))?;
-                if inner.post.jobs.is_empty() {
-                    inner.post.busy = None;
-                }
             }
             for address in on {
                 inner.post.look_again(address);
+            }
+            if !inner.post.checks_left() {
+                inner.post.checking = false;
             }
             tally(self, inner)
         });
         done.is_ok()
     }
 
-    /// Asks Mail and waits, with no lock held. `None` where what it was for is off meanwhile:
-    /// its answer is then nobody's.
+    /// Asks Mail and waits, with no lock held. `None` where what it was for is off meanwhile,
+    /// or the link was turned off since `turned`: its answer is then nobody's.
     fn ask(
         &self,
         input: Value,
         limit: Duration,
+        turned: u64,
         wanted: impl Fn(&Inner) -> bool,
     ) -> Option<Result<Value, AppError>> {
         let step = match input["ask"].as_str() {
@@ -332,11 +374,12 @@ impl Run {
                         self,
                         &format!("{step} took {} ms{how}", began.elapsed().as_millis()),
                     );
-                    return Some(answer);
+                    return (!self.turned_since(turned)).then_some(answer);
                 }
                 Err(RecvTimeoutError::Disconnected) => return None,
                 Err(RecvTimeoutError::Timeout) => {
                     let still = !self.stopped.load(Ordering::Relaxed)
+                        && !self.turned_since(turned)
                         && self.ctx.offers().allowed(FROM, OFFER)
                         && self.with(|inner| Ok(wanted(inner))).unwrap_or_default();
                     if !still {
@@ -347,23 +390,31 @@ impl Run {
         }
     }
 
-    /// Asks for senders, and keeps since when, to say how long it has gone on.
+    /// Whether the link was turned off, or off and on again, since `turned` was read. Read
+    /// under the lock, what is kept then cannot be of an ask from before.
+    fn turned_since(&self, turned: u64) -> bool {
+        self.turned.load(Ordering::SeqCst) != turned
+    }
+
+    /// Asks for senders, having said since when.
     fn search(
         &self,
         input: Value,
+        turned: u64,
         wanted: impl Fn(&Inner) -> bool,
     ) -> Option<Result<Value, AppError>> {
         let began = (self.now(), (self.setup.clock.now)());
-        let _ = self.with(|inner| {
-            inner.post.search = Some(began);
-            Ok(())
+        let shown = self.with(|inner| {
+            let new = !self.turned_since(turned) && inner.post.search.is_none();
+            if new {
+                inner.post.search = Some(began);
+            }
+            Ok(new)
         });
-        let answer = self.ask(input, SEARCH_LIMIT, wanted);
-        let _ = self.with(|inner| {
-            inner.post.search = None;
-            Ok(())
-        });
-        answer
+        if shown.unwrap_or_default() {
+            self.ctx.changed();
+        }
+        self.ask(input, SEARCH_LIMIT, turned, wanted)
     }
 
     /// The answer as what it should be. A fault of Mail as a whole pauses, longer each time;
@@ -374,6 +425,7 @@ impl Run {
         answer: Result<Value, AppError>,
         job: &Job,
         mail: Option<&str>,
+        turned: u64,
     ) -> Option<T> {
         let read = answer.and_then(|value| {
             serde_json::from_value(value).map_err(|_| {
@@ -383,23 +435,28 @@ impl Run {
         match read {
             Ok(value) => {
                 let _ = self.with(|inner| {
-                    inner.post.failures = 0;
-                    inner.post.failed = None;
+                    if !self.turned_since(turned) {
+                        inner.post.lane(job.kind()).forget_failures();
+                    }
                     Ok(())
                 });
                 Some(value)
             }
             Err(e) => {
-                self.fail(&e, job, mail);
+                self.fail(&e, job, mail, turned);
                 None
             }
         }
     }
 
-    fn fail(&self, error: &AppError, job: &Job, mail: Option<&str>) {
+    fn fail(&self, error: &AppError, job: &Job, mail: Option<&str>, turned: u64) {
         let now = (self.setup.clock.now)();
         let _ = self.with(|inner| {
             let post = &mut inner.post;
+            // A search for new senders that all the mail took the place of holds nothing up.
+            if self.turned_since(turned) || (*job == Job::Newcomers && !post.waits_for(job)) {
+                return Ok(());
+            }
             if let Some(id) = mail
                 && matches!(error.code, ErrorCode::Io | ErrorCode::NotFound)
             {
@@ -410,16 +467,21 @@ impl Run {
             }
             // There is no such thing to give: waiting does not help.
             let its_own = error.code == ErrorCode::NotFound;
+            let lane = post.lane(job.kind());
             if !its_own {
-                post.failures = post.failures.saturating_add(1);
-                let pause = PAUSE << post.failures.saturating_sub(1).min(12);
-                post.paused_until = now + pause.min(LONGEST_PAUSE);
+                lane.failures = lane.failures.saturating_add(1);
+                let pause = PAUSE << lane.failures.saturating_sub(1).min(12);
+                lane.paused_until = now + pause.min(LONGEST_PAUSE);
             }
-            post.failed = Some(error.message.clone());
-            post.busy = None;
-            post.stall(now);
+            lane.failed = Some(error.message.clone());
+            if job.kind() == Kind::Checks {
+                post.checking = false;
+                post.stall(now);
+            } else {
+                post.search = None;
+            }
             // A list that cannot be had at all is left for the next look, and so is the search
-            // for new senders, which would else keep that look from coming.
+            // for new senders, which the next check brings again.
             if *job == Job::Newcomers || (its_own && mail.is_none()) {
                 post.done(job);
             } else {
@@ -435,14 +497,15 @@ impl Run {
             .unwrap_or_default()
     }
 
-    fn busy(&self, busy: MoneyMailBusy) {
-        let changed = self.with(|inner| Ok(inner.post.busy.replace(busy) != Some(busy)));
+    /// Says that the check goes on.
+    fn checking(&self) {
+        let changed = self.with(|inner| Ok(!std::mem::replace(&mut inner.post.checking, true)));
         if changed.unwrap_or_default() {
             self.ctx.changed();
         }
     }
 
-    /// Takes the job off once it is done.
+    /// Takes a look off once it is done.
     fn over(&self, inner: &mut Inner, job: &Job) -> Result<(), AppError> {
         if let Job::Look(look) = job
             && let Some(began) = look.began
@@ -462,45 +525,60 @@ impl Run {
         }
         inner.post.done(job);
         tally(self, inner)?;
-        if inner.post.jobs.is_empty() {
-            inner.post.busy = None;
+        if !inner.post.checks_left() {
+            inner.post.checking = false;
         }
         inner.store.atomic(|store| checked(store, self))
     }
 
-    fn find(&self, job: &Job) -> bool {
-        self.busy(MoneyMailBusy::Finding);
+    /// Searches all the mail. No sender is looked at for it, so it is no check.
+    fn find(&self, job: &Job, turned: u64) -> bool {
         let wanted = |inner: &Inner| inner.post.finding();
-        let Some(answer) = self.search(json!({"ask": "senders"}), wanted) else {
+        let Some(answer) = self.search(json!({"ask": "senders"}), turned, wanted) else {
             return true;
         };
-        let Some(found) = self.understood::<Senders>(answer, job, None) else {
+        let Some(found) = self.understood::<Senders>(answer, job, None, turned) else {
             return false;
         };
-        let partial = found.partial;
+        let (partial, late) = (found.partial, found.late);
         let found = answers::senders(found);
         let now = (self.setup.clock.now)();
-        let _ = self.with(|inner| {
+        let kept = self.with(|inner| {
+            if self.turned_since(turned) {
+                return Ok(());
+            }
+            let known = &inner.store.data.senders;
+            let new: BTreeSet<&String> = found
+                .iter()
+                .filter(|f| f.without_file < f.mails && !known.contains_key(&f.address))
+                .map(|f| &f.address)
+                .collect();
+            let searched = MoneyMailSearched {
+                at: self.now(),
+                found: u32::try_from(new.len()).unwrap_or(u32::MAX),
+                late,
+            };
+            let searched = serde_json::to_string(&searched).unwrap_or_default();
             inner.store.atomic(|store| {
-                keep_senders(store, found)?;
+                keep_senders(store, found, late)?;
                 if !partial {
                     store.set_meta(SOUGHT, &now.to_string())?;
                 }
+                store.set_meta(SEARCHED, &searched)?;
                 store.set_meta("mail_found", "1")
             })?;
-            let then_fetch = inner.post.jobs.contains(&Job::Find { then_fetch: true });
-            if then_fetch {
+            if inner.post.then_fetch() {
                 inner.post.add(Job::All);
             }
-            self.over(inner, job)
+            inner.post.done(job);
+            Ok(())
         });
         self.ctx.changed();
-        true
+        kept.is_ok()
     }
 
     /// Looks for senders among the latest mails only.
-    fn newcomers(&self) -> bool {
-        self.busy(MoneyMailBusy::Newcomers);
+    fn newcomers(&self, turned: u64) -> bool {
         let job = Job::Newcomers;
         let now = (self.setup.clock.now)();
         let since = self.with(|inner| {
@@ -510,21 +588,19 @@ impl Run {
         let Ok(since) = since else {
             return false;
         };
-        let wanted = |inner: &Inner| inner.post.waits_for_newcomers();
         let input = json!({"ask": "senders", "since": since});
-        let Some(answer) = self.search(input, wanted) else {
-            let _ = self.with(|inner| {
-                inner.post.gave_way();
-                Ok(())
-            });
+        let Some(answer) = self.search(input, turned, |_| true) else {
             return true;
         };
-        let Some(found) = self.understood::<Senders>(answer, &job, None) else {
+        let Some(found) = self.understood::<Senders>(answer, &job, None, turned) else {
             return false;
         };
         let partial = found.partial;
         let found = answers::senders(found);
         let kept = self.with(|inner| {
+            if self.turned_since(turned) {
+                return Ok(());
+            }
             inner.store.atomic(|store| {
                 keep_newcomers(store, found)?;
                 if partial {
@@ -533,20 +609,20 @@ impl Run {
                 store.set_meta(SOUGHT, &now.to_string())
             })?;
             inner.post.done(&job);
-            if inner.post.jobs.is_empty() {
-                inner.post.busy = None;
-            }
             Ok(())
         });
         self.ctx.changed();
         kept.is_ok()
     }
 
-    fn look(&self, look: Look) -> bool {
+    fn look(&self, look: Look, turned: u64) -> bool {
         let job = Job::Look(look.clone());
         let address = look.address.as_str();
         let now = (self.setup.clock.now)();
         let next = self.with(|inner| {
+            if self.turned_since(turned) {
+                return Ok(Next::Done);
+            }
             inner.post.change(&job, |look| {
                 look.began.get_or_insert(now);
             });
@@ -584,7 +660,7 @@ impl Run {
             // Nothing is being taken from the queue: it does not say that it goes on.
             let failed = inner.reader.state == MoneyReaderState::Failed;
             if failed {
-                inner.post.busy = None;
+                inner.post.checking = false;
             }
             let waiting = data
                 .statements
@@ -616,16 +692,19 @@ impl Run {
                 true
             }
             Ok(Next::List(input)) => {
-                self.busy(MoneyMailBusy::Fetching);
-                let Some(answer) = self.ask(input, ASK_LIMIT, on) else {
+                self.checking();
+                let Some(answer) = self.ask(input, ASK_LIMIT, turned, on) else {
                     return true;
                 };
-                let Some(mails) = self.understood::<Mails>(answer, &job, None) else {
+                let Some(mails) = self.understood::<Mails>(answer, &job, None, turned) else {
                     return false;
                 };
                 let (mails, passed, more) = answers::mails(mails, address);
                 let now = (self.setup.clock.now)();
                 let kept = self.with(|inner| {
+                    if self.turned_since(turned) {
+                        return Ok(());
+                    }
                     let new = inner
                         .store
                         .atomic(|store| keep_mails(store, address, mails, passed, now))?;
@@ -640,9 +719,9 @@ impl Run {
             }
             Ok(Next::File(mail)) => {
                 if self.reading_goes_on() {
-                    self.busy(MoneyMailBusy::Fetching);
+                    self.checking();
                 }
-                self.fetch_file(&job, address, mail, &on)
+                self.fetch_file(&job, address, mail, turned, &on)
             }
         }
     }
@@ -653,16 +732,17 @@ impl Run {
         job: &Job,
         address: &str,
         mail: Wanted,
+        turned: u64,
         on: &dyn Fn(&Inner) -> bool,
     ) -> bool {
         let Some(file) = mail.files.first().cloned() else {
             return false;
         };
         let input = json!({"ask": "file", "id": mail.id, "part": file.part, "senders": [address]});
-        let Some(answer) = self.ask(input, ASK_LIMIT, on) else {
+        let Some(answer) = self.ask(input, ASK_LIMIT, turned, on) else {
             return true;
         };
-        let Some(handed) = self.understood::<Handed>(answer, job, Some(&mail.id)) else {
+        let Some(handed) = self.understood::<Handed>(answer, job, Some(&mail.id), turned) else {
             return false;
         };
         // What cannot be a statement's file is as good as gone.
@@ -675,7 +755,7 @@ impl Run {
             Some(bytes) => match intake::stage(&self.dir, &bytes) {
                 Ok(whole) => Some(whole),
                 Err(e) => {
-                    self.fail(&e, job, None);
+                    self.fail(&e, job, None, turned);
                     return false;
                 }
             },
@@ -692,7 +772,10 @@ impl Run {
             let data = &inner.store.data;
             let from = data.senders.get(address).map(|s| since(s, now));
             let still = data.wanted.get(&mail.id);
-            if !on(inner) || still.zip(from).is_none_or(|(w, from)| w.at < from) {
+            if self.turned_since(turned)
+                || !on(inner)
+                || still.zip(from).is_none_or(|(w, from)| w.at < from)
+            {
                 return Ok(());
             }
             if inner.waiting().next().is_none() && inner.reading.is_none() {
@@ -722,7 +805,7 @@ impl Run {
         self.wake();
         self.ctx.changed();
         if let Err(e) = kept {
-            self.fail(&e, job, None);
+            self.fail(&e, job, None, turned);
             return false;
         }
         true

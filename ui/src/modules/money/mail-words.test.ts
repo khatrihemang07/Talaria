@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { duration, fetching, gone, idleSaid, lastSaid, linksOnly, runSaid } from './mail-words';
+import {
+  duration,
+  fetching,
+  gone,
+  idleSaid,
+  lastSaid,
+  linksOnly,
+  runSaid,
+  searchedSaid,
+} from './mail-words';
 import type { MoneyMail, MoneySender } from './types';
 
 const mail = (...senders: Partial<MoneySender>[]) =>
@@ -30,22 +39,16 @@ describe('what is under way', () => {
   const run = { at: 7, of: 16, started: '2026-12-26T09:00', seconds: 12 };
 
   it('says which sender is being checked', () => {
-    expect(runSaid(with_({ busy: 'fetching', run }))).toBe('Checking sender 7 of 16');
+    expect(runSaid(with_({ run }))).toBe('Checking sender 7 of 16');
   });
 
   it('says only files are left where no run is told of', () => {
-    expect(runSaid(with_({ busy: 'fetching', run: null }))).toBe('Looking for new statements');
+    expect(runSaid(with_({ run: null }))).toBe('Looking for new statements');
   });
 
   it('names no sender where there is none to count', () => {
     const none = { ...run, at: 0, of: 0 };
-    expect(runSaid(with_({ busy: 'fetching', run: none }))).toBe('Looking for new statements');
-  });
-
-  it('says a search for senders, alone or after a check', () => {
-    const searching = 'Searching your mail for new senders';
-    expect(runSaid(with_({ busy: 'finding' }))).toBe(searching);
-    expect(runSaid(with_({ busy: 'newcomers' }))).toBe(searching);
+    expect(runSaid(with_({ run: none }))).toBe('Looking for new statements');
   });
 
   it('counts on from what the engine says, else from when the run was first seen', () => {
@@ -77,6 +80,26 @@ describe('how the last check is said', () => {
 
   it('leaves out seconds that are none', () => {
     expect(duration(120)).toBe('2 min');
+  });
+});
+
+describe('how the last search is said', () => {
+  const at = '2026-12-26T16:54';
+
+  it.each([
+    [0, false, 'Last searched today 16:54 · no new senders'],
+    [1, false, 'Last searched today 16:54 · 1 new sender'],
+    [2, false, 'Last searched today 16:54 · 2 new senders'],
+    [2, true, 'Last searched today 16:54 · ran out of time · 2 new senders'],
+    [0, true, 'Last searched today 16:54 · ran out of time · no new senders'],
+  ])('says %i found, out of time %s', (found, late, said) => {
+    expect(searchedSaid({ at, found, late }, '2026-12-26')).toBe(said);
+  });
+
+  it('says the day where it was not today', () => {
+    expect(searchedSaid({ at, found: 0, late: false }, '2026-12-27')).toBe(
+      'Last searched 26 Dec 16:54 · no new senders',
+    );
   });
 });
 

@@ -105,13 +105,18 @@ pub(super) fn keep_mails(
     Ok(new)
 }
 
-/// What a search found, beside what was decided before.
-pub(super) fn keep_senders(store: &mut Store, found: Vec<answers::Sender>) -> Result<(), AppError> {
+/// What a search found, beside what was decided before. One that ran out of time did not see
+/// all the mail, so a sender it did not find is not removed.
+pub(super) fn keep_senders(
+    store: &mut Store,
+    found: Vec<answers::Sender>,
+    late: bool,
+) -> Result<(), AppError> {
     let undecided: Vec<String> = store
         .data
         .senders
         .values()
-        .filter(|s| s.state == MoneySenderState::New)
+        .filter(|s| !late && s.state == MoneySenderState::New)
         .filter(|s| !found.iter().any(|f| f.address == s.address))
         .map(|s| s.address.clone())
         .collect();

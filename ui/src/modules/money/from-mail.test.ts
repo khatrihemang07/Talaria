@@ -180,7 +180,7 @@ describe('the senders', () => {
   });
 
   it('says how far the fetching is, and the time can be changed later', async () => {
-    const app = await subpage(on('some', { busy: undefined }));
+    const app = await subpage(on('some'));
     app.engine.money.act('mail_sender', {
       address: 'no-reply@northway.example',
       on: true,
@@ -277,7 +277,7 @@ describe('a run, and what can end it', () => {
     let checked = 0;
     const options = on('some');
     const engine = saying(options, () => ({
-      busy: 'fetching',
+      checking: true,
       checked: `2026-12-26T09:0${checked++ % 10}`,
       run: { at: 7, of: 16, started: '2026-12-26T09:00', seconds: 95 },
     }));
@@ -293,7 +293,7 @@ describe('a run, and what can end it', () => {
       role: 'companion' as const,
       engineName: 'Sam’s Mac',
     };
-    const app = await subpage({ ...on('some', { busy: 'finding' }), device });
+    const app = await subpage({ ...on('some', { searching: 'whole' }), device });
     await waitFor(() => expect(text(settings())).toContain('so far'));
     app.engine.drop();
     app.engine.changed();
@@ -375,7 +375,7 @@ describe('outside Settings', () => {
   });
 
   it('says that files are coming from Mail', async () => {
-    await open(on('some', { busy: 'fetching' }));
+    await open(on('some', { checking: true }));
     await waitFor(() => expect(text(document.body)).toContain('Getting statements from Mail'));
   });
 
@@ -469,5 +469,142 @@ describe('a settings row with a switch', () => {
     await app.user.keyboard('{Escape}');
     await app.user.click(within(settings()).getByText(/Mail hands over the files/));
     await waitFor(() => expect(master().getAttribute('aria-checked')).toBe('false'));
+  });
+});
+
+describe('a search for new senders, and a check', () => {
+  const top = () => settings().querySelector<HTMLElement>('.tx-mailstate')!;
+  const find = () => within(settings()).getByRole('button', { name: 'Find new senders' });
+  /** The group the search is asked for in. */
+  const below = () => find().closest<HTMLElement>('.group')!;
+
+  it.each(['whole', 'short'] as const)(
+    'shows a %s search where it is asked for, and not at the top',
+    async (searching) => {
+      await subpage(on('some', { searching }));
+      await waitFor(() =>
+        expect(within(below()).getByRole('status').textContent?.trim()).toBe(
+          'Searching your mail for new senders',
+        ),
+      );
+      expect(text(below())).toMatch(/\d s so far/);
+      expect(below().querySelector('.spin')).toBeTruthy();
+      expect(text(top())).toContain('Last checked today 09:00');
+      expect(text(top())).not.toContain('Searching');
+      expect(top().querySelector('.spin')).toBeNull();
+    },
+  );
+
+  /** With one sender approved, so that there is something to check. */
+  async function approved(options: FakeOptions) {
+    const engine = fakeEngine({ modules: ['mail', 'money'], ...options });
+    const back = { address: 'cards@harbourbank.example', on: true, back: 'new' };
+    engine.money.act('mail_sender', back);
+    const app = await subpage(options, 1440, engine);
+    await waitFor(() => expect(text(settings())).toContain('Approved senders ('));
+    return app;
+  }
+  const off = (name: string) =>
+    within(settings()).getByRole('button', { name }).getAttribute('aria-disabled') === 'true';
+
+  it.each([
+    ['nothing under way', {}, false, false],
+    ['a check', { checking: true }, true, false],
+    ['a full search', { searching: 'whole' }, false, true],
+    ['a short search', { searching: 'short' }, false, true],
+    ['both', { checking: true, searching: 'whole' }, true, true],
+  ] as const)('puts off only what is under way: %s', async (_, mail, check, search) => {
+    await approved(on('some', mail));
+    await waitFor(() => expect(off('Find new senders')).toBe(search));
+    expect(off('Check now')).toBe(check);
+  });
+
+  it('checks while a search goes on, and says each in its own place', async () => {
+    const app = await approved(on('some', { slow: true }));
+    await app.user.click(find());
+    await waitFor(() => expect(text(below())).toContain('Searching your mail'));
+    await app.user.click(within(settings()).getByRole('button', { name: 'Check now' }));
+    await waitFor(() => expect(text(top())).toContain('Looking for new statements'));
+    expect(acts(app, 'mail_check')).toHaveLength(1);
+    expect(text(top())).toMatch(/\d s so far/);
+    expect(text(below())).toContain('Searching your mail for new senders');
+    expect(text(below())).not.toContain('Looking for');
+  });
+
+  const lastSearched = () => text(settings()).match(/Last searched/g)?.length ?? 0;
+
+  it('says how the last search ended, under its button', async () => {
+    await subpage(on('some', { searched: { found: 2 } }));
+    await waitFor(() =>
+      expect(text(below())).toContain('Last searched today 08:30 · 2 new senders'),
+    );
+    expect(text(top())).toContain('Last checked today 09:00');
+    expect(text(top())).not.toContain('searched');
+  });
+
+  it('says nothing of a search where none has ended', async () => {
+    await subpage(on('some'));
+    await waitFor(() => senderRow('cards@harbourbank.example'));
+    expect(lastSearched()).toBe(0);
+  });
+
+  it('leaves Last checked alone when a search ends', async () => {
+    const app = await subpage(on('some', { slow: true }));
+    await app.user.click(find());
+    await waitFor(() => expect(text(below())).toContain('Searching your mail'));
+    app.engine.money.settle();
+    await waitFor(() => expect(text(below())).toContain('Last searched today 10:20'));
+    expect(text(below())).not.toContain('Searching your mail');
+    expect(text(top())).toContain('Last checked today 09:00');
+  });
+
+  it('brings the progress into view when Search is pressed, and not otherwise', async () => {
+    const brought: string[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      if (this.matches('.tx-searched')) brought.push(text(this));
+    };
+    try {
+      const app = await subpage(on('some', { searched: { found: 2 }, slow: true }));
+      await waitFor(() => expect(text(below())).toContain('Last searched'));
+      expect(brought).toEqual([]);
+      await app.user.click(find());
+      await waitFor(() => expect(brought).toHaveLength(1));
+      expect(brought[0]).toContain('Searching your mail');
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+});
+
+describe('where no sender is known', () => {
+  const NONE = 'No mails with statements were found.';
+  const times = (words: string) => text(settings()).split(words).length - 1;
+
+  it.each([
+    ['after a search', { searched: { found: 0 } }, 'Last searched today 08:30.'],
+    ['after a check alone', {}, 'Last searched today 09:00.'],
+    [
+      'after a search that ran out of time',
+      { searched: { found: 0, late: true } },
+      'Last searched today 08:30, and ran out of time.',
+    ],
+  ])('says so once %s, and says Last searched once', async (_, mail, said) => {
+    await subpage(on('none', mail));
+    await waitFor(() => expect(text(settings())).toContain(NONE));
+    expect(text(settings())).toContain(said);
+    expect(times('Last searched')).toBe(1);
+  });
+
+  it('says it for a search that has ended without any check', async () => {
+    await subpage(on(undefined, { searched: { found: 0 } }));
+    await waitFor(() => expect(text(settings())).toContain(NONE));
+    expect(text(settings())).toContain('Last searched today 08:30.');
+  });
+
+  it('does not say so while a search goes on', async () => {
+    await subpage(on('none', { searching: 'whole' }));
+    await waitFor(() => expect(text(settings())).toContain('Searching your mail'));
+    expect(text(settings())).not.toContain(NONE);
   });
 });
