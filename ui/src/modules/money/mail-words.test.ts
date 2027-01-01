@@ -1,19 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import {
-  duration,
-  fetching,
-  gone,
-  idleSaid,
-  lastSaid,
-  linksOnly,
-  type Mail,
-  runSaid,
-} from './mail-words';
+import { duration, fetching, gone, idleSaid, lastSaid, linksOnly, runSaid } from './mail-words';
+import type { MoneyMail, MoneySender } from './types';
 
-type Sender = Mail['senders'][number];
-const mail = (...senders: Partial<Sender>[]) =>
-  ({ senders: senders.map((s) => ({ state: 'on', fetched: 0, left: 0, ...s })) }) as Mail;
-const with_ = (more: Partial<Mail>) => ({ ...mail(), ...more }) as Mail;
+const mail = (...senders: Partial<MoneySender>[]) =>
+  ({ senders: senders.map((s) => ({ state: 'on', fetched: 0, left: 0, ...s })) }) as MoneyMail;
+const with_ = (more: Partial<MoneyMail>) => ({ ...mail(), ...more }) as MoneyMail;
 
 describe('how the fetching is said', () => {
   // `fetched` is every file a sender ever brought, so it says nothing of this look.
@@ -36,7 +27,7 @@ describe('how the fetching is said', () => {
 });
 
 describe('what is under way', () => {
-  const run = { at: 7, of: 16, started: '2026-12-26T09:00' };
+  const run = { at: 7, of: 16, started: '2026-12-26T09:00', seconds: 12 };
 
   it('says which sender is being checked', () => {
     expect(runSaid(with_({ busy: 'fetching', run }))).toBe('Checking sender 7 of 16');
@@ -62,7 +53,7 @@ describe('what is under way', () => {
 
 describe('how the last check is said', () => {
   const checked = '2026-12-26T15:37';
-  const said = (more: Partial<Mail>, today = '2026-12-26') =>
+  const said = (more: Partial<MoneyMail>, today = '2026-12-26') =>
     idleSaid(with_({ checked, ...more }), today);
 
   it('says when, how long it took and what it brought', () => {
@@ -85,7 +76,7 @@ describe('how the last check is said', () => {
 });
 
 describe('a sender', () => {
-  const sender = (more: Partial<Sender>) =>
+  const sender = (more: Partial<MoneySender>) =>
     ({
       state: 'on',
       back: 'all',
@@ -93,7 +84,7 @@ describe('a sender', () => {
       withoutFile: 0,
       to: '2026-12-02',
       ...more,
-    }) as Sender;
+    }) as MoneySender;
 
   it('says the last statement and how far back', () => {
     expect(lastSaid(sender({ latest: '2026-01-01' }), '2026-12-26')).toBe(

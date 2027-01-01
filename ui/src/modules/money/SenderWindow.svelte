@@ -7,13 +7,13 @@
   import { useApp } from '../../shell/store.svelte';
   import { BACK } from './back';
   import { monthName, plural } from './format';
-  import { linksOnly, type Mail } from './mail-words';
+  import { linksOnly } from './mail-words';
   import { reading } from './reading.svelte';
-  import type { MoneyBack } from './types';
+  import type { MoneyBack, MoneyMail } from './types';
 
   let { host, address, group }: { host: PanelHost; address: string; group: string[] } = $props();
   const app = useApp();
-  const asked = reading<Mail>(
+  const asked = reading<MoneyMail>(
     () => 'mail',
     () => host.data(),
     () => host.query('mail', null),

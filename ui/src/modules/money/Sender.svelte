@@ -8,16 +8,16 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import { BACK } from './back';
   import Choices from './Choices.svelte';
-  import { lastSaid, linksOnly, type Sender } from './mail-words';
+  import { lastSaid, linksOnly } from './mail-words';
   import SenderWindow from './SenderWindow.svelte';
-  import type { MoneyBack } from './types';
+  import type { MoneyBack, MoneySender } from './types';
 
   let {
     sender,
     group,
     host,
   }: {
-    sender: Sender;
+    sender: MoneySender;
     /** The addresses of its group, for stepping through them in the window. */
     group: string[];
     host: ScreenHost;

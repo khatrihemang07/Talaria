@@ -12,15 +12,16 @@
   import type { MoneyData } from './adapter';
   import { useApp } from '../../shell/store.svelte';
   import { MAIL_SETTING, openMail, unavailable } from './mail-link';
-  import { duration, gone, idleSaid, linksOnly, type Mail, runSaid, type Sender as From, whenSaid } from './mail-words';
+  import { duration, gone, idleSaid, linksOnly, runSaid, whenSaid } from './mail-words';
   import { whileBusy } from './polling.svelte';
   import { reading } from './reading.svelte';
   import { see } from './seen.svelte';
   import Sender from './Sender.svelte';
+  import type { MoneyMail, MoneySender } from './types';
 
   let { host }: { host: ScreenHost } = $props();
   const app = useApp();
-  const asked = reading<Mail>(
+  const asked = reading<MoneyMail>(
     () => 'mail',
     () => app.data.money,
     () => host.query('mail', null),
@@ -68,14 +69,14 @@
     });
 </script>
 
-{#snippet rows(list: From[])}
+{#snippet rows(list: MoneySender[])}
   {@const group = list.map((s) => s.address)}
   {#each list as sender (sender.address)}
     <Sender {sender} {group} {host} />
   {/each}
 {/snippet}
 
-{#snippet folded(title: string, list: From[])}
+{#snippet folded(title: string, list: MoneySender[])}
   {#if list.length}
     <details class="tx-off">
       <summary><Icon name="chevron" />{title} ({list.length})</summary>
