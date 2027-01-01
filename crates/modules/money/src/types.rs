@@ -129,6 +129,8 @@ pub(crate) enum MoneyIcon {
     Phone,
     Paw,
     Tools,
+    Plane,
+    Shield,
 }
 
 /// A category or subcategory as rows and charts show it. `unsorted` is the id of Not sorted,

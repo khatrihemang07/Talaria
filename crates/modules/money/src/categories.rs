@@ -18,7 +18,7 @@ const FIRST: &[Top] = &[
     (
         "food",
         "Food",
-        C::Gold,
+        C::Green,
         I::Fork,
         &[
             ("groceries", "Groceries", I::Basket),
@@ -42,8 +42,8 @@ const FIRST: &[Top] = &[
     (
         "bills",
         "Bills",
-        C::Cyan,
-        I::Book,
+        C::Lime,
+        I::Phone,
         &[
             ("mobile", "Mobile", I::Phone),
             ("internet", "Internet", I::Phone),
@@ -65,7 +65,7 @@ const FIRST: &[Top] = &[
         "trips",
         "Travel",
         C::Brown,
-        I::Ticket,
+        I::Plane,
         &[
             ("trains", "Trains", I::Train),
             ("bus", "Bus", I::Train),
@@ -77,7 +77,7 @@ const FIRST: &[Top] = &[
     (
         "health",
         "Health",
-        C::Green,
+        C::Cyan,
         I::Pill,
         &[
             ("pharmacy", "Pharmacy", I::Pill),
@@ -87,7 +87,7 @@ const FIRST: &[Top] = &[
     (
         "leisure",
         "Leisure",
-        C::Lime,
+        C::Gold,
         I::Ticket,
         &[
             ("sports", "Sports", I::Ticket),
@@ -96,7 +96,7 @@ const FIRST: &[Top] = &[
             ("events", "Events", I::Gift),
         ],
     ),
-    ("insurance", "Insurance", C::Slate, I::Book, &[]),
+    ("insurance", "Insurance", C::Slate, I::Shield, &[]),
     ("loans", "Loans", C::Red, I::Bank, &[]),
     (
         "investments",

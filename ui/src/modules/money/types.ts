@@ -294,7 +294,7 @@ export type MoneyHoldings = {
 	categories: MoneyCategoryUse[],
 };
 
-export type MoneyIcon = "house" | "heart" | "people" | "basket" | "bag" | "fork" | "train" | "bank" | "rising" | "dots" | "question" | "pill" | "book" | "ticket" | "gift" | "phone" | "paw" | "tools";
+export type MoneyIcon = "house" | "heart" | "people" | "basket" | "bag" | "fork" | "train" | "bank" | "rising" | "dots" | "question" | "pill" | "book" | "ticket" | "gift" | "phone" | "paw" | "tools" | "plane" | "shield";
 
 export type MoneyIdInput = {
 	id: string,
@@ -733,4 +733,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "1b7d48ccfb75";
+export const CONTRACT = "50c49eb88fbf";

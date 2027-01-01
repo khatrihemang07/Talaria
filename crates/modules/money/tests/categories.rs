@@ -46,12 +46,12 @@ fn the_categories_are_a_list_of_two_levels() {
         family people people.friends other other.cash other.charges other.taxes unsorted";
     assert_eq!(all, expected.split_whitespace().collect::<Vec<_>>());
     for (id, expected) in [
-        ("food", "food Food - gold"),
-        ("food.delivery", "food.delivery Delivery food gold"),
-        ("bills", "bills Bills - cyan"),
+        ("food", "food Food - green"),
+        ("food.delivery", "food.delivery Delivery food green"),
+        ("bills", "bills Bills - lime"),
         ("trips", "trips Travel - brown"),
         ("transport", "transport Transport - teal"),
-        ("leisure.gym", "leisure.gym Gym leisure lime"),
+        ("leisure.gym", "leisure.gym Gym leisure gold"),
         ("insurance", "insurance Insurance - slate"),
         ("people.friends", "people.friends Friends people violet"),
     ] {
@@ -254,7 +254,7 @@ fn removing_a_category_takes_its_subcategories_and_all_goes_to_one_place() {
     assert_eq!(w.row("ZORBA")["category"], "food.delivery");
     assert_eq!(
         named(&w, "food.delivery"),
-        "food.delivery Delivery food gold"
+        "food.delivery Delivery food green"
     );
     // A subcategory alone.
     w.act(
@@ -519,7 +519,7 @@ fn a_rename_that_now_collides_leaves_one_of_each_name() {
     );
     assert_eq!(
         named(&w, "food.groceries"),
-        "food.groceries Groceries food gold"
+        "food.groceries Groceries food green"
     );
     assert_eq!(w.row("ZORBA")["category"], "people");
     assert_eq!(w.row("QUILL")["category"], "food");
@@ -615,13 +615,13 @@ fn undo_of_a_change_made_before_the_move_still_works() {
     // A colour the user left as it was is the new one's.
     assert_eq!(
         named(&w, "food.groceries"),
-        "food.groceries Kirana food gold"
+        "food.groceries Kirana food green"
     );
     assert_eq!(named(&w, "home"), "home Home - teal");
     w.undo(&renamed).unwrap();
     assert_eq!(
         named(&w, "food.groceries"),
-        "food.groceries Groceries food gold"
+        "food.groceries Groceries food green"
     );
     assert!(category(&w, "groceries").is_none());
     w.undo(&home).unwrap();
