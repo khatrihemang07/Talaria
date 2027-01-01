@@ -201,6 +201,12 @@ describe('the chart of a month against a usual one', () => {
     expect(paceDrawn({ ...pace, spent }, '2026-12-04', size).points[3]!.opens).toBe('2026-12-04');
   });
 
+  it('sets the last day’s words from their end, so that the edge cuts none', () => {
+    const drawn = paceDrawn(pace, '2026-12-03', { width: 300, zoom: 1, phone: true });
+    const last = drawn.texts.find((t) => t.text === '31 Dec')!;
+    expect([last.anchor, last.x]).toEqual(['end', 299]);
+  });
+
   it('stops where what is known does, with no usual month to go by', () => {
     const drawn = paceDrawn({ ...pace, usual: [], change: null }, '2026-12-03', size);
     expect(drawn.points).toHaveLength(3);

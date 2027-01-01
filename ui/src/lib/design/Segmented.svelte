@@ -24,7 +24,7 @@
       type="button"
       role="radio"
       aria-checked={option.value === value}
-      tabindex={option.value === value ? 0 : -1}
+      tabindex={option.value === value || (i === 0 && !options.some((o) => o.value === value)) ? 0 : -1}
       {disabled}
       onclick={() => onchange(option.value)}
       onkeydown={(e) => arrowStep(e, i, options.length, (n) => onchange(options[n]!.value))}

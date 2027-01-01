@@ -42,7 +42,8 @@
     compact?: boolean;
     onchoose?: (anchor: HTMLElement) => void;
   } = $props();
-  const chosen = $derived(kinds?.find((k) => k.value === kind)?.label ?? '');
+  // No kind marked: the days shown are none of theirs, and the label says which they are.
+  const chosen = $derived(kinds?.find((k) => k.value === kind)?.label ?? 'Period');
 
   /** The engine takes both days, ten years apart at most. */
   function check(first: string, last: string) {

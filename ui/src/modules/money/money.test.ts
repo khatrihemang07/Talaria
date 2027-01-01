@@ -973,13 +973,44 @@ describe('what a real browser showed of the list', () => {
       .join('');
 
   it('cuts the rows’ placed words with the list, so that the page never scrolls', () => {
-    expect(rule('.tx-split.list .lscroll')).toMatch(/position: relative/);
-    expect(rule('.tx-split.list .lscroll')).toMatch(/overflow-anchor: none/);
+    expect(rule('.tx-split.listed .lscroll')).toMatch(/position: relative/);
+    expect(rule('.tx-split.listed .lscroll')).toMatch(/overflow-anchor: none/);
   });
 
   it('keeps search and chips in one row beside the panel, so that no row moves down', () => {
     expect(rule('body:not(.is-phone) .tx-listpane .ltop')).toMatch(/flex-wrap: wrap/);
     expect(rule('body:not(.is-phone) .tx-listpane .tx-search')).toMatch(/flex: 1 1 1\d\dpx/);
+  });
+
+  it('lets the month bar stick: the split is not the phone’s card, which cuts what it holds', async () => {
+    await phoneList();
+    expect(document.querySelector('.tx-split')!.classList.contains('list')).toBe(false);
+    expect(rule('.tx-split.listed:not(.own) .tx-monthbar')).toMatch(/position: sticky/);
+    expect(rule('.tx-split.listed:not(.own) .tx-monthbar')).toMatch(/top: var\(--under/);
+    expect(rule('.tx-split:not(.wide) .tx-selbar')).toMatch(/position: sticky/);
+  });
+
+  it('stands the month under the phone’s own bar', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.matches('.topbar') ? 80 : 0;
+    });
+    await phoneList();
+    expect(
+      document.querySelector<HTMLElement>('.tx-listpane')!.style.getPropertyValue('--under'),
+    ).toBe('80px');
+    vi.restoreAllMocks();
+  });
+
+  it('gives the figures of a phone their own line, where Select is not cut off', () => {
+    expect(rule('.tx-monthsum')).toMatch(/flex-wrap: wrap/);
+    expect(rule('body.is-phone .tx-monthsum')).toMatch(/flex: 1 1 100%/);
+    expect(rule('body.is-phone .tx-monthsum')).toMatch(/min-width: 0/);
+  });
+
+  it('keeps placed words inside the page, so that a jump never moves the whole app', () => {
+    expect(rule('.tx')).toMatch(/position: relative/);
   });
 
   it('puts the pencil after the last word of a name in the panel', () => {
@@ -1799,5 +1830,38 @@ describe('instalments and card payments', () => {
       await settle();
       expect(seen).toEqual([]);
     });
+  });
+});
+
+describe('Back on an account’s page', () => {
+  it('shows all of a narrowed list first, and then leaves the page', async () => {
+    const app = await phoneList();
+    await app.user.click(
+      within(rowsList()).getAllByRole('button', { name: /^Maple Residency/ })[0]!,
+    );
+    await app.user.click(
+      await within(dialog('Maple Residency')).findByRole('button', { name: /, ending 4021$/ }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'Accounts' }).getAttribute('aria-checked')).toBe(
+        'true',
+      ),
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'In and out' })).toBeTruthy());
+    const chip = (name: string) =>
+      within(screen.getByRole('group', { name: 'Filters' })).queryByRole('button', { name });
+    await app.user.click(chip('In and out')!);
+    await app.user.click(within(dialog('In and out')).getByRole('button', { name: 'Money out' }));
+    await waitFor(() => expect(chip('Remove filter Money out')).toBeTruthy());
+    await back();
+    await waitFor(() => expect(chip('Remove filter Money out')).toBeNull());
+    expect(chip('Dates')).toBeTruthy();
+    await back();
+    // Opened from a payment in Transactions, it goes back there.
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'Transactions' }).getAttribute('aria-checked')).toBe(
+        'true',
+      ),
+    );
   });
 });

@@ -161,6 +161,17 @@
   const rowOf = (id: string) => section?.querySelector<HTMLElement>(`[data-key="money:${id}"]`);
   const blockOf = (date: string) => lscroll?.querySelector<HTMLElement>(`[data-day^="${date}"]`);
 
+  /** A phone's page scrolls under a bar of its own, which the month stands below. */
+  let under = $state(0);
+  $effect(() => {
+    const over = host.phone ? document.querySelector<HTMLElement>('.topbar') : null;
+    under = over?.offsetHeight ?? 0;
+    if (!over || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => (under = over.offsetHeight));
+    watch.observe(over);
+    return () => watch.disconnect();
+  });
+
   /** The next page is asked for as the end comes near, newer days as the top does. */
   const next = $derived(list?.next ?? null);
   const prev = $derived(list?.prev ?? null);
@@ -468,9 +479,9 @@
   </h3>
 {/snippet}
 
-<div class="tx-split list" class:wide class:inpage class:own class:paneled class:selecting class:picking={selecting || picked.length > 0}>
+<div class="tx-split listed" class:wide class:inpage class:own class:paneled class:selecting class:picking={selecting || picked.length > 0}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <section class="tx-listpane surface" aria-label="Transactions" onkeydown={keys} bind:this={section} bind:clientWidth={room} style:--barh="{barHeight}px">
+  <section class="tx-listpane surface" aria-label="Transactions" onkeydown={keys} bind:this={section} bind:clientWidth={room} style:--barh="{barHeight}px" style:--under="{under}px">
     <div class="ltop">
       <div class="tx-search">
         <Icon name="search" />

@@ -8,7 +8,7 @@
   import AccountPage from './AccountPage.svelte';
   import Accounts from './Accounts.svelte';
   import Analysis from './Analysis.svelte';
-  import { stepBack, toPlace } from './go';
+  import { back, toPlace } from './go';
   import List from './List.svelte';
   import { hasMail, openMail, unavailable } from './mail-link';
   import { whileBusy } from './polling.svelte';
@@ -35,7 +35,7 @@
   // told apart when pressed: one withdrawn as the other is given would take it along.
   const backed = $derived(page || !!view.from);
   $effect(() => {
-    if (backed) return untrack(() => host.wayBack(() => stepBack(host)));
+    if (backed) return untrack(() => host.wayBack(() => back(host)));
   });
 
   // Reading and setting up move on by themselves.

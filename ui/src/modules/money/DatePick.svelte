@@ -7,7 +7,17 @@
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import DateColumns from './DateColumns.svelte';
-  import { dayOf, type End, type Given, givenOf, readEnd, said, settle, spanSaid } from './dates';
+  import {
+    dayOf,
+    type End,
+    type Given,
+    givenOf,
+    NOT_A_DATE,
+    readEnd,
+    said,
+    settle,
+    spanSaid,
+  } from './dates';
 
   let {
     from,
@@ -97,7 +107,7 @@
     const typed = text[end].trim();
     if (typed === shown(end)) return clear();
     const one = readEnd(typed, host.now.date);
-    if (typed && !one) refuse(end, 'Not a date. Try “may 2026”, “12/6/26” or “2027”.');
+    if (typed && !one) refuse(end, NOT_A_DATE);
     else apply(end, one);
   }
 

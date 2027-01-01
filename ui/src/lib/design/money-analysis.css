@@ -116,20 +116,20 @@ body:not(.is-phone) .dialog.menu:has(.tx-ymd) {
   font-size: var(--fs2);
   font-weight: 600;
 }
-.tx-ymd .years {
+.tx-ymd .tx-years {
   display: flex;
   flex-direction: column;
   gap: 2px;
   max-height: 240px;
   overflow-y: auto;
 }
-.tx-ymd .months,
-.tx-ymd .days {
+.tx-ymd .tx-months,
+.tx-ymd .tx-days {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
 }
-.tx-ymd .days {
+.tx-ymd .tx-days {
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 .tx-ymd .whole {
@@ -166,19 +166,29 @@ body:not(.is-phone) .dialog.menu:has(.tx-ymd) {
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
-.tx-ymd .under .btn {
+/* On a phone Done stays in view, however far the sheet has scrolled. */
+.tx-ymd .done {
+  position: sticky;
+  bottom: 0;
+  padding: 10px 0 2px;
+  background: var(--modal);
+}
+.tx-ymd .done .btn {
   width: 100%;
   min-height: 44px;
-  margin-top: 10px;
+}
+.tx-ymd > .field {
+  min-height: 44px;
+  margin-bottom: 12px;
 }
 body.is-phone .tx-ymd .cols {
   grid-template-columns: minmax(0, 1fr);
 }
-body.is-phone .tx-ymd .years {
+body.is-phone .tx-ymd .tx-years {
   flex-direction: row;
   overflow-x: auto;
 }
-body.is-phone .tx-ymd .years button {
+body.is-phone .tx-ymd .tx-years button {
   min-width: 4.5em;
 }
 

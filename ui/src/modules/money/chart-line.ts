@@ -503,12 +503,14 @@ export function paceDrawn(pace: MoneyPace, today: string, size: Size): Drawn {
     drawn.marks.push({ x: end.x, y: end.y, cls: 'spent', square: false });
     const text = rupees(spent.at(-1)!);
     const half = (text.length * LETTER * zoom) / 2;
+    // Near the right edge it is set from its end, as words may be drawn wider than reckoned.
+    const tight = end.x + half > width - 2;
     drawn.texts.push({
-      x: Math.max(drawn.left + half, Math.min(end.x, width - half)),
+      x: tight ? width - 2 : Math.max(drawn.left + half, end.x),
       y: Math.min(end.y + 22 * zoom, drawn.base - 6),
       text,
       cls: 'vlabel',
-      anchor: 'middle',
+      anchor: tight ? 'end' : 'middle',
     });
   }
   const last = norm.at(-1);
@@ -529,12 +531,13 @@ export function paceDrawn(pace: MoneyPace, today: string, size: Size): Drawn {
     const centre = x(day);
     if (taken.some((t) => Math.abs(t - centre) < 6 * LETTER * zoom)) continue;
     taken.push(centre);
+    const last = day === days;
     drawn.texts.push({
-      x: centre,
+      x: last ? width - 1 : centre,
       y: drawn.base + 20 * zoom,
       text,
       cls: 'mlabel',
-      anchor: 'middle',
+      anchor: last ? 'end' : 'middle',
     });
   }
   const length = usual.length ? days : spent.length;

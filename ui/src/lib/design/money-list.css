@@ -1,13 +1,19 @@
 /* Transactions: list. */
 
+/* Words placed for a screen reader stay in the page that scrolls: let out, they make the whole
+   app scroll, which a jump in the list then does. */
+.tx {
+  position: relative;
+}
+
 /* The page's own split keeps one column until a payment is opened. */
-.tx-split.list.wide {
+.tx-split.listed.wide {
   grid-template-columns: minmax(0, 1fr);
 }
-.tx-split.list.wide.paneled {
+.tx-split.listed.wide.paneled {
   grid-template-columns: minmax(0, 1fr) min(400px, 50%);
 }
-.tx-split.list .tx-pane {
+.tx-split.listed .tx-pane {
   animation: tx-panel 220ms var(--ease);
 }
 @keyframes tx-panel {
@@ -17,19 +23,19 @@
   }
 }
 /* The list keeps what is in view in place itself, which the browser must not also do. */
-.tx-split.list .lscroll {
+.tx-split.listed .lscroll {
   overflow-anchor: none;
   /* The rows' words for a screen reader are placed, and must be cut with their rows: let out,
      they make the page scroll. */
   position: relative;
 }
 /* On an account's page the list is a box of a fitting height, with a scroll of its own. */
-.tx-split.list.inpage {
+.tx-split.listed.inpage {
   display: flex;
   flex-direction: column;
   height: min(620px, 80vh);
 }
-.tx-split.list.inpage.wide {
+.tx-split.listed.inpage.wide {
   display: grid;
   flex: none;
 }
@@ -122,13 +128,14 @@ body.is-phone .tx-datespop {
   color: var(--money-in-text);
 }
 /* Where the page scrolls, the month stays at its head, and days stick beneath it. */
-.tx-split.list:not(.own) .tx-monthbar {
+.tx-split.listed:not(.own) .tx-monthbar {
   position: sticky;
-  top: 0;
+  /* Under the bar that stays, where there is one. */
+  top: var(--under, 0px);
   z-index: 3;
   background: var(--card);
 }
-body.is-phone .tx-split.list .tx-monthbar {
+body.is-phone .tx-split.listed .tx-monthbar {
   background: var(--page);
 }
 body.is-phone .tx-month {
@@ -141,11 +148,11 @@ body.is-phone .tx-monthsum {
   min-width: 0;
   gap: 2px 14px;
 }
-.tx-split.list:not(.own) .tx-day {
+.tx-split.listed:not(.own) .tx-day {
   top: var(--barh, 0px);
 }
-.tx-split.list:not(.own) .tx-dayblock {
-  scroll-margin-top: var(--barh, 0px);
+.tx-split.listed:not(.own) .tx-dayblock {
+  scroll-margin-top: calc(var(--under, 0px) + var(--barh, 0px));
 }
 
 .tx-months .nav {

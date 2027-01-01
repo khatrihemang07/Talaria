@@ -2,7 +2,18 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { PanelHost } from '../../lib/modules/types';
-  import { daysIn, dayOf, type End, FIRST_YEAR, type Given, LAST_YEAR, spanSaid } from './dates';
+  import {
+    daysIn,
+    dayOf,
+    type End,
+    FIRST_YEAR,
+    type Given,
+    LAST_YEAR,
+    NOT_A_DATE,
+    readEnd,
+    said,
+    spanSaid,
+  } from './dates';
   import { shortMonth } from './format';
 
   let {
@@ -31,6 +42,12 @@
     if (!days.wrong) now = one;
   }
 
+  /** A phone's sheet covers the field behind, so it has one of its own, read by the same rules. */
+  function typed(text: string) {
+    const one = text.trim() && readEnd(text, host.now.date);
+    if (one) choose(one);
+    else if (text.trim()) days = { ...days, wrong: NOT_A_DATE };
+  }
   const thisYear = $derived(Number(host.now.date.slice(0, 4)));
   const year = $derived(now?.year ?? thisYear);
   /** One year ahead of today, for a period that is to run past it. */
@@ -66,11 +83,14 @@
 </script>
 
 <div class="tx-ymd">
+  {#if host.phone}
+    <input class="field" type="text" autocomplete="off" spellcheck="false" aria-label="Type the {end === 'from' ? 'first' : 'last'} day" placeholder="Type it, such as 5 March" value={now ? said(now) : ''} onchange={(e) => typed(e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && typed(e.currentTarget.value)} />
+  {/if}
   <div class="cols">
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions (keys that move within the buttons) -->
     <div role="group" aria-label="Year" onkeydown={(e) => keys(e, 1)}>
       <h3>Year</h3>
-      <div class="years">
+      <div class="tx-years">
         {#each years as y (y)}
           {@const on = now?.year === y}
           <button type="button" aria-pressed={on} tabindex={y === year ? 0 : -1} data-first={y === year || undefined} disabled={beyond({ year: y })} onclick={() => choose({ year: y })} {@attach inSight}>{y}</button>
@@ -80,7 +100,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions (keys that move within the buttons) -->
     <div role="group" aria-label="Month" onkeydown={(e) => keys(e, 3)}>
       <h3>Month</h3>
-      <div class="months">
+      <div class="tx-months">
         <button type="button" class="whole" aria-pressed={!!now && !month} tabindex={month ? -1 : 0} disabled={beyond({ year })} onclick={() => choose({ year })}>Whole year</button>
         {#each { length: 12 }, i (i)}
           <button type="button" aria-pressed={month === i + 1} tabindex={month === i + 1 ? 0 : -1} disabled={beyond({ year, month: i + 1 })} onclick={() => choose({ year, month: i + 1 })}>{shortMonth(`${year}-${String(i + 1).padStart(2, '0')}`)}</button>
@@ -90,7 +110,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions (keys that move within the buttons) -->
     <div role="group" aria-label="Day" onkeydown={(e) => keys(e, 7)}>
       <h3>Day</h3>
-      <div class="days">
+      <div class="tx-days">
         <button type="button" class="whole" aria-pressed={!!month && !now?.day} tabindex={now?.day ? -1 : 0} disabled={!month} onclick={() => choose({ year, month })}>Whole month</button>
         {#each inMonth as d (d)}
           <button type="button" aria-pressed={now?.day === d} tabindex={now?.day === d ? 0 : -1} disabled={!month || beyond({ year, month, day: d })} onclick={() => choose({ year, month, day: d })}>{d}</button>
@@ -100,7 +120,9 @@
   </div>
   <div class="under">
     {#if days.wrong}<p class="err" role="alert">{days.wrong}</p>{:else}<p aria-live="polite">{spanSaid(days.from, days.to) || `Choose the ${end === 'from' ? 'first' : 'last'} day.`}</p>{/if}
-    <p class="sub">Or type it: “may 2026”, “12/6/26”, “2027”. 31 June becomes 30 June.</p>
-    {#if host.phone}<button type="button" class="btn primary" onclick={() => host.close()}>Done</button>{/if}
+    <p class="sub">{host.phone ? 'Type or choose' : 'Or type it'}: “may 2026”, “12/6/26”, “2027”. 31 June becomes 30 June.</p>
   </div>
+  {#if host.phone}
+    <div class="done"><button type="button" class="btn primary" onclick={() => host.close()}>Done</button></div>
+  {/if}
 </div>

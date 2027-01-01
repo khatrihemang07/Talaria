@@ -62,9 +62,14 @@
   let room = $state(0);
   /** Large words need wider columns, and leave no room for figures over them. */
   const large = $derived(app.zoom >= 1.5);
-  const least = $derived(Math.round((large ? 48 : 40) * Math.max(1, app.zoom)));
+  /** As wide as the figure over a column, such as `₹2.14L`, or that of the first in view is cut. */
+  const least = $derived(Math.round(46 * Math.max(1, app.zoom)));
+  const GAP = 4;
   /** More months than fit slide, and start at the newest. */
   const slides = $derived(!!room && months.length * least > room);
+  /** Whole columns in view, so that none starts half way behind the edge. */
+  const fit = $derived(Math.max(1, Math.floor((room + GAP) / (least + GAP))));
+  const wide = $derived((room - (fit - 1) * GAP) / fit);
   const span = $derived(`${months[0]?.month} ${months.length}`);
   $effect(() => {
     void [span, slides];
@@ -84,7 +89,7 @@
 
 <div class="tx-chart" class:large>
   <div class="scroll" bind:this={scroller} bind:clientWidth={room}>
-    <div class="cols" role="group" aria-label="Spent in each month, by category" style:grid-template-columns="repeat({months.length}, minmax({slides ? `${least}px` : '0'}, 1fr))">
+    <div class="cols" role="group" aria-label="Spent in each month, by category" style:grid-template-columns="repeat({months.length}, {slides ? `${wide}px` : 'minmax(0, 1fr)'})">
       {#each months as m (m.month)}
         <button
           type="button"

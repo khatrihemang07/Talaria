@@ -1,4 +1,6 @@
 /** Analysis as the user sees it and presses it, against the fake engine. */
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
@@ -70,6 +72,84 @@ async function ownDays(app: App, from: string, to: string) {
     await app.user.type(field, `${value}{Enter}`);
   }
 }
+
+describe('a month opened from its column', () => {
+  const column = async () => {
+    const group = await screen.findByRole('group', { name: 'Spent in each month, by category' });
+    return within(group).getAllByRole('button')[0]!;
+  };
+  const checked = () => period().queryAllByRole('radio', { checked: true });
+
+  it('is no kind’s own, and is left by Back for the period before', async () => {
+    const app = await six();
+    await app.user.click(await column());
+    await said('June 2026');
+    expect(checked()).toEqual([]);
+    // The keyboard still has a way into the kinds.
+    expect(period().getByRole('radio', { name: 'This month' }).getAttribute('tabindex')).toBe('0');
+    await back();
+    await said('June to 26 December 2026');
+    expect(tab('Analysis').getAttribute('aria-checked')).toBe('true');
+    expect(checked().map((r) => r.textContent?.trim())).toEqual(['Last 6 months']);
+  });
+
+  it('is marked where it is the kind’s own', async () => {
+    const app = await open();
+    await app.user.click(period().getByRole('radio', { name: 'Last month' }));
+    await said('November 2026');
+    expect(checked().map((r) => r.textContent?.trim())).toEqual(['Last month']);
+    await app.user.click(button('Period before'));
+    await said('October 2026');
+    expect(checked()).toEqual([]);
+  });
+});
+
+describe('a period whose last month has no bank statements', () => {
+  const line = /has no bank statements yet, so Left over is too low\./;
+
+  it('says so under the figures, and only then', async () => {
+    const app = await open();
+    // One month says "Not in yet" instead.
+    expect(screen.queryByText(line)).toBeNull();
+    await app.user.click(period().getByRole('radio', { name: 'Last 6 months' }));
+    await said('June to 26 December 2026');
+    const last = says(app, { kind: 'six' }).months.at(-1)!;
+    const short = last.state === 'partly' && !last.moneyIn;
+    expect(!!screen.queryByText(line)).toBe(short);
+  });
+});
+
+describe('the date sheet of a phone', () => {
+  const sheet = async () => {
+    const app = await open({ device: android }, 390);
+    await app.user.click(button('Period: This month. Change'));
+    await app.user.click(within(dialog('Period')).getByRole('button', { name: 'Custom' }));
+    await app.user.click(await screen.findByRole('button', { name: 'Choose From' }));
+    return { app, inside: within(dialog('From')) };
+  };
+
+  it('has the days in sevens, a field to type in and Done', async () => {
+    const { inside } = await sheet();
+    const days = inside.getByRole('group', { name: 'Day' }).querySelector('.tx-days')!;
+    // A class of its own: Apply's `.days` once laid these out in a row.
+    expect(days.querySelectorAll('button')).toHaveLength(32);
+    const css = readFileSync('src/lib/design/money-analysis.css', 'utf8');
+    expect(css).toMatch(/\.tx-ymd \.tx-days \{\s*grid-template-columns: repeat\(7,/);
+    expect(inside.getByRole('button', { name: 'Done' })).toBeTruthy();
+    expect(inside.getByRole('textbox', { name: 'Type the first day' })).toBeTruthy();
+  });
+
+  it('reads what is typed by the same rules, and says what is no date', async () => {
+    const { app, inside } = await sheet();
+    const field = () => inside.getByRole('textbox', { name: 'Type the first day' });
+    await app.user.clear(field());
+    await app.user.type(field(), '5th march 26{Enter}');
+    await waitFor(() => expect(asked(app).span?.from).toBe('2026-03-05'));
+    await app.user.clear(field());
+    await app.user.type(field(), 'soon{Enter}');
+    expect(inside.getByRole('alert').textContent).toMatch(/^Not a date/);
+  });
+});
 
 describe('Analysis', () => {
   it('opens on this month with four figures and how the month goes', async () => {

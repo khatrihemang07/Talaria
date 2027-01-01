@@ -61,7 +61,35 @@
   const touch = $derived(byFinger(app.device.platform));
 
   /* ---------- the period ---------- */
+  /** The period a month was opened from, which Back returns to. */
+  const BEFORE = 'money:before';
+  const before = $derived(host.draft(BEFORE));
+  $effect(() => {
+    const was = before;
+    if (!was) return;
+    return untrack(() =>
+      host.wayBack(() => {
+        waiting = 0;
+        host.setDraft(BEFORE, undefined);
+        // Both keys, as one left out would keep what the month had.
+        host.setView({ period: undefined, span: undefined, ...(JSON.parse(was) as View) });
+      }),
+    );
+  });
+  /**
+   * Whether the days are the chosen kind's own. Those of a month opened, or stepped to, are not,
+   * and no kind is marked then.
+   */
+  const own = $derived.by(() => {
+    if (!view.span || kind === 'custom' || !shown) return true;
+    const [year, month] = today.split('-').map(Number) as [number, number];
+    const usual = { this_month: month, last_month: month - 1 }[kind as 'this_month' | 'last_month'];
+    if (usual === undefined) return !shown.later;
+    return shown.span.from.startsWith(new Date(Date.UTC(year, usual - 1)).toISOString().slice(0, 7));
+  });
+  const marked = $derived(own ? kind : '');
   function choose(period: MoneyPeriodKind) {
+    host.setDraft(BEFORE, undefined);
     // Days of the user's own start as the ones shown.
     const span = period === 'custom' ? analysis?.span : undefined;
     waiting = 0;
@@ -71,7 +99,7 @@
     const props = {
       title: 'Period',
       options: KINDS,
-      value: kind,
+      value: marked,
       choose: (value: string) => choose(value as MoneyPeriodKind),
     };
     host.panel({ kind: 'menu', label: 'Period', component: Choices, props }, anchor);
@@ -104,6 +132,7 @@
   const days = $derived(kind === 'custom' ? (view.span ?? analysis?.span) : undefined);
   function between(from: string, to: string) {
     waiting = 0;
+    host.setDraft(BEFORE, undefined);
     host.setView({ period: 'custom', span: { from, to } });
   }
   /** Back to the period that ends today, once another was gone to. */
@@ -111,6 +140,7 @@
     view.span && kind !== 'custom'
       ? () => {
           waiting = 0;
+          host.setDraft(BEFORE, undefined);
           host.setView({ span: undefined });
         }
       : null,
@@ -214,6 +244,11 @@
   const over = $derived(
     months.some((m) => m.state !== 'none' && m.left < 0 && !(m.state === 'partly' && !m.moneyIn)),
   );
+  /** Over several months, a last one with no bank statements takes its spending from nothing. */
+  const short = $derived.by(() => {
+    const last = months.at(-1);
+    return !shown?.pace && months.length > 1 && last?.state === 'partly' && !last.moneyIn ? last : null;
+  });
   const known = $derived((shown?.balance ?? []).filter((p) => p.amount !== null));
   /** The balance at the end, and how far it moved. */
   const course = $derived.by(() => {
@@ -323,6 +358,8 @@
   /** A month pressed is looked at by itself, here. */
   function month(month: string) {
     waiting = 0;
+    // The first month opened: Back goes to where that started.
+    if (!before) host.setDraft(BEFORE, JSON.stringify({ period: view.period, span: view.span }));
     host.setView(
       month === today.slice(0, 7)
         ? { period: 'this_month', span: undefined }
@@ -330,7 +367,7 @@
     );
     // What was pressed goes with its chart.
     void tick().then(() =>
-      root?.querySelector<HTMLElement>('.tx-period :is([aria-checked="true"], .kind)')?.focus({ preventScroll: true }),
+      root?.querySelector<HTMLElement>('.tx-period :is([role="radio"][tabindex="0"], .kind)')?.focus({ preventScroll: true }),
     );
   }
   function spentOn(day: string, byButton: boolean) {
@@ -381,7 +418,7 @@
 <div class="tx-analysis" bind:this={root}>
   <Period
     kinds={KINDS}
-    {kind}
+    kind={marked}
     onkind={(value) => choose(value as MoneyPeriodKind)}
     compact={host.phone}
     onchoose={offer}
@@ -429,6 +466,7 @@
             </dd>
           </div>
         </dl>
+        {#if short}<p class="sub cover">{monthName(short.month!)} has no bank statements yet, so Left over is too low.</p>{/if}
         {#if shown.compared}<p class="sub cover">Changes are against {spanSaid(shown.compared)}.</p>{/if}
         {#if shown.cover}<p class="sub cover">{shown.cover}</p>{/if}
       </section>

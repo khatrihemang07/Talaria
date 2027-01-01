@@ -8,6 +8,8 @@ import { monthEnd } from './view';
 export type Given = { year: number; month?: number; day?: number };
 export type End = 'from' | 'to';
 
+export const NOT_A_DATE = 'Not a date. Try “may 2026”, “12/6/26” or “2027”.';
+
 export const FIRST_YEAR = 2000;
 export const LAST_YEAR = 2100;
 

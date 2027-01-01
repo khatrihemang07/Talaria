@@ -124,11 +124,20 @@ export function showList(host: ScreenHost, what: Partial<View> = {}) {
 export const showPayee = (host: ScreenHost, payee: string, name: string) =>
   showList(host, { payee, payeeName: name });
 
+/** What narrows the list of an account's page, each of which Back takes off. */
+const NARROWED = ['at', 'tfrom', 'tto', 'category', 'direction', 'payee', 'search'] as const;
+
 /** Back from an account's page, else to the place a press led from. */
 export function stepBack(host: ScreenHost) {
   const view = viewOf(host.view());
   if (!onPage(view)) return view.from && goBack(host, view.from);
   return view.via ? goBack(host, view.via) : closePage(host);
+}
+/** The system's Back: a page whose list is narrowed shows all of it again before it is left. */
+export function back(host: ScreenHost) {
+  const view = viewOf(host.view());
+  if (!onPage(view) || !NARROWED.some((k) => view[k])) return stepBack(host);
+  host.setView({ ...EVERYTHING });
 }
 
 /** Back where a press led from, which goes back down once it is read again. */
