@@ -20,6 +20,10 @@ export type View = {
   place: Place;
   /** The place a press led from, where Back returns. None once the user picks a place. */
   from?: Place;
+  /** The same for an account's page opened from another place than Accounts. */
+  via?: Place;
+  /** The groups unfolded on Accounts, and as `older:` their older accounts. */
+  folds?: string[];
 
   /** Analysis's kind of period: this month when absent. */
   period?: MoneyPeriodKind;
@@ -56,7 +60,11 @@ export type View = {
 
 /** Places of earlier versions, which a device may remember. */
 const kept = (place: string): Place =>
-  place === 'transactions' ? place : ['balances', 'accounts'].includes(place) ? 'accounts' : 'analysis';
+  place === 'transactions'
+    ? place
+    : ['balances', 'accounts'].includes(place)
+      ? 'accounts'
+      : 'analysis';
 
 /** Why the engine would refuse a day, `2026-11-30`, or nothing. */
 export function dayRefused(day: string): string {
@@ -75,10 +83,17 @@ const KINDS = ['this_month', 'last_month', 'three', 'six', 'twelve', 'all', 'cus
 function sound(kind: MoneyPeriodKind | undefined, span: MoneySpan | undefined) {
   const days = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
   const whole =
-    !!span && !!good(span.from) && !!good(span.to) && span.from <= span.to && days(span.from, span.to) <= LONGEST;
+    !!span &&
+    !!good(span.from) &&
+    !!good(span.to) &&
+    span.from <= span.to &&
+    days(span.from, span.to) <= LONGEST;
   const known = kind && KINDS.includes(kind) ? kind : undefined;
   // Days of the user's own are nothing without them.
-  return { kind: known === 'custom' && !whole ? undefined : known, span: whole && known ? span : undefined };
+  return {
+    kind: known === 'custom' && !whole ? undefined : known,
+    span: whole && known ? span : undefined,
+  };
 }
 
 export function viewOf(state: unknown): View {
@@ -86,10 +101,14 @@ export function viewOf(state: unknown): View {
   const main = sound(view.period, view.span);
   const own = sound(view.aperiod, view.aspan);
   const crossed = !!view.tfrom && !!view.tto && view.tfrom > view.tto;
+  const place = kept(view.place);
+  // Two places of an earlier version may be one now, and Back would lead where the user is.
+  const from = view.from && kept(view.from);
   return {
     ...view,
-    place: kept(view.place),
-    from: view.from && kept(view.from),
+    place,
+    from: from === place ? undefined : from,
+    via: view.via && kept(view.via),
     period: main.kind,
     span: main.span,
     aperiod: own.kind,

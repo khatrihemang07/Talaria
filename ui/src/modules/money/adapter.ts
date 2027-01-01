@@ -64,13 +64,15 @@ export const listKey = (view: View) => JSON.stringify([listInput(view), view.at 
 async function list(query: Query, view: View, pages: number) {
   let used = listInput(view);
   const after = jumpOf(view);
-  const first = await ask(query, 'transactions', after ? { ...used, after } : used).catch((error) => {
-    if (!(error instanceof ApiError) || error.code !== 'validation') throw error;
-    const plain = used.account && view.place === 'accounts' ? { account: used.account } : {};
-    if (JSON.stringify(plain) === JSON.stringify(used) && !after) throw error;
-    used = plain;
-    return ask(query, 'transactions', plain);
-  });
+  const first = await ask(query, 'transactions', after ? { ...used, after } : used).catch(
+    (error) => {
+      if (!(error instanceof ApiError) || error.code !== 'validation') throw error;
+      const plain = used.account && view.place === 'accounts' ? { account: used.account } : {};
+      if (JSON.stringify(plain) === JSON.stringify(used) && !after) throw error;
+      used = plain;
+      return ask(query, 'transactions', plain);
+    },
+  );
   const days = [...first.days];
   let { next, prev } = first;
   for (let n = 1; n < pages && next; n++) {

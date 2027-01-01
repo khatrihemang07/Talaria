@@ -236,13 +236,6 @@ body.is-phone .tx-cut {
   font-size: max(12px, calc(14px * var(--ts)));
   border-radius: 18px;
 }
-.tx-card {
-  padding: 20px;
-  min-width: 0;
-}
-.tx section.tx-card {
-  margin-top: 0;
-}
 .tx-ch {
   display: flex;
   align-items: center;
@@ -399,25 +392,6 @@ body.is-phone .tx-cut {
   border: 2px dashed var(--accent);
 }
 
-/* What waits and the names to place share a card, a hairline between. */
-.tx-stops:has(+ .tx-over > .tx-strip) {
-  margin-bottom: 0;
-}
-.tx-stops:has(+ .tx-over > .tx-strip) .tx-note {
-  margin-bottom: 0;
-  border-radius: 12px 12px 0 0;
-}
-.tx-stops + .tx-over > .tx-strip {
-  border-top: 1px solid var(--line);
-  border-radius: 0 0 12px 12px;
-}
-body.is-phone .tx-stops:has(+ .tx-over > .tx-strip) .tx-note {
-  border-radius: 18px 18px 0 0;
-}
-body.is-phone .tx-stops + .tx-over > .tx-strip {
-  border-radius: 0 0 18px 18px;
-}
-
 /* The lighter grey is for swatches and bars: a sign drawn in it would not be seen. */
 .tx-pill[style*="--cat-unsorted"] svg {
   stroke: var(--text2);
@@ -436,83 +410,6 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 }
 .tx-strip b {
   font-weight: 650;
-}
-.tx-over .row1,
-.tx-over .row2 {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-}
-.tx-over .row1 {
-  align-items: stretch;
-}
-.tx-over .row2 {
-  margin-top: 12px;
-}
-.tx-over .beside,
-.tx-over .others {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-.tx-over .beside {
-  container: beside / inline-size;
-}
-@container tx (min-width: 700px) {
-  .tx-over .row1 {
-    grid-template-columns: minmax(0, 1fr) minmax(206px, 0.4fr);
-    gap: 16px;
-  }
-  .tx-over .row2 {
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    margin-top: 16px;
-    gap: 16px;
-  }
-}
-@container tx (min-width: 960px) {
-  .tx-over .row1,
-  .tx-over .row2 {
-    grid-template-columns: minmax(0, 2fr) minmax(336px, 1fr);
-  }
-}
-.tx-main {
-  display: flex;
-  flex-direction: column;
-  padding: 20px 24px 12px;
-}
-.tx-main .figrow > div {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.tx-main .figrow {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-}
-.tx-main .go {
-  color: var(--at);
-  margin: -6px -10px 0 0;
-}
-.tx-main .why {
-  margin-top: 2px;
-  font-size: max(12px, calc(16px * var(--ts)));
-  max-width: 72ch;
-}
-/* It names cards, whose names are the user's. */
-.tx-main .cover {
-  overflow-wrap: anywhere;
-}
-.tx-main .under {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 12px;
-  margin-top: 6px;
 }
 .tx-keys {
   display: flex;
@@ -539,326 +436,12 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   background: var(--c, var(--cat-grey));
   flex: none;
 }
-.tx-main .years {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
-}
-.tx-main .years .sub {
-  font-size: max(12px, calc(12.5px * var(--ts)));
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.years .ibtn:disabled {
-  opacity: 0.35;
-}
 
 @container tx (max-width: 959px) {
   .tx-keys {
     flex-basis: 100%;
     gap: 0 6px;
   }
-}
-
-/* the main chart */
-.tx-chart {
-  display: flex;
-  flex: 1 0 224px;
-  margin-top: 8px;
-  min-width: 0;
-  font-size: max(12px, calc(12.5px * var(--ts)));
-}
-.tx-chart .scroll {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  overflow-x: hidden;
-  overflow-y: hidden;
-}
-.tx-chart .scroll.slides {
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-}
-.tx-chart .scroll.slides .cols {
-  padding: 0;
-  width: max-content;
-}
-.tx-chart .scroll.slides .col {
-  scroll-snap-align: start;
-}
-.tx-chart .cols {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  grid-template-columns: repeat(12, minmax(28px, 1fr));
-  padding: 0 6px;
-}
-.tx-chart .col,
-.tx-chart .side {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: 24px 0 0;
-}
-.tx-chart .col {
-  border-radius: 10px;
-  color: var(--text2);
-  font-weight: 550;
-}
-.tx-chart .col[aria-disabled] {
-  cursor: default;
-}
-.tx-chart .col.on {
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  color: var(--text);
-  font-weight: 750;
-}
-.tx-chart .col:focus-visible {
-  outline-offset: -2px;
-}
-.tx-chart .plot {
-  position: relative;
-  display: block;
-  flex: 1;
-  min-height: 0;
-  border-bottom: 1px solid var(--line);
-}
-.tx-chart .usual {
-  position: absolute;
-  left: 0;
-  right: 0;
-  border-top: 1.5px dashed var(--text2);
-  z-index: 1;
-  pointer-events: none;
-}
-.tx-chart .stack {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(56px, 62%);
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 2px;
-  opacity: 0.66;
-  border-radius: 5px 5px 0 0;
-  overflow: hidden;
-  transition: opacity 0.1s;
-}
-.tx-chart .stack i {
-  flex-basis: 0;
-  min-height: 3px;
-}
-.tx-chart .col.on .stack {
-  opacity: 1;
-}
-.tx-chart .col.part .stack {
-  opacity: 0.55;
-}
-.tx-chart .col.part .stack::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    45deg,
-    color-mix(in srgb, var(--card) 70%, transparent) 0 3px,
-    transparent 3px 7px
-  );
-}
-.tx-chart .col.on.part .stack {
-  opacity: 0.8;
-}
-.tx-chart .value {
-  position: absolute;
-  left: 50%;
-  transform: translate(calc(-50% + var(--shift, 0px)), -3px);
-  font-size: max(12px, calc(14px * var(--ts)));
-  font-weight: 700;
-  color: var(--text);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  /* Solid, as the chosen column is tinted, so the dashed line of usual passes behind it. */
-  padding: 0 4px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--text) 5%, var(--card));
-  z-index: 2;
-}
-/* The words under a column, in em so that they grow without being cut. */
-.tx-chart .m,
-.tx-chart .part-note {
-  display: block;
-  text-align: center;
-  line-height: 1.25;
-}
-.tx-chart .m {
-  margin-top: 2px;
-}
-/* "partly in" takes two lines where its column is narrow; every column keeps the same room. */
-.tx-chart .part-note.none {
-  visibility: hidden;
-}
-.tx-chart .part-note {
-  font-weight: 450;
-  color: var(--text2);
-}
-.tx-chart .side {
-  flex: none;
-}
-.tx-chart .side .plot {
-  min-width: 68px;
-  border: 0;
-}
-.tx-chart .side .word {
-  position: absolute;
-  right: 0;
-  transform: translateY(50%);
-  text-align: right;
-  font-size: max(12px, calc(12px * var(--ts)));
-  line-height: 1.25;
-  color: var(--text2);
-}
-.tx-chart .side .word > * {
-  display: block;
-  white-space: nowrap;
-}
-.tx-chart .side .word b {
-  color: var(--text);
-}
-
-/* where it went */
-.tx-where {
-  padding: 16px 12px 12px;
-}
-.tx-where .tx-ch {
-  padding: 0 8px 8px;
-}
-.tx-cat {
-  position: relative;
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto 104px;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 44px;
-  padding: 2px 10px 2px 7px;
-  border-radius: 10px;
-  margin-bottom: 4px;
-  isolation: isolate;
-  text-align: left;
-}
-.tx-cat .fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--c) 14%, var(--card));
-  z-index: -1;
-}
-.tx-cat .tx-tile {
-  background: color-mix(in srgb, var(--c) 22%, var(--card));
-}
-.tx-cat .cn {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0 10px;
-  min-width: 0;
-}
-.tx-cat b {
-  font-weight: 650;
-}
-.tx-cat small {
-  font-size: max(12px, calc(12.5px * var(--ts)));
-  color: var(--text2);
-}
-.tx-cat .ca {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-.tx-cat .cd {
-  font-size: max(12px, calc(12.5px * var(--ts)));
-  color: var(--text2);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.tx-where .total {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 104px;
-  gap: 12px;
-  padding: 10px 10px 2px 8px;
-  border-top: 1px solid var(--line);
-  margin-top: 8px;
-  font-weight: 650;
-}
-.tx-where .total b {
-  font-weight: 750;
-  font-variant-numeric: tabular-nums;
-}
-@container tx (max-width: 1000px) {
-  .tx-cat {
-    grid-template-columns: 30px minmax(0, 1fr) auto;
-    gap: 0 10px;
-  }
-  .tx-cat .tx-tile,
-  .tx-cat .cn {
-    grid-row: 1 / 3;
-  }
-  .tx-cat .cd {
-    grid-column: 3;
-  }
-  .tx-where .total {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-}
-
-.tx-tile3 {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  align-items: center;
-  align-content: center;
-  padding: 12px 14px;
-}
-/* Never less than what it holds: with a share of the height alone, a tile whose columns went
-   under its figure was cut off. */
-.tx-over .beside .tx-tile3 {
-  flex: 1 0 auto;
-}
-/* A width of their own at the tile's end, so that a month is in the same place in every tile. */
-.tx-tile3 .tx-minis {
-  flex: 0 1 132px;
-  margin-left: auto;
-}
-.tx-tile3 .tl > span:last-child {
-  flex: 1;
-  min-width: 0;
-}
-.tx-tile3 .tl {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  border-radius: 8px;
-  min-width: 0;
-  text-align: left;
-}
-.tx-tile3 small {
-  display: block;
-  font-size: max(12px, calc(13px * var(--ts)));
-  color: var(--text2);
-  font-weight: 550;
-}
-.tx-tile3 b {
-  display: block;
-  font-size: max(12px, calc(20px * var(--ts)));
-  white-space: nowrap;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
 }
 .tx-minis {
   display: grid;
@@ -937,35 +520,6 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 }
 .tx-minis.initials .m::after {
   content: attr(data-initial);
-}
-.tx-soon {
-  padding: 16px 12px 10px;
-}
-.tx-soon .tx-ch {
-  padding: 0 8px;
-}
-.tx-soon .seen {
-  padding: 0 8px 4px;
-  margin-top: -2px;
-}
-.tx-tick {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border: 1.5px solid var(--ctl);
-}
-.tx-tick.ok {
-  border: 0;
-  background: var(--tint);
-  color: var(--at);
-}
-.tx-tick svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 2.4;
 }
 
 /* two panes */
@@ -1159,13 +713,6 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 /* While selecting by touch every box shows. */
 .selecting .tx-row .chk input {
   opacity: 1;
-}
-.tx-listpane .countline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-right: 8px;
 }
 .tx-row .hit {
   display: flex;
@@ -1376,28 +923,6 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
   margin-bottom: 6px;
-}
-.tx-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 8px;
-}
-.tx-facts > div {
-  background: var(--soft);
-  border-radius: 10px;
-  padding: 8px 12px;
-}
-.tx-facts dt {
-  font-size: max(12px, calc(12.5px * var(--ts)));
-  color: var(--text2);
-}
-.tx-facts dd small {
-  font-weight: 450;
-  color: var(--text2);
-}
-.tx-facts dd {
-  font-weight: 600;
-  font-size: max(12px, calc(14px * var(--ts)));
 }
 .tx-detail > textarea {
   flex: none;
@@ -2194,25 +1719,12 @@ body.is-phone .tx-tools .gear {
   order: 4;
   margin-left: auto;
 }
-body.is-phone .tx-card,
 body.is-phone .tx-blank,
 body.is-phone .tx-listpane,
 body.is-phone .tx-note,
 body.is-phone .tx-strip,
 body.is-phone .tx-failed {
   border-radius: 18px;
-}
-body.is-phone .tx-card {
-  padding: 16px;
-}
-body.is-phone .tx-where {
-  padding: 14px 8px 10px;
-}
-body.is-phone .tx-soon {
-  padding: 14px 8px 8px;
-}
-body.is-phone .tx-tile3 {
-  padding: 10px 14px;
 }
 body.is-phone .tx-strip {
   flex-wrap: wrap;
@@ -2228,21 +1740,6 @@ body.is-phone .tx-note .grow {
 }
 body.is-phone .tx-note .btn {
   margin-left: auto;
-}
-body.is-phone .tx-chart .scroll {
-  scrollbar-width: none;
-}
-body.is-phone .tx-chart .scroll::-webkit-scrollbar {
-  display: none;
-}
-body.is-phone .tx-keys {
-  display: none;
-}
-body.is-phone .tx-chart {
-  flex-basis: 240px;
-}
-body.is-phone .tx-chart .cols {
-  padding: 0;
 }
 body.is-phone .tx-listpane.surface {
   display: block;
@@ -2374,13 +1871,11 @@ body.is-phone .tx-who {
   .tx-row:hover,
   .tx-line:hover,
   .tx-mrow:hover,
-  .tx-tile3 .tl:hover,
   .tx-chip:hover,
   .tx-x:hover,
   .tx-key:hover,
   .tx-pick:hover,
   .tx-fold:hover,
-  .tx-cat:hover,
   .tx-cats .tilebtn:hover {
     background: var(--hover);
   }
@@ -2399,34 +1894,22 @@ body.is-phone .tx-who {
   button.tx-pill:hover {
     background: color-mix(in srgb, var(--c, var(--cat-grey)) 26%, var(--card));
   }
-  .tx-chart .col:not(.on, [aria-disabled]):hover .stack {
-    opacity: 0.86;
-  }
 }
 
 /* Words so large that a line holds few of them: things stack, and pictures of faces go. */
 :root[data-large] .faces,
-:root[data-large] :is(.tx-row, .tx-mrow, .tx-line) .tx-face,
-:root[data-large] .tx-cat .tx-tile {
+:root[data-large] :is(.tx-row, .tx-mrow, .tx-line) .tx-face {
   display: none;
 }
-:root[data-large] :is(.tx-strip, .tx-note, .tx-day, .tx-fold, .countline, .tx-line) {
+:root[data-large] :is(.tx-strip, .tx-note, .tx-day, .tx-fold, .tx-line) {
   flex-wrap: wrap;
 }
 :root[data-large] :is(.tx-strip, .tx-note) .grow {
   flex: 1 1 100%;
 }
-:root[data-large] .tx-cat,
-:root[data-large] .tx-where .total,
 :root[data-large] .tx-who .chips,
-:root[data-large] .tx-picks,
-:root[data-large] .tx-facts {
+:root[data-large] .tx-picks {
   grid-template-columns: minmax(0, 1fr);
-}
-:root[data-large] .tx-cat :is(.cn, .ca, .cd) {
-  grid-area: auto;
-  grid-column: 1;
-  text-align: left;
 }
 :root[data-large] .tx-who .pay {
   grid-template-columns: minmax(0, 1fr) auto;
@@ -2460,7 +1943,7 @@ body.is-phone .tx-who {
 :root[data-large] .tx-row .catname {
   display: inline;
 }
-:root[data-large] .tx-row > .tx-amt {
+:root[data-large] .tx-row > :is(.tx-amt, .tx-money) {
   grid-column: -2;
   text-align: left;
   padding-bottom: 6px;
@@ -2530,15 +2013,6 @@ body.is-phone .tx-who {
   body:not(.is-phone) .head:has(.tx-tools) {
     column-gap: 8px;
   }
-  .tx-main {
-    padding: 10px 16px 8px;
-  }
-  .tx-main .tx-figure {
-    font-size: max(12px, calc(26px * var(--ts)));
-  }
-  .tx-chart {
-    flex-basis: 150px;
-  }
 }
 
 /* Over a phone's page the button is round, to cover as little as it can. */
@@ -2556,47 +2030,11 @@ body.is-phone:has(.tx) .fab span {
 }
 
 @media (pointer: coarse) {
-  .tx-places.seg button,
-  .tx-period .seg button {
+  .tx-places.seg button {
     min-height: 44px;
   }
 }
 
-/* balances: one day, a figure and lists */
-.tx-bal {
-  display: grid;
-  grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr);
-  gap: 48px;
-  align-items: start;
-  max-width: 1080px;
-  margin: 0 auto;
-  padding-top: 8px;
-}
-.tx .tx-bal section {
-  margin-top: 0;
-}
-.tx-net {
-  position: sticky;
-  top: 8px;
-  min-width: 0;
-}
-.tx-when {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 28px;
-}
-.tx-when .field {
-  width: auto;
-  flex: 1 1 10.5em;
-  max-width: 13em;
-  /* Its words set the least, which `em` cannot: Android draws them larger. */
-  min-width: min-content;
-  min-height: 44px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
 .ibtn.boxed {
   width: 44px;
   height: 44px;
@@ -2610,184 +2048,7 @@ body.is-phone:has(.tx) .fab span {
   color: var(--ctl);
   cursor: default;
 }
-.tx-when .today {
-  min-height: 44px;
-  background: var(--card);
-  box-shadow: var(--shadow-s);
-}
-.tx-when .today[aria-pressed="true"] {
-  background: var(--sel);
-}
-.tx-netbox {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.tx-netbox h2 {
-  font-size: max(12px, calc(16px * var(--ts)));
-  font-weight: 600;
-  color: var(--text2);
-}
-.tx-netfig {
-  font-size: max(12px, calc(56px * var(--ts)));
-  font-weight: 700;
-  line-height: 1.08;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.tx-netfig.unknown {
-  color: var(--text2);
-  font-size: max(12px, calc(40px * var(--ts)));
-}
-.tx-netbox .say {
-  font-size: max(12px, calc(17px * var(--ts)));
-  max-width: 34ch;
-}
-.tx-netbox > .sub {
-  max-width: 42ch;
-}
-.tx-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  min-width: 0;
-}
-.tx-bgroup > header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 4px 12px;
-  padding: 0 16px 8px;
-}
-.tx-bgroup h2 {
-  font-size: max(12px, calc(16px * var(--ts)));
-}
-.tx-bgroup > header span {
-  font-size: var(--fs2);
-  color: var(--text2);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.tx-bgroup > .quiet {
-  padding: 8px 16px 0;
-}
-.tx-brows {
-  overflow: hidden;
-}
-.tx-brow {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto 18px;
-  align-items: center;
-  column-gap: 12px;
-  width: 100%;
-  min-height: 68px;
-  padding: 10px 12px 10px 16px;
-  text-align: left;
-}
-.tx-brow + .tx-brow {
-  border-top: 1px solid var(--line);
-}
-.tx-brow:focus-visible {
-  outline-offset: -3px;
-}
-.tx-btile {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  background: var(--tint);
-  color: var(--at);
-}
-.tx-btile.stone {
-  background: var(--chip);
-  color: var(--text2);
-}
-.tx-brow .who {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.tx-brow .who b {
-  display: block;
-  font-weight: 650;
-  line-height: 1.3;
-}
-.tx-brow .who small {
-  display: block;
-  font-size: max(12px, calc(13px * var(--ts)));
-  color: var(--text2);
-}
-.tx-brow .amt {
-  font-size: max(12px, calc(19px * var(--ts)));
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
-}
-.tx-brow .chev {
-  display: flex;
-  color: var(--text2);
-}
-.tx-brow .chev svg,
-.tx-older-row > svg {
-  width: 16px;
-  height: 16px;
-}
-.tx-older-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 52px;
-  padding: 0 12px 0 16px;
-  color: var(--text2);
-  font-weight: 600;
-  text-align: left;
-}
-.tx-older-row .grow {
-  flex: 1;
-}
-.tx-older {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 8px 16px 16px;
-  overflow-y: auto;
-  min-height: 0;
-}
-.tx-older .tx-brows {
-  flex: none;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-@container tx (max-width: 760px) {
-  .tx-bal {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
-    padding-top: 0;
-  }
-  .tx-net {
-    position: static;
-  }
-  .tx-when {
-    gap: 6px;
-    margin-bottom: 16px;
-  }
-  .tx-netfig {
-    font-size: max(12px, calc(44px * var(--ts)));
-  }
-  .tx-brow {
-    grid-template-columns: 36px minmax(0, 1fr) auto;
-  }
-  .tx-brow .chev {
-    display: none;
-  }
-}
 @media (hover: hover) and (pointer: fine) {
-  .tx-brow:hover,
-  .tx-older-row:hover,
   .ibtn.boxed:not([aria-disabled="true"]):hover {
     background: var(--hover);
   }
@@ -2828,137 +2089,8 @@ body.is-phone:has(.tx) .fab span {
   max-height: calc(100vh - 210px);
 }
 
-/* a period's kinds, arrows and days */
-.tx-period {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 20px;
-}
-.tx-period .step {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.tx-period .step b {
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-/* A field is as wide as its words at least, and shares its line only where both have that. */
-.tx-period .dates {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
-  width: 100%;
-  padding: 0 4px;
-}
-.tx-period .dates label {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 130px;
-  min-width: min-content;
-}
-.tx-period .dates .field {
-  width: auto;
-  min-height: 44px;
-  padding: 6px 8px;
-}
-.tx-period .dates .btn,
-.tx-period .dates .err {
-  flex: 1 0 100%;
-}
-.tx-period .dates .btn {
-  min-height: 44px;
-  justify-content: center;
-}
-.tx-period .err:empty {
-  display: none;
-}
-.tx-period + .tx-choices {
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-}
-
-/* the list of one account: what a day closed with, apart from what moved in it */
-.tx-day.tx-withbal {
-  flex-wrap: wrap;
-  align-items: center;
-  padding-top: 8px;
-  padding-bottom: 6px;
-}
-.tx-dleft {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 10px;
-  min-width: 0;
-}
-.tx-dleft small {
-  font-weight: 450;
-}
-.tx-dbal {
-  margin-left: auto;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: baseline;
-  gap: 0 8px;
-  max-width: 100%;
-  white-space: nowrap;
-  background: var(--chip);
-  border-radius: 8px;
-  padding: 2px 10px;
-  color: var(--text);
-}
-.tx-dbal small {
-  font-weight: 550;
-  color: var(--text2);
-}
-@container list (max-width: 400px) {
-  .tx-dleft {
-    flex-direction: column;
-  }
-}
-
 /* large words */
-:root[data-large] .tx-brow {
-  grid-template-columns: minmax(0, 1fr);
-}
-:root[data-large] :is(.tx-btile, .tx-brow .chev) {
-  display: none;
-}
-:root[data-large] .tx-brow .amt {
-  text-align: left;
-}
-:root[data-large] .tx-period .dates label {
-  flex-basis: 100%;
-}
 
-.tx-analysis > .tx-period .step b {
-  min-width: 13em;
-  font-size: max(12px, calc(17px * var(--ts)));
-}
-.tx-analysis > .tx-period .dates {
-  width: auto;
-  max-width: 100%;
-  padding: 0;
-}
-.tx-analysis > .tx-period .dates label {
-  flex: 0 1 190px;
-}
-.tx-analysis > .tx-period .dates .btn,
-.tx-analysis > .tx-period .dates .err {
-  flex: 0 0 auto;
-}
-.tx-analysis > .tx-period .dates .err:not(:empty) {
-  flex-basis: 100%;
-}
-.tx-period .kind {
-  min-height: 44px;
-  background: var(--card);
-  box-shadow: var(--shadow-s);
-}
 .tx-sheet {
   padding: 0 28px;
   min-width: 0;
@@ -2987,7 +2119,8 @@ body.is-phone:has(.tx) .fab span {
 }
 .tx-figures dl {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* What was spent is the largest of the four. */
+  grid-template-columns: minmax(0, 1.35fr) repeat(3, minmax(0, 1fr));
   gap: 16px 0;
 }
 .tx-figures dl > div {
@@ -3018,9 +2151,6 @@ body.is-phone:has(.tx) .fab span {
   font-size: max(12px, calc(13px * var(--ts)));
   color: var(--text2);
   line-height: 1.35;
-}
-.tx-figures .split-said {
-  margin-top: 18px;
 }
 /* Too narrow for two in a row: one under the other. */
 @container (max-width: 320px) {
@@ -3330,28 +2460,6 @@ body.is-phone:has(.tx) .fab span {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-body.is-phone .tx-analysis > .tx-period {
-  gap: 8px;
-}
-body.is-phone .tx-analysis > .tx-period .step {
-  flex: 1 1 240px;
-  justify-content: flex-end;
-}
-body.is-phone .tx-analysis > .tx-period .step b {
-  flex: 1;
-  min-width: 0;
-  font-size: max(12px, calc(15px * var(--ts)));
-}
-body.is-phone .tx-analysis > .tx-period .dates {
-  width: 100%;
-}
-body.is-phone .tx-analysis > .tx-period .dates label {
-  flex: 1 1 130px;
-}
-body.is-phone .tx-analysis > .tx-period .dates .btn,
-body.is-phone .tx-analysis > .tx-period .dates .err {
-  flex: 1 0 100%;
-}
 @media (hover: hover) and (pointer: fine) {
   .tx-crow:hover,
   .tx-prow:hover {
@@ -3360,10 +2468,6 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
 }
 :root[data-large] .tx-figures dl {
   grid-template-columns: minmax(0, 1fr);
-}
-:root[data-large] body.is-phone .tx-analysis > .tx-period .dates label,
-:root[data-large] .tx-analysis > .tx-period .dates label {
-  flex-basis: 100%;
 }
 :root[data-large] .tx-figures dl > div:nth-child(n) {
   padding: 0;
@@ -3386,165 +2490,6 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
 }
 :root[data-large] .tx-crow .spark {
   max-width: 160px;
-}
-
-/* Every account under the chart: one grid, so that the small lines start and end together. */
-.tx-accounts {
-  container-type: inline-size;
-}
-.tx-accounts .rows {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 96px auto auto;
-  column-gap: 12px;
-}
-.tx-accounts h3 {
-  grid-column: 1 / -1;
-  padding: 14px 6px 4px;
-  font-size: max(12px, calc(13px * var(--ts)));
-  font-weight: 600;
-  color: var(--text2);
-}
-.tx-account {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-  min-height: 52px;
-  padding: 6px;
-  border-radius: 10px;
-  text-align: left;
-  --c: var(--money-in);
-}
-.tx-account.card,
-.tx-account.loan {
-  --c: var(--text2);
-}
-/* The one the chart draws: ringed, so that it is not told by colour alone. */
-.tx-account[aria-current] {
-  background: var(--sel);
-  box-shadow: inset 0 0 0 2px var(--text);
-}
-.tx-account .cn {
-  line-height: 1.3;
-  /* Not `anywhere`, which lets a column be so narrow that every word breaks. */
-  overflow-wrap: break-word;
-}
-.tx-account .cn b {
-  font-weight: 600;
-}
-.tx-account.net .cn b,
-.tx-account.net .ca b {
-  font-weight: 800;
-  font-size: max(12px, calc(17px * var(--ts)));
-}
-.tx-account small {
-  font-size: max(12px, calc(12.5px * var(--ts)));
-  color: var(--text2);
-}
-.tx-account .spark {
-  width: 100%;
-  height: 28px;
-  stroke: none;
-  overflow: visible;
-}
-.tx-account .spark path {
-  fill: none;
-  stroke: var(--c);
-  stroke-width: 2;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-.tx-account .spark path.dash {
-  stroke-dasharray: 3 3;
-}
-.tx-account .spark path.end {
-  stroke-width: 6;
-  stroke-linecap: round;
-}
-.tx-account .ca {
-  text-align: right;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.tx-account .ca b,
-.tx-account .ca small {
-  display: block;
-}
-.tx-account .cd {
-  text-align: right;
-  font-size: max(12px, calc(12.5px * var(--ts)));
-  color: var(--text2);
-  font-variant-numeric: tabular-nums;
-}
-/* Narrow: name and amount, then the line and the change. */
-@container (max-width: 520px) {
-  .tx-accounts .rows {
-    grid-template-columns: 36px minmax(min-content, 1fr) auto;
-  }
-  .tx-account {
-    row-gap: 4px;
-  }
-  .tx-account .tx-btile {
-    grid-column: 1;
-    grid-row: 1 / 3;
-  }
-  .tx-account .cn {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .tx-account .ca {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .tx-account .spark {
-    grid-column: 2;
-    grid-row: 2;
-    max-width: 160px;
-  }
-  .tx-account .cd {
-    grid-column: 3;
-    grid-row: 2;
-  }
-}
-@media (hover: hover) and (pointer: fine) {
-  .tx-account:not([aria-current]):hover {
-    background: var(--hover);
-  }
-}
-:root[data-large] .tx-accounts .rows {
-  grid-template-columns: minmax(0, 1fr);
-}
-:root[data-large] .tx-account :is(.cn, .spark, .ca, .cd) {
-  grid-area: auto;
-  grid-column: 1;
-  text-align: left;
-}
-:root[data-large] .tx-account .ca {
-  white-space: normal;
-}
-/* Stacked, a row is told from the next by the room between them. */
-:root[data-large] .tx-account {
-  padding-block: 14px;
-}
-:root[data-large] .tx-account .spark {
-  max-width: 160px;
-}
-
-/* A `small` element is drawn smaller than its line unless told. */
-.tx-dleft small,
-.tx-dbal small {
-  font-size: max(12px, calc(13px * var(--ts)));
-}
-.tx-when .err {
-  flex-basis: 100%;
-}
-/* With large words the field takes its own line, so that no arrow is left alone beside it. */
-:root[data-large] .tx-when .field {
-  order: -1;
-  flex-basis: 100%;
-}
-.tx-when .err:empty {
-  display: none;
 }
 
 /* A column below nothing hangs from the line for it, hollow: not by colour alone. */

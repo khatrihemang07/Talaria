@@ -1,27 +1,22 @@
-<!-- Every transaction, by day, with the one chosen beside it where there is room. -->
+<!-- Every transaction, by day and without a break, with the one opened beside it. In
+     Transactions, and on an account's own page. -->
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
-  import type { MoneyData } from './adapter';
+  import { listKey, type MoneyData } from './adapter';
   import Detail from './Detail.svelte';
   import Face from './Face.svelte';
   import Filters from './Filters.svelte';
-  import { balanceSaid, besideSaid, dayName, plural, rupees } from './format';
+  import { dayName, plural, rupees } from './format';
   import { useApp } from '../../shell/store.svelte';
-  import { INTO_LIST, type Other, SELECTED, showPayee } from './go';
+  import { INTO_LIST, openAccount, type Other, SELECTED, showPayee } from './go';
+  import MonthBar from './MonthBar.svelte';
   import Picker from './Picker.svelte';
   import { reading } from './reading.svelte';
   import Row from './Row.svelte';
-  import type {
-    MoneyBalances,
-    MoneyDay,
-    MoneyList,
-    MoneyOverview,
-    MoneyRow,
-    MoneyTransaction,
-  } from './types';
+  import type { MoneyDay, MoneyList, MoneyRow, MoneyTransaction } from './types';
   import { EVERYTHING, listInput, type View } from './view';
 
   let { host, view, wide }: { host: ScreenHost; view: View; wide: boolean } = $props();
@@ -34,68 +29,31 @@
   const data = $derived(host.data<MoneyData>());
   const categories = $derived(data.overview?.categories ?? []);
   const list = $derived(data.list);
-  const stale = $derived(
-    data.asked !== JSON.stringify(listInput(view, data.overview?.month?.month)),
-  );
-
-  /** The year is said wherever days of more than one month may be listed: of the rows that are
-      here, which are not yet those of a choice just made. */
-  const years = $derived.by(() => {
-    const asked = JSON.parse(data.asked || '{}') as { month?: string };
-    return !asked.month;
-  });
-
-  // The list of one whole month, with nothing else filtered or searched, has that month's sum,
-  // which the engine tells apart from what was spent.
-  const whole = $derived.by(() => {
-    const asked = JSON.parse(data.asked || '{}') as { month?: string };
-    return Object.keys(asked).join() === 'month' ? (asked.month ?? null) : null;
-  });
-  const onOverview = $derived(whole === data.overview?.month?.month ? data.overview?.month : null);
-  const another = reading<MoneyOverview>(
-    () => (whole && !onOverview ? whole : null),
-    () => host.data(),
-    (month) => host.query('overview', { month }),
-  );
-  const apart = $derived.by(() => {
-    const month = onOverview ?? another.value?.month;
-    return list && month && month.month === whole ? besideSaid(list.out, month, categories) : '';
-  });
-
-  // A card that shares its bill has no balance of its own, which is said rather than left out.
-  const lone = $derived.by(() => {
-    if (!view.account || view.search || view.category || view.direction || view.payee) return null;
-    const account = data.overview?.accounts.find((a) => a.id === view.account);
-    const day = list?.days[0]?.date;
-    if (account?.kind !== 'card' || !day || list!.days.some((d) => d.balance)) return null;
-    return JSON.stringify({ account: account.id, day });
-  });
-  const billed = reading<MoneyBalances>(
-    () => lone,
-    () => host.data(),
-    (key) => host.query('balances', { day: JSON.parse(key).day }),
-  );
-  const shared = $derived(
-    !!billed.value &&
-      [...billed.value.cards, ...billed.value.old].some(
-        (l) => l.accounts.length > 1 && l.accounts.some((a) => a.id === view.account),
-      ),
+  const stale = $derived(data.asked !== listKey(view));
+  /** On an account's page the list is a box of its own, of a fitting height. */
+  const inpage = $derived(view.place === 'accounts' && !host.phone);
+  /** It scrolls by itself; else it is part of a page that does. */
+  const own = $derived(!host.phone && (wide || inpage));
+  /** The one account or group listed, where anything is. */
+  const account = $derived(listInput(view).account);
+  const alone = $derived(
+    view.place === 'accounts' && !data.overview?.groups?.some((g) => g.id === view.open),
   );
 
   // Nothing listed for an account may be because it has nothing at all, which is asked.
   const empty = $derived(
-    view.account && !view.category && !view.direction && !view.payee && !view.search && list && !list.days.length
-      ? view.account
+    account && !view.category && !view.direction && !view.payee && !view.search && !view.tfrom && !view.tto && list && !list.days.length
+      ? account
       : null,
   );
   const ever = reading<MoneyList>(
     () => empty,
     () => host.data(),
-    (account) => host.query('transactions', { account }),
+    (id) => host.query('transactions', { account: id }),
   );
   const none = $derived(
     empty && ever.value?.count === 0
-      ? data.overview?.accounts.find((a) => a.id === empty)?.name
+      ? [...(data.overview?.accounts ?? []), ...(data.overview?.groups ?? [])].find((a) => a.id === empty)?.name
       : undefined,
   );
 
@@ -103,6 +61,18 @@
   let section = $state<HTMLElement>();
   $effect(() => {
     if (!host.draft(INTO_LIST) || !list || stale || host.covered) return;
+    // A payment pressed elsewhere may be pages below the first of its month.
+    const wanted = host.draft(SELECTED);
+    if (wanted && (view.at || list.days.some((d) => d.rows.some((r) => r.id === wanted)))) {
+      untrack(() => {
+        host.setDraft(INTO_LIST, undefined);
+        left = false;
+        paged = null;
+        const date = view.at ? `${view.at}-01` : list.days.at(-1)!.date;
+        sought = { id: wanted, date, keys: true };
+      });
+      return;
+    }
     // After a dialog that is closing has handed the focus back.
     setTimeout(() => {
       if (!section?.isConnected) return;
@@ -135,25 +105,36 @@
       entries(day).flatMap((e) => ('row' in e ? [e.row] : unfolded(day.date) ? e.fold : [])),
     ),
   );
-  /** A payment pressed in the pane, awaited in the list, and whether by the keyboard. */
+  /** A payment pressed in the panel, awaited in the list, and whether by the keyboard. */
   let sought = $state.raw<(Other & { keys: boolean }) | null>(null);
-  const selected = $derived.by(() => {
-    const wanted = host.draft(SELECTED);
-    if (wanted && (wanted === sought?.id || shown.some((r) => r.id === wanted))) return wanted;
-    return (shown.find((r) => r.way === 'out') ?? shown[0])?.id ?? null;
+  /** The payment open in the panel. Nothing is until a row is pressed. */
+  const opened = $derived.by(() => {
+    const wanted = wide ? host.draft(SELECTED) : undefined;
+    return wanted && (wanted === sought?.id || shown.some((r) => r.id === wanted)) ? wanted : null;
   });
+  /** Where the keyboard was last among the rows. */
+  let cursor = $state<string>();
+  const current = $derived(
+    [cursor, opened].find((id) => shown.some((r) => r.id === id)) ??
+      (shown.find((r) => r.way === 'out') ?? shown[0])?.id,
+  );
+
+  /** The room the list is given: with little of it, a row stacks what it says. */
+  let room = $state(0);
+  const slim = $derived(host.phone || !!opened || (room > 0 && room < 820));
 
   const detail = reading<MoneyTransaction>(
-    () => (wide ? selected : null),
+    () => opened,
     () => host.data(),
     (id) => host.query('transaction', { id }),
   );
-  // The last one stays while the next is read, so the pane never blinks.
+  // The last one stays while the next is read, so the panel never blinks.
   let kept = $state.raw<MoneyTransaction>();
   $effect(() => {
-    if (detail.value) kept = detail.value;
+    if (!opened) kept = undefined;
+    else if (detail.value) kept = detail.value;
   });
-  const t = $derived(selected && kept && (detail.value ?? (shown.some((r) => r.id === kept!.row.id) ? kept : undefined)));
+  const t = $derived(opened && kept && (detail.value ?? (shown.some((r) => r.id === kept!.row.id) ? kept : undefined)));
 
   const checked = new SvelteSet<string>();
   // What is no longer listed is no longer ticked.
@@ -174,27 +155,145 @@
     if (selecting) return untrack(() => host.wayBack(done));
   });
 
-  /** The next page is asked for as the end comes near. */
+  let lscroll = $state<HTMLElement>();
+  let bar = $state<HTMLElement>();
+  let barHeight = $state(0);
+  const scroller = () => (own ? lscroll : document.getElementById('scroll'));
+  const rowOf = (id: string) => section?.querySelector<HTMLElement>(`[data-key="money:${id}"]`);
+  const blockOf = (date: string) => lscroll?.querySelector<HTMLElement>(`[data-day^="${date}"]`);
+
+  /** The next page is asked for as the end comes near, newer days as the top does. */
   const next = $derived(list?.next ?? null);
-  const nearEnd = (after: string | null) => (node: Element) => {
-    if (!after || typeof IntersectionObserver === 'undefined') return;
+  const prev = $derived(list?.prev ?? null);
+  const near = (page: string | null, ask: () => void) => (node: Element) => {
+    if (!page || typeof IntersectionObserver === 'undefined') return;
     let asked = false;
     const watch = new IntersectionObserver(
       (seen) => {
         if (asked || host.off || !seen.some((s) => s.isIntersecting)) return;
         asked = true;
-        host.showMore();
+        ask();
       },
-      { rootMargin: '600px' },
+      { root: own ? lscroll : null, rootMargin: '600px' },
     );
     watch.observe(node);
     return () => watch.disconnect();
   };
+  const newer = () => host.setView({ up: (view.up ?? 0) + 1 }, { keepPages: true });
 
-  let pane = $state<HTMLElement>();
-  const select = (row: MoneyRow) => {
-    if (wide) host.setDraft(SELECTED, row.id);
-  };
+  /** The topmost day in view, found among the days' boxes in a few steps. */
+  let topDay = $state<string>();
+  function look() {
+    const box = scroller();
+    const blocks = lscroll?.querySelectorAll<HTMLElement>('[data-day]');
+    if (!box?.scrollTop || !blocks?.length) return void (topDay = undefined);
+    const line = Math.max(box.getBoundingClientRect().top, bar?.getBoundingClientRect().bottom ?? 0) + 1;
+    let low = 0;
+    let high = blocks.length - 1;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (blocks[mid]!.getBoundingClientRect().bottom > line) high = mid;
+      else low = mid + 1;
+    }
+    topDay = blocks[low]!.dataset.day;
+  }
+  $effect(() => {
+    const box = own ? lscroll : document.getElementById('scroll');
+    if (!box) return;
+    let frame = 0;
+    const scrolled = () => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        look();
+      });
+    };
+    box.addEventListener('scroll', scrolled, { passive: true });
+    return () => {
+      box.removeEventListener('scroll', scrolled);
+      cancelAnimationFrame(frame);
+    };
+  });
+  const month = $derived(
+    (list?.days.find((d) => d.date === topDay) ?? list?.days[0])?.date.slice(0, 7),
+  );
+
+  /** A month asked for and not yet listed: the page goes to its start once it is. */
+  let jumped = false;
+  function showMonth(to: string) {
+    const first = list!.days.find((d) => d.date.startsWith(to));
+    const newest = to === list!.months[0]?.month;
+    if (newest && view.at) host.setView({ at: undefined, up: undefined });
+    // Its newest day is here where something newer is, or nothing newer is left out.
+    else if (first && (first !== list!.days[0] || !prev || (view.at === to && !view.up))) {
+      topDay = first.date;
+      blockOf(first.date)?.scrollIntoView?.({ block: 'start' });
+      return;
+    } else host.setView({ at: to, up: undefined });
+    jumped = true;
+  }
+
+  // Another list starts at its top. Newer days put above must not move what is in view.
+  let listed: string | undefined;
+  let anchor: { date: string; top: number } | null = null;
+  $effect.pre(() => {
+    void list;
+    untrack(() => {
+      const first = lscroll?.querySelector<HTMLElement>('[data-day]');
+      anchor = first ? { date: first.dataset.day!, top: first.getBoundingClientRect().top } : null;
+    });
+  });
+  $effect(() => {
+    const asked = data.asked;
+    const days = list?.days;
+    untrack(() => {
+      const box = scroller();
+      if (asked !== listed) {
+        listed = asked;
+        topDay = undefined;
+        // A month jumped to starts at its first day, with the way to newer days above it: that
+        // day then stays put as they come.
+        const first = view.at ? blockOf(view.at) : null;
+        if (own && lscroll) {
+          lscroll.scrollTop = 0;
+          if (first) lscroll.scrollTop += first.getBoundingClientRect().top - lscroll.getBoundingClientRect().top;
+        } else if (jumped) first?.scrollIntoView?.({ block: 'start' });
+        jumped = false;
+        return;
+      }
+      const was = anchor && blockOf(anchor.date);
+      if (box && was && days?.[0] && days[0].date > anchor!.date)
+        box.scrollTop += was.getBoundingClientRect().top - anchor!.top;
+    });
+  });
+
+  /** The rows change height as the panel comes and goes: this one stays where it is. */
+  async function hold(id: string, change: () => void) {
+    const was = rowOf(id)?.getBoundingClientRect().top;
+    change();
+    await tick();
+    const box = scroller();
+    const now = rowOf(id)?.getBoundingClientRect().top;
+    if (box && was !== undefined && now !== undefined && now !== was) box.scrollTop += now - was;
+  }
+  async function close() {
+    const id = opened;
+    if (!id) return;
+    await hold(id, () => host.setDraft(SELECTED, undefined));
+    rowOf(id)?.querySelector<HTMLElement>('.hit')?.focus({ preventScroll: true });
+  }
+  // Back closes the panel.
+  const paneled = $derived(!!opened);
+  $effect(() => {
+    if (paneled) return untrack(() => host.wayBack(() => void close()));
+  });
+
+  /** A press focuses the row before it counts, which must not open it. */
+  let pointed = false;
+  /** With the panel open, it follows the keyboard. */
+  function focused(row: MoneyRow) {
+    cursor = row.id;
+    if (!pointed && opened && opened !== row.id) host.setDraft(SELECTED, row.id);
+  }
   // The button goes with the empty list: the search box takes the keyboard.
   function everything() {
     document.getElementById('tx-search')?.focus({ preventScroll: true });
@@ -206,8 +305,10 @@
   }
   function open(row: MoneyRow) {
     if (selecting) return void check(row, !checked.has(row.id));
-    if (wide) return select(row);
-    host.open(row.id, { keys: () => shown.map((r) => r.id) });
+    if (!wide) return host.open(row.id, { keys: () => shown.map((r) => r.id) });
+    if (opened === row.id) return void close();
+    cursor = row.id;
+    void hold(row.id, () => host.setDraft(SELECTED, row.id));
   }
   async function change(row: MoneyRow, anchor: HTMLElement) {
     const full = (await host.query('transaction', { id: row.id })) as MoneyTransaction;
@@ -245,8 +346,15 @@
   const dayOf = (id: string) => list?.days.find((day) => day.rows.some((r) => r.id === id));
   function go(to: Other, keys = false) {
     if (!dayOf(to.id)) {
-      const account = to.card && data.overview?.accounts.find((a) => a.name === to.card)?.id;
-      host.setView({ ...EVERYTHING, tmonth: to.date.slice(0, 7), ...(account && { account }) });
+      const at = to.date.slice(0, 7);
+      // A card's side is listed only in the card's own list.
+      if (to.card && view.place === 'accounts' && to.card !== view.open) {
+        openAccount(host, to.card);
+        host.setView({ at });
+      } else {
+        const card = to.card && view.place !== 'accounts' ? { account: to.card } : {};
+        host.setView({ ...EVERYTHING, at, ...card });
+      }
     }
     left = false;
     paged = null;
@@ -276,7 +384,7 @@
     sought = null;
     if (left) return;
     void tick().then(() => {
-      const row = section?.querySelector(`[data-key="money:${to.id}"]`);
+      const row = rowOf(to.id);
       if (to.keys) row?.querySelector<HTMLElement>('.hit')?.focus({ preventScroll: true });
       row?.scrollIntoView?.({ block: 'center' });
     });
@@ -291,36 +399,47 @@
     } else if (e.key === 'c' && row && !host.off && (row.way === 'out' || row.way === 'refund') && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
       void change(row, e.target as HTMLElement);
-    } else if (e.key === 'Enter' && row && wide && (e.target as HTMLElement).matches('.hit')) {
-      e.preventDefault();
-      select(row);
-      pane?.querySelector<HTMLElement>('button')?.focus();
     } else if (e.key === 'Escape' && (checked.size || selecting)) {
       e.preventDefault();
       done();
-    }
+    } else escape(e);
   }
-
-  /** The chip of a day: what the one account listed closed with, or for all of them Net balance. */
-  function closed({ balance, net }: MoneyDay) {
-    if (balance) return { word: balance.owed ? 'Owed' : 'Balance', figure: balanceSaid(balance) };
-    if (!net || net.amount === null) return null;
-    const word = net.incomplete ? 'Net balance, incomplete' : 'Net balance';
-    return { word, figure: rupees(net.amount) };
+  function escape(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.defaultPrevented || !opened) return;
+    e.preventDefault();
+    void close();
   }
 </script>
 
-<svelte:window onwheel={leave} ontouchstart={leave} onpointerdown={leave} onkeydown={leave} />
+<svelte:window
+  onwheel={leave}
+  ontouchstart={leave}
+  onpointerdowncapture={() => ((pointed = true), leave())}
+  onkeydowncapture={() => ((pointed = false), leave())}
+/>
 
 {#snippet rows(list: MoneyRow[])}
   {#each list as row (row.id)}
-    <Row {row} {categories} selected={wide && row.id === selected} current={row.id === selected} checked={checked.has(row.id)} box={!touch || selecting} off={host.off} {open} {select} {check} {change} />
+    <Row {row} {categories} {slim} {alone} selected={row.id === opened} current={row.id === current} checked={checked.has(row.id)} box={!touch || selecting} off={host.off} {open} {focused} {check} {change} />
   {/each}
 {/snippet}
 
-<div class="tx-split" class:wide class:selecting class:picking={selecting || picked.length > 0}>
+{#snippet heading(day: MoneyDay)}
+  <h3 class="tx-day">
+    <span class="tx-dleft">
+      <span>{dayName(day.date)}</span>
+      {#if day.out > 0}<small>{rupees(day.out)} out</small>{:else if day.out < 0}<small class="in">+{rupees(-day.out)} in</small>{:else if day.moneyIn}<small class="in">+{rupees(day.moneyIn)} in</small>{/if}
+    </span>
+    <!-- Past a bank's last statement it would be the same figure day after day: the panel says it. -->
+    {#if day.net && day.net.amount !== null && !day.net.incomplete}
+      <span class="tx-dnet">Net balance {rupees(day.net.amount)}</span>
+    {/if}
+  </h3>
+{/snippet}
+
+<div class="tx-split list" class:wide class:inpage class:own class:paneled class:selecting class:picking={selecting || picked.length > 0}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <section class="tx-listpane surface" aria-label="Transactions" onkeydown={keys} bind:this={section}>
+  <section class="tx-listpane surface" aria-label="Transactions" onkeydown={keys} bind:this={section} bind:clientWidth={room} style:--barh="{barHeight}px">
     <div class="ltop">
       <div class="tx-search">
         <Icon name="search" />
@@ -329,31 +448,29 @@
           type="search"
           id="tx-search"
           aria-label="Search all transactions"
-          placeholder={host.phone ? 'Search' : 'Search payees, notes and printed text'}
+          placeholder={host.phone || opened ? 'Search' : 'Search payees, notes and printed text'}
           autocomplete="off"
           value={view.search ?? ''}
-          oninput={(e) => host.setView({ search: e.currentTarget.value || undefined })}
+          oninput={(e) => host.setView({ search: e.currentTarget.value || undefined, at: undefined, up: undefined })}
         />
         {#if view.search}
-          <button type="button" class="tx-x" aria-label="Clear search" onclick={() => host.setView({ search: undefined })}><Icon name="close" /></button>
+          <button type="button" class="tx-x" aria-label="Clear search" onclick={() => host.setView({ search: undefined, at: undefined, up: undefined })}><Icon name="close" /></button>
         {/if}
       </div>
       <Filters {host} {view} />
     </div>
-    <div class="lscroll" aria-busy={(!!list && stale && !host.off) || undefined} inert={!!list && stale && !host.off}>
+    {#if list && month && list.months.length && !(stale && host.off)}
+      <div class="tx-monthbar" bind:this={bar} bind:clientHeight={barHeight}>
+        <MonthBar {host} months={list.months} {month} choose={showMonth} select={touch && !selecting ? () => (selecting = true) : null} />
+      </div>
+    {/if}
+    <div class="lscroll" bind:this={lscroll} aria-busy={(!!list && stale && !host.off) || undefined} inert={!!list && stale && !host.off}>
       {#if !list}
         <p class="quiet" role="status">{host.off ? 'That is not in the saved copy.' : 'Reading your transactions'}</p>
       {:else if stale && host.off}
         <p class="quiet" role="status">That is not in the saved copy.</p>
       {:else}
-        <div class="countline">
-          <p class="count" aria-live="polite">
-            {plural(list.count, 'payment')}{apart ? ` · ${apart}` : list.out ? ` · ${rupees(list.out)} out` : ''}{list.moneyIn ? ` · ${rupees(list.moneyIn)} in` : ''}{shared ? ' · no daily balance, as cards share this bill' : ''}
-          </p>
-          {#if touch && !selecting && list.days.length}
-            <button type="button" class="link" onclick={() => (selecting = true)}>Select</button>
-          {/if}
-        </div>
+        <p class="sr" aria-live="polite">{plural(list.count, 'payment')}</p>
         {#if !list.days.length}
           <div class="tx-none">
             {#if none}
@@ -361,50 +478,40 @@
               <p class="sub">None of its statements lists one.</p>
             {:else}
               <b>Nothing matches</b>
-              <p class="sub">{view.search ? 'Try a shorter word, a payee or an amount.' : 'Try another month or remove a filter.'}</p>
+              <p class="sub">{view.search ? 'Try a shorter word, a payee or an amount.' : 'Try other days or remove a filter.'}</p>
             {/if}
             <button type="button" class="btn" onclick={everything}>Show everything</button>
           </div>
         {/if}
+        {#if prev}
+          <div class="more" {@attach near(prev, newer)}><button type="button" class="btn" disabled={host.off} onclick={newer}>Show newer</button></div>
+        {/if}
         {#each list.days as day (day.date)}
-          {@const chip = closed(day)}
-          {#if chip}
-            <!-- What the day closed with, apart from what moved in it. -->
-            <h3 class="tx-day tx-withbal">
-              <span class="tx-dleft">
-                <span>{dayName(day.date, years)}</span>
-                {#if day.out > 0}<small>{rupees(day.out)} out</small>{:else if day.out < 0}<small class="in">+{rupees(-day.out)} in</small>{:else if day.moneyIn}<small class="in">+{rupees(day.moneyIn)} in</small>{/if}
-              </span>
-              <span class="tx-dbal"><small>{chip.word}</small> <b>{chip.figure}</b></span>
-            </h3>
-          {:else}
-            <h3 class="tx-day">
-              <span>{dayName(day.date, years)}</span>
-              {#if day.out > 0}<span>{rupees(day.out)}</span>{:else if day.out < 0}<span class="in">+{rupees(-day.out)}</span>{:else if day.moneyIn}<span class="in">+{rupees(day.moneyIn)}</span>{/if}
-            </h3>
-          {/if}
-          <div class="list">
-            {#each entries(day) as entry ('row' in entry ? entry.row.id : 'fold')}
-              {#if 'row' in entry}
-                {@render rows([entry.row])}
-              {:else}
-                <div class="tx-foldbox">
-                  <button type="button" class="tx-fold" aria-expanded={unfolded(day.date)} onclick={() => unfold(day.date)}>
-                    <span class="faces" aria-hidden="true">
-                      {#each entry.fold.slice(0, 3) as r (r.id)}<Face face={r.face} {categories} category={r.category} size="s" />{/each}
-                    </span>
-                    <span class="grow"><b>{entry.fold.length} small payments</b></span>
-                    <span class="chev"><Icon name={unfolded(day.date) ? 'up' : 'down'} /></span>
-                    <span class="tx-amt">{rupees(entry.fold.reduce((sum, r) => sum + r.amount, 0))}</span>
-                  </button>
-                  {#if unfolded(day.date)}<div class="inner">{@render rows(entry.fold)}</div>{/if}
-                </div>
-              {/if}
-            {/each}
+          <div class="tx-dayblock" data-day={day.date}>
+            {@render heading(day)}
+            <div class="list">
+              {#each entries(day) as entry ('row' in entry ? entry.row.id : 'fold')}
+                {#if 'row' in entry}
+                  {@render rows([entry.row])}
+                {:else}
+                  <div class="tx-foldbox">
+                    <button type="button" class="tx-fold" aria-expanded={unfolded(day.date)} onclick={() => unfold(day.date)}>
+                      <span class="faces" aria-hidden="true">
+                        {#each entry.fold.slice(0, 3) as r (r.id)}<Face face={r.face} {categories} category={r.category} size="s" />{/each}
+                      </span>
+                      <span class="grow"><b>{entry.fold.length} small payments</b></span>
+                      <span class="chev"><Icon name={unfolded(day.date) ? 'up' : 'down'} /></span>
+                      <span class="tx-amt">{rupees(entry.fold.reduce((sum, r) => sum + r.amount, 0))}</span>
+                    </button>
+                    {#if unfolded(day.date)}<div class="inner">{@render rows(entry.fold)}</div>{/if}
+                  </div>
+                {/if}
+              {/each}
+            </div>
           </div>
         {/each}
         {#if next}
-          <div class="more" {@attach nearEnd(next)}><button type="button" class="btn" disabled={host.off} onclick={() => host.showMore()}>Show more</button></div>
+          <div class="more" {@attach near(next, () => host.showMore())}><button type="button" class="btn" disabled={host.off} onclick={() => host.showMore()}>Show more</button></div>
         {/if}
       {/if}
     </div>
@@ -419,12 +526,13 @@
       </div>
     {/if}
   </section>
-  {#if wide}
-    <section class="tx-pane surface" aria-label="Selected payment" bind:this={pane}>
+  {#if opened}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <section class="tx-pane surface" aria-label="Selected payment" onkeydown={escape}>
       {#if t}
-        {#key t.row.id}<Detail {t} {host} {go} all={(id, name) => showPayee(host, id, name)} />{/key}
+        {#key t.row.id}<Detail {t} {host} {go} all={(id, name) => showPayee(host, id, name)} close={() => void close()} />{/key}
       {:else}
-        <p class="sub tx-nodetail">{detail.failed ? 'That is not in the saved copy.' : selected ? 'Reading' : 'No payment selected.'}</p>
+        <p class="sub tx-nodetail">{detail.failed ? 'That is not in the saved copy.' : 'Reading'}</p>
       {/if}
     </section>
   {/if}

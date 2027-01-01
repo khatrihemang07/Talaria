@@ -103,18 +103,18 @@ describe('the row of places', () => {
 
 describe('a date field', () => {
   // A page without layout cannot show what is cut, so the rules themselves are read.
-  const css = readFileSync('src/lib/design/money.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readFileSync('src/lib/design/money-accounts.css', 'utf8').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
   const rule = (selector: string) =>
     [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter((m) => m[1]!.split(',').some((s) => s.trim() === selector))
       .map((m) => m[2]!)
       .join('');
 
-  it('is never narrower than its words, in a period or on Balances', () => {
-    // Tracks that only a field's share of a wide sheet, not its words, set the width of.
-    expect(css).not.toMatch(/\.dates \{[^}]*grid-template-columns/);
-    expect(rule('.tx-period .dates label')).toMatch(/min-width: min-content/);
-    expect(rule('.tx-period .dates .field')).toMatch(/width: auto/);
+  it('is never narrower than its words on Accounts', () => {
     expect(rule('.tx-when .field')).toMatch(/min-width: min-content/);
+    expect(rule('.tx-when .field')).toMatch(/width: auto/);
   });
 });

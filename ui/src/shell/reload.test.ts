@@ -13,10 +13,10 @@ async function start(options: FakeOptions = {}) {
   await app.refresh();
   const money = () => app.data.money as MoneyData;
   /** The month the list in place was asked for. */
-  const month = () => JSON.parse(money()?.asked || '{}').month as string | undefined;
-  const see = async (tmonth: string) => {
-    app.setView('money', { place: 'transactions', tmonth });
-    await vi.waitFor(() => expect(month()).toBe(tmonth));
+  const month = () => JSON.parse(money()?.asked || '[]')[1] as string | undefined;
+  const see = async (at: string) => {
+    app.setView('money', { place: 'transactions', at });
+    await vi.waitFor(() => expect(month()).toBe(at));
   };
   const asked = (from: number) =>
     engine.calls.slice(from).map((c) => {
@@ -64,7 +64,7 @@ describe('answers that come late', () => {
       });
     await rest();
     const second = engine.hold('module_query');
-    app.setView('money', { tmonth: '2026-10' });
+    app.setView('money', { at: '2026-10' });
     await rest();
     first();
     await rest();
@@ -99,7 +99,7 @@ describe('answers that come late', () => {
     });
     await rest();
     const second = engine.hold('module_query');
-    app.setView('money', { tmonth: '2026-10' });
+    app.setView('money', { at: '2026-10' });
     await rest();
     first();
     await rest();
@@ -117,7 +117,7 @@ describe('a view read the Mac does not answer', () => {
     await see('2026-11');
     engine.drop();
     await app.showMore('money');
-    app.setView('money', { tmonth: '2026-10' });
+    app.setView('money', { at: '2026-10' });
     await vi.waitFor(() => expect(app.offline).toBe(true));
     await vi.waitFor(() => expect(month()).toBe('2026-10'));
   });
@@ -129,7 +129,7 @@ describe('a view read the Mac does not answer', () => {
     const old = app.refresh();
     await rest();
     engine.drop();
-    app.setView('money', { tmonth: '2026-10' });
+    app.setView('money', { at: '2026-10' });
     await vi.waitFor(() => expect(app.offline).toBe(true));
     release();
     await old;
@@ -144,7 +144,7 @@ describe('a view read the Mac does not answer', () => {
     await rest();
     // Heard to be silent, as by the change stream.
     app.away = true;
-    app.setView('money', { tmonth: '2026-10' });
+    app.setView('money', { at: '2026-10' });
     await rest();
     release();
     await old;
@@ -178,7 +178,7 @@ describe('what else a whole reading guarantees', () => {
   it('marks a module that fails as broken, and clears that once it works', async () => {
     const { engine, app, month, see } = await start();
     await see('2026-11');
-    engine.refuse('module_query', 'The database is locked.');
+    engine.refuse('module_query', 'The database is locked.', 'internal');
     await app.showMore('money');
     expect(app.broken.money).toBe('The database is locked.');
     expect(app.data.money).toBeUndefined();
@@ -199,7 +199,7 @@ describe('on a phone, a question asked before', () => {
   it('shows the saved copy at once, then the live answer', async () => {
     const { engine, app, month } = await visited();
     const release = engine.hold('module_query');
-    app.setView('money', { tmonth: '2026-10' });
+    app.setView('money', { at: '2026-10' });
     await vi.waitFor(() => expect(month()).toBe('2026-10'));
     expect(app.offline).toBe(false);
     const copy = app.data.money;
@@ -210,7 +210,7 @@ describe('on a phone, a question asked before', () => {
 
   it('keeps the saved copy out once the live answer is in', async () => {
     const { app } = await visited();
-    app.setView('money', { tmonth: '2026-10' });
+    app.setView('money', { at: '2026-10' });
     await vi.waitFor(() => expect(app.data.money).toBeDefined());
     await app.showMore('money');
     const live = app.data.money;
@@ -223,7 +223,7 @@ describe('on a phone, a question asked before', () => {
     await see('2026-10');
     await see('2026-11');
     const release = engine.hold('module_query');
-    app.setView('money', { tmonth: '2026-10' });
+    app.setView('money', { at: '2026-10' });
     await rest();
     expect(month()).toBe('2026-11');
     release();
@@ -237,7 +237,7 @@ describe('a saved copy from before the last change', () => {
   /** Asks for October again with the live answer held, and says what shows meanwhile. */
   async function meanwhile({ engine, app, month }: Awaited<ReturnType<typeof start>>) {
     const release = engine.hold('module_query');
-    app.setView('money', { tmonth: '2026-10' });
+    app.setView('money', { at: '2026-10' });
     await rest();
     const shown = month();
     release();
@@ -283,8 +283,8 @@ describe('a saved copy from before the last change', () => {
     await at.app.quietly('money', 'category_save', PETS);
     const app = new App(createClient(at.engine.transport), registry);
     await app.refresh();
-    const month = () => JSON.parse((app.data.money as MoneyData).asked || '{}').month;
-    app.setView('money', { place: 'transactions', tmonth: '2026-11' });
+    const month = () => JSON.parse((app.data.money as MoneyData).asked || '[]')[1];
+    app.setView('money', { place: 'transactions', at: '2026-11' });
     await vi.waitFor(() => expect(month()).toBe('2026-11'));
     expect(await meanwhile({ ...at, app, month })).toBe('2026-11');
   });
@@ -302,7 +302,7 @@ describe('a saved copy from before the last change', () => {
     const at = await visited();
     await at.app.quietly('money', 'category_save', PETS);
     at.engine.drop();
-    at.app.setView('money', { tmonth: '2026-10' });
+    at.app.setView('money', { at: '2026-10' });
     await vi.waitFor(() => expect(at.month()).toBe('2026-10'));
     expect(at.app.offline).toBe(true);
   });
@@ -402,7 +402,7 @@ describe('a saved copy the phone can judge', () => {
     /** Asks for October again with the live answer held, and says what shows meanwhile. */
     const meanwhile = async () => {
       const release = at.engine.hold('module_query');
-      at.app.setView('money', { tmonth: '2026-10' });
+      at.app.setView('money', { at: '2026-10' });
       await rest();
       const shown = at.month();
       release();
@@ -461,7 +461,7 @@ describe('a saved copy the phone can judge', () => {
   it('known to be old is still shown while the Mac is away', async () => {
     const { engine, app, month } = await money(false);
     engine.drop();
-    app.setView('money', { tmonth: '2026-10' });
+    app.setView('money', { at: '2026-10' });
     await vi.waitFor(() => expect(month()).toBe('2026-10'));
     expect(app.offline).toBe(true);
   });
@@ -490,7 +490,7 @@ describe('a whole reading that fails after a later view read got through', () =>
     const old = app.refresh();
     await rest();
     const answer = engine.hold('module_query');
-    app.setView('money', { tmonth: '2026-10' });
+    app.setView('money', { at: '2026-10' });
     await rest();
     engine.refuse('modules_list', 'Could not reach your Mac.', 'unreachable');
     release();

@@ -1,1 +1,318 @@
 /* Transactions: list. */
+
+/* The page's own split keeps one column until a payment is opened. */
+.tx-split.list.wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.tx-split.list.wide.paneled {
+  grid-template-columns: minmax(0, 1fr) min(400px, 50%);
+}
+.tx-split.list .tx-pane {
+  animation: tx-panel 220ms var(--ease);
+}
+@keyframes tx-panel {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+}
+/* The list keeps what is in view in place itself, which the browser must not also do. */
+.tx-split.list .lscroll {
+  overflow-anchor: none;
+  /* The rows' words for a screen reader are placed, and must be cut with their rows: let out,
+     they make the page scroll. */
+  position: relative;
+}
+/* On an account's page the list is a box of a fitting height, with a scroll of its own. */
+.tx-split.list.inpage {
+  display: flex;
+  flex-direction: column;
+  height: min(620px, 80vh);
+}
+.tx-split.list.inpage.wide {
+  display: grid;
+  flex: none;
+}
+.tx-split.inpage .tx-listpane {
+  flex: 1;
+  min-height: 0;
+}
+
+/* search and chips: one row where there is room */
+.tx-listpane .ltop {
+  position: relative;
+}
+/* One row wherever it fits, also beside the panel: a taller head would push the rows down. */
+body:not(.is-phone) .tx-listpane .ltop {
+  column-gap: 8px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+body:not(.is-phone) .tx-listpane .tx-search {
+  flex: 1 1 170px;
+}
+.tx-datespop {
+  position: absolute;
+  z-index: 6;
+  top: 100%;
+  left: 12px;
+  right: 12px;
+  max-width: 420px;
+  margin-left: auto;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--modal);
+  box-shadow: var(--shadow);
+}
+body.is-phone .tx-datespop {
+  position: static;
+  max-width: none;
+  margin: 0;
+  background: var(--card);
+  box-shadow: var(--shadow-s);
+}
+.tx-choices .nav.under {
+  padding-left: 34px;
+}
+
+/* the month of the days in view */
+.tx-month {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.tx-monthname {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: max(12px, calc(16px * var(--ts)));
+  font-weight: 700;
+}
+.tx-monthname svg {
+  width: 14px;
+  height: 14px;
+}
+.tx-month .ibtn[aria-disabled="true"] {
+  opacity: 0.4;
+}
+.tx-monthsum {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 4px 20px;
+  margin-left: auto;
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+.tx-monthsum b {
+  color: var(--text);
+  font-weight: 650;
+}
+.tx-monthsum .in,
+.tx-monthsum .in b {
+  color: var(--money-in-text);
+}
+/* Where the page scrolls, the month stays at its head, and days stick beneath it. */
+.tx-split.list:not(.own) .tx-monthbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--card);
+}
+body.is-phone .tx-split.list .tx-monthbar {
+  background: var(--page);
+}
+body.is-phone .tx-month {
+  padding: 8px 0;
+  border: 0;
+}
+.tx-split.list:not(.own) .tx-day {
+  top: var(--barh, 0px);
+}
+.tx-split.list:not(.own) .tx-dayblock {
+  scroll-margin-top: var(--barh, 0px);
+}
+
+.tx-months .nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 35% auto;
+  align-items: center;
+  gap: 12px;
+}
+.tx-months .bar {
+  height: 6px;
+}
+.tx-months .bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.tx-months + .sub {
+  padding: 8px 12px 2px;
+}
+
+/* a day: what moved, and what Net balance was at its end */
+.tx-day {
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.tx-dleft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  min-width: 0;
+}
+.tx-dleft small,
+.tx-dnet {
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 450;
+}
+.tx-dnet {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* a row with room: the account and what it held, in a column of their own */
+:root:not([data-large]) .tx-row.full {
+  grid-template-columns: minmax(0, 1fr) calc(190px * var(--ts)) calc(170px * var(--ts)) minmax(
+      96px,
+      auto
+    );
+}
+:root:not([data-large]) .tx-row.full.boxed {
+  grid-template-columns: 28px minmax(0, 1fr) calc(190px * var(--ts)) calc(170px * var(--ts)) minmax(
+      96px,
+      auto
+    );
+}
+.tx-acct,
+.tx-money {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.tx-acct {
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+.tx-money {
+  align-items: flex-end;
+}
+.tx-acct small,
+.tx-held {
+  font-size: max(12px, calc(12.5px * var(--ts)));
+  color: var(--text2);
+  white-space: nowrap;
+}
+:root[data-large] .tx-money {
+  align-items: flex-start;
+}
+:root[data-large] .tx-acct small,
+:root[data-large] .tx-held {
+  white-space: normal;
+}
+
+/* a payment in the panel: one block, then lines */
+.tx-dtop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tx-dwho {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+/* As running words, so that the pencil comes right after the last of a long name. */
+.tx-dtop .tx-name {
+  display: block;
+  margin-top: 0;
+  text-align: left;
+}
+.tx-dtop .tx-name h3 {
+  display: inline;
+  padding-left: 0;
+  font-size: max(12px, calc(17px * var(--ts)));
+}
+.tx-dtop .tx-name .ibtn {
+  display: inline-grid;
+  vertical-align: middle;
+  width: 26px;
+  min-width: 0;
+  height: 26px;
+  padding: 0;
+}
+.tx-dtop .tx-name .field {
+  text-align: left;
+}
+.tx-dtop .tx-dfig {
+  align-self: center;
+  margin: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: max(12px, calc(21px * var(--ts)));
+}
+:root[data-large] .tx-dtop {
+  flex-wrap: wrap;
+}
+.tx-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 2px 12px;
+  min-height: 36px;
+  border-top: 1px solid var(--line);
+}
+.tx-facts > div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.tx-facts dt {
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+}
+.tx-facts dd {
+  margin-left: auto;
+  text-align: right;
+  font-weight: 600;
+  font-size: max(12px, calc(14px * var(--ts)));
+  font-variant-numeric: tabular-nums;
+}
+.tx-facts dd .link {
+  font-weight: 600;
+  text-align: right;
+  margin: 0;
+  padding: 4px 0;
+  min-height: 0;
+}
+.tx-facts dd small {
+  font-weight: 450;
+  color: var(--text2);
+}
+@media (pointer: coarse) {
+  .tx-facts dd .link,
+  .tx-monthname,
+  .tx-month .ibtn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .tx-monthname:hover {
+    background: var(--hover);
+  }
+}

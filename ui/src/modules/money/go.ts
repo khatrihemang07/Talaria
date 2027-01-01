@@ -71,12 +71,46 @@ export function focusPlace() {
   });
 }
 
+/** The list's filters from before an account's page, whose own list takes their place. */
+const LISTED = 'money:listed';
+/** How far down Accounts was when a page was opened from it. */
+const ACCOUNTS_TOP = 'money:accounts-top';
+
+const onPage = (view: View) => view.place === 'accounts' && !!view.open;
+const filtersOf = (view: View) =>
+  Object.fromEntries(Object.keys(EVERYTHING).map((k) => [k, view[k as keyof View]]));
+
+/** What closes an account's page that is shown, and puts the list back as it was before it. */
+function shut(host: ScreenHost): Partial<View> {
+  const shown = onPage(viewOf(host.view()));
+  const had = host.draft(LISTED);
+  if (shown) host.setDraft(LISTED, undefined);
+  const filters = shown ? { ...EVERYTHING, ...JSON.parse(had ?? '{}') } : {};
+  return { ...filters, open: undefined, via: undefined };
+}
+
 /** The page of an account or a group, with its list as it first is. */
-export const openAccount = (host: ScreenHost, id: string) =>
-  goTo(host, 'accounts', { ...EVERYTHING, open: id, aperiod: undefined, aspan: undefined });
+export function openAccount(host: ScreenHost, id: string) {
+  const view = viewOf(host.view());
+  if (!onPage(view)) {
+    host.setDraft(LISTED, JSON.stringify(filtersOf(view)));
+    const page = document.getElementById('scroll');
+    host.setDraft(ACCOUNTS_TOP, String((view.place === 'accounts' && page?.scrollTop) || 0));
+  }
+  const via = view.place !== 'accounts' ? view.place : onPage(view) ? view.via : undefined;
+  goTo(host, 'accounts', { ...EVERYTHING, open: id, via, aperiod: undefined, aspan: undefined });
+}
+/** From an account's page back to every account, where it was left. */
+export function closePage(host: ScreenHost) {
+  host.setDraft(RETURN, host.draft(ACCOUNTS_TOP) ?? '0');
+  host.setView(shut(host));
+}
 /** Accounts as they stood on a day. */
 export const openDay = (host: ScreenHost, day: string) =>
-  goTo(host, 'accounts', { day, open: undefined });
+  goTo(host, 'accounts', { ...shut(host), day });
+/** A place the user picks. */
+export const toPlace = (host: ScreenHost, place: Place) =>
+  host.setView({ ...shut(host), place, from: undefined });
 
 /** The list, showing only what is asked for. */
 export function showList(host: ScreenHost, what: Partial<View> = {}) {
@@ -88,9 +122,19 @@ export function showList(host: ScreenHost, what: Partial<View> = {}) {
 export const showPayee = (host: ScreenHost, payee: string, name: string) =>
   showList(host, { payee, payeeName: name });
 
+/** Back from an account's page, else to the place a press led from. */
+export function stepBack(host: ScreenHost) {
+  const view = viewOf(host.view());
+  if (!onPage(view)) return view.from && goBack(host, view.from);
+  return view.via ? goBack(host, view.via) : closePage(host);
+}
+
 /** Back where a press led from, which goes back down once it is read again. */
 export function goBack(host: ScreenHost, place: Place) {
   host.setDraft(RETURN, place === 'transactions' ? undefined : (host.draft(TOP) ?? '0'));
   host.setDraft(INTO_LIST, place === 'transactions' ? 'yes' : undefined);
-  host.setView({ place, from: undefined });
+  const view = viewOf(host.view());
+  // Back to a page left for the list: its own list starts unnarrowed again.
+  const again = place === 'accounts' && view.open ? EVERYTHING : {};
+  host.setView({ ...(onPage(view) ? shut(host) : again), place, from: undefined });
 }

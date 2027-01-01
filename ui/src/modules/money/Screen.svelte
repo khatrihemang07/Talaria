@@ -1,16 +1,16 @@
-<!-- Transactions: what waits, then Overview, Transactions, Balances or Analysis. -->
+<!-- Transactions: what waits, then Analysis, the list, Accounts or one account's page. -->
 <script lang="ts">
   import { untrack } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
   import { type MoneyData, NEW } from './adapter';
+  import AccountPage from './AccountPage.svelte';
+  import Accounts from './Accounts.svelte';
   import Analysis from './Analysis.svelte';
-  import Balances from './Balances.svelte';
-  import { goBack } from './go';
+  import { stepBack, toPlace } from './go';
   import List from './List.svelte';
   import { hasMail, openMail, unavailable } from './mail-link';
-  import Overview from './Overview.svelte';
   import { whileBusy } from './polling.svelte';
   import { lower } from './seen.svelte';
   import SendersLine from './SendersLine.svelte';
@@ -30,11 +30,12 @@
   const WIDE = 660;
   const wide = $derived(!host.phone && (width || window.innerWidth) >= WIDE);
 
-  // Back returns to where a press led from.
-  const from = $derived(view.from);
+  const page = $derived(view.place === 'accounts' && !!view.open);
+  // Back leaves an account's page, or returns to where a press led from. One way back for both,
+  // told apart when pressed: one withdrawn as the other is given would take it along.
+  const backed = $derived(page || !!view.from);
   $effect(() => {
-    const place = from;
-    if (place) return untrack(() => host.wayBack(() => goBack(host, place)));
+    if (backed) return untrack(() => host.wayBack(() => stepBack(host)));
   });
 
   // Reading and setting up move on by themselves.
@@ -74,7 +75,7 @@
     const at = e.target as HTMLElement;
     if (at.matches?.('input, textarea, select')) return;
     e.preventDefault();
-    if (view.place !== 'transactions') host.setView({ place: 'transactions' });
+    if (view.place !== 'transactions') toPlace(host, 'transactions');
     let tries = 20;
     const focus = () => {
       const field = document.getElementById('tx-search');
@@ -98,7 +99,7 @@
     <p class="quiet" role="status">{host.off ? 'That is not in the saved copy.' : 'Reading your transactions'}</p>
   {:else}
     <Status {host} />
-    {#if view.place === 'overview' && overview.newSenders}
+    {#if view.place === 'analysis' && overview.newSenders}
       <SendersLine count={overview.newSenders} {host} />
     {/if}
     {#if empty}
@@ -119,12 +120,12 @@
       </div>
     {:else if overview.empty}
       <p class="quiet">Your spending shows here once a statement is in.</p>
-    {:else if view.place === 'overview'}
-      {#if overview.month}<Overview {host} />{/if}
     {:else if view.place === 'transactions'}
       <List {host} {view} {wide} />
-    {:else if view.place === 'balances'}
-      <Balances {host} {view} />
+    {:else if page}
+      {#key view.open}<AccountPage {host} {view} {wide} />{/key}
+    {:else if view.place === 'accounts'}
+      <Accounts {host} {view} />
     {:else}
       <Analysis {host} {view} {wide} />
     {/if}

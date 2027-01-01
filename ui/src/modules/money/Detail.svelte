@@ -1,4 +1,4 @@
-<!-- One payment in full: in the pane beside the list, and in a dialog where there is no room. -->
+<!-- One payment in full: in the panel beside the list, and in a dialog where there is no room. -->
 <script lang="ts">
   import { shrinkToFit } from '../../lib/design/fit';
   import { tick } from 'svelte';
@@ -6,8 +6,8 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import type { MoneyData } from './adapter';
   import Face from './Face.svelte';
-  import type { Other } from './go';
-  import { balanceSaid, dayBrief, dayLong, dayName, dayShort, plural, rupees } from './format';
+  import { openAccount, openDay, type Other, SELECTED } from './go';
+  import { dayBrief, dayName, dayShort, plural, rupees } from './format';
   import { colourOf, find } from './looks';
   import Minis from './Minis.svelte';
   import Name from './Name.svelte';
@@ -21,6 +21,8 @@
     host,
     go,
     all,
+    away = (run) => run(),
+    close,
   }: {
     t: MoneyTransaction;
     host: ScreenHost;
@@ -28,6 +30,10 @@
     go: (to: Other, keys?: boolean) => void;
     /** Every payment of this payee, in the list. */
     all: (payee: string, name: string) => void;
+    /** Leaves where this is shown for another place: a dialog closes first. */
+    away?: (run: () => void) => void;
+    /** The panel's cross. A dialog has its own. */
+    close?: () => void;
   } = $props();
 
   const categories = $derived(host.data<MoneyData>().overview?.categories ?? []);
@@ -52,13 +58,23 @@
   /** A payment of card bills, from the side that paid. */
   const paysCards = $derived(cards.length > 0 || waiting !== null);
   // The card's own side of such a payment: a transfer on a card that is no part of a plan.
-  const onCard = $derived(
-    host.data<MoneyData>().overview?.accounts.find((a) => a.name === t.accountName)?.kind === 'card',
-  );
+  const accounts = $derived(host.data<MoneyData>().overview?.accounts ?? []);
+  const onCard = $derived(accounts.find((a) => a.id === row.accountId)?.kind === 'card');
+  /** A card's side of a payment is listed in the card's own list alone. */
+  const paidOn = (card: string) => accounts.find((a) => a.name === card)?.id;
   const paidFor = $derived(paysCards || (row.way === 'transfer' && onCard && !plan));
   /** A press of Enter or Space counts no clicks. */
   const press = (to: Other) => (e: MouseEvent) => go(to, e.detail === 0);
   const earlier = $derived(payee?.latest.filter((x) => x.id !== row.id) ?? []);
+  /** To another place from the panel, which is not to be found open on coming back. */
+  const leaveFor = (run: () => void) =>
+    away(() => {
+      host.setDraft(SELECTED, undefined);
+      run();
+    });
+  // Each is given what it needs: the panel and its payment go with `leaveFor`.
+  const toAccount = (id: string) => leaveFor(() => openAccount(host, id));
+  const toDay = (day: string) => leaveFor(() => openDay(host, day));
   const colour = $derived(
     row.way === 'in' ? 'var(--money-in)' : colourOf(find(categories, row.category)?.colour),
   );
@@ -133,24 +149,27 @@
 {/snippet}
 
 <div class="tx-detail" bind:this={box}>
-  <header class="tx-dhead">
-    <Face face={row.face} {categories} category={row.category} size="l" {incoming} />
-    <Name face={payee?.face ?? row.face} was={payee?.was ?? null} {host} />
-    <p class="tx-dfig" class:in={incoming}><span {@attach shrinkToFit}>{incoming || row.way === 'refund' ? '+' : ''}{rupees(row.amount, true)}</span></p>
-    <Pill way={row.way} category={row.category} {categories} big change={counted ? category : undefined} disabled={host.off} />
-    {#if row.way === 'refund'}<p class="sub">A refund: it lowers this category.</p>{/if}
-    {#if t.onlyThis}<p class="sub">Chosen for this payment alone.</p>{/if}
-    {#if payee?.monthly}<p class="sub">{payee.monthly}</p>{/if}
+  <header class="tx-dtop">
+    <Face face={row.face} {categories} category={row.category} {incoming} />
+    <div class="tx-dwho">
+      <Name face={payee?.face ?? row.face} was={payee?.was ?? null} {host} />
+      <Pill way={row.way} category={row.category} {categories} change={counted ? category : undefined} disabled={host.off} />
+    </div>
+    <p class="tx-dfig" class:in={incoming}><span {@attach shrinkToFit}>{incoming || row.way === 'refund' ? '+' : ''}{rupees(row.amount)}</span></p>
+    {#if close}<button type="button" class="ibtn" aria-label="Close" onclick={close}><Icon name="close" /></button>{/if}
   </header>
+  {#if row.way === 'refund'}<p class="sub">A refund: it lowers this category.</p>{/if}
+  {#if t.onlyThis}<p class="sub">Chosen for this payment alone.</p>{/if}
+  {#if payee?.monthly}<p class="sub">{payee.monthly}</p>{/if}
 
   <dl class="tx-facts">
     <div><dt>Date</dt><dd>{dayName(row.date, true)}{t.time ? `, ${t.time}` : ''}</dd></div>
-    <div><dt>{row.way === 'transfer' && t.transfer?.startsWith('To ') ? 'From' : 'Account'}</dt><dd>{t.account}</dd></div>
+    <div><dt>{row.way === 'transfer' && t.transfer?.startsWith('To ') ? 'From' : 'Account'}</dt><dd><button type="button" class="link" onclick={() => toAccount(row.accountId)}>{t.account}</button></dd></div>
     {#if t.transfer && !paysCards}<div><dt>The other side</dt><dd>{t.transfer}</dd></div>{/if}
     <!-- Only what a statement printed: banks and loans do after each payment, cards do not. -->
-    {#if t.after}<div><dt>{t.accountName}{t.after.owed ? ', owed' : ''} after this payment</dt><dd>{balanceSaid(t.after)}</dd></div>{/if}
+    {#if t.after}<div><dt>{t.after.owed ? 'Owed after' : 'Balance after'}</dt><dd>{rupees(t.after.owed ? -t.after.amount : t.after.amount)}</dd></div>{/if}
     <!-- Of the day's end: banks print no time, so payments of two banks have no order. -->
-    {#if t.net && t.net.amount !== null}<div><dt>Net balance, end of {dayLong(t.net.day, host.now.date)}</dt><dd>{rupees(t.net.amount)}{#if t.net.incomplete}{' '}<small>incomplete</small>{/if}</dd></div>{/if}
+    {#if t.net && t.net.amount !== null}<div><dt>Net balance that day</dt><dd><button type="button" class="link" onclick={() => toDay(row.date)}>{rupees(t.net.amount)}</button>{#if t.net.incomplete}{' '}<small>incomplete</small>{/if}</dd></div>{/if}
   </dl>
 
   <textarea
@@ -169,7 +188,7 @@
   {/if}
 
   <details class="tx-printed">
-    <summary><span>What the statement printed</span><Icon name="down" /></summary>
+    <summary><span>What was printed</span><Icon name="down" /></summary>
     {#each t.printed as p, i (i)}
       <code>{p.text}</code>
       <span class="sub">{p.from}</span>
@@ -202,7 +221,7 @@
     <section class="tx-sec" aria-label="Cards paid">
       <header class="tx-ch"><h3>Cards paid</h3></header>
       {#each cards as c (c.id)}
-        <button type="button" class="tx-line" onclick={press(c)}>{@render line(c.date, c.card, c.amount)}</button>
+        <button type="button" class="tx-line" onclick={press({ ...c, card: paidOn(c.card) })}>{@render line(c.date, c.card, c.amount)}</button>
       {/each}
       {#if waiting !== null}
         <div class="tx-line">

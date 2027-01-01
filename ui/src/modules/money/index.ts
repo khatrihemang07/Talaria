@@ -9,7 +9,7 @@ import { SETTING } from '../../shell/setting-names';
 import AddBody from './AddBody.svelte';
 import { ask, load, type MoneyData, NEW, payeeId, stopId } from './adapter';
 import { dayShort, rupees } from './format';
-import { showEvery } from './go';
+import { showEvery, toPlace } from './go';
 import MoneySettings from './MoneySettings.svelte';
 import PayeeBody from './PayeeBody.svelte';
 import Picker from './Picker.svelte';
@@ -127,7 +127,6 @@ export const money = defineModule<MoneyData>({
   settings: MoneySettings,
   subpages: {
     mail: SETTING.moneyMail,
-    accounts: SETTING.moneyAccounts,
     statements: SETTING.moneyStatements,
     passwords: SETTING.moneyPasswords,
     categories: SETTING.moneyCategories,
@@ -135,7 +134,6 @@ export const money = defineModule<MoneyData>({
   settingsRows: [
     { name: SETTING.moneyMail, subpage: 'mail' },
     { name: SETTING.moneyFromMail, subpage: 'mail' },
-    { name: SETTING.moneyAccounts, subpage: 'accounts' },
     { name: SETTING.moneyStatements, subpage: 'statements' },
     { name: SETTING.moneyPasswords, subpage: 'passwords' },
     { name: SETTING.moneyCategories, subpage: 'categories' },
@@ -156,7 +154,7 @@ export const money = defineModule<MoneyData>({
     }));
     const listed = data.list
       ? data.list.days.flatMap((d) => d.rows)
-      : (data.overview?.month?.largest ?? []);
+      : (data.analysis?.largest ?? []);
     const payments = listed.map((r) => ({
       id: r.id,
       label: r.face.name,
@@ -172,16 +170,15 @@ export const money = defineModule<MoneyData>({
     return [...stops, ...payments, ...payees];
   },
   places: (data) => [
-    { label: 'Overview', go: (host) => host.setView({ place: 'overview' }) },
-    { label: 'Balances', go: (host) => host.setView({ place: 'balances' }) },
-    { label: 'Analysis', go: (host) => host.setView({ place: 'analysis' }) },
+    { label: 'Analysis', go: (host) => toPlace(host, 'analysis') },
+    { label: 'Accounts', go: (host) => toPlace(host, 'accounts') },
     { label: 'Every month', go: showEvery },
     ...(data.overview?.who.count
       ? [
           {
             label: 'Who is this?',
             go: (host: ScreenHost) => {
-              host.setView({ place: 'overview' });
+              toPlace(host, 'analysis');
               host.panel({ kind: 'modal', label: 'Who is this?', component: Who });
             },
           },

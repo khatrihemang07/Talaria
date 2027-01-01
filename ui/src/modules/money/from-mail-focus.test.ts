@@ -16,9 +16,7 @@ const settings = () => dialog('Settings');
 async function subpage(options: FakeOptions, engine?: ReturnType<typeof fakeEngine>, width = 1440) {
   const app = await renderApp({ modules: ['mail', 'money'], ...options }, width, engine);
   await app.user.click(within(places()).getByRole('button', { name: /^Transactions/ }));
-  await app.user.click(
-    await screen.findByRole('button', { name: 'Accounts, statements and categories' }),
-  );
+  await app.user.click(await screen.findByRole('button', { name: 'Statements and categories' }));
   await app.user.click(
     await within(settings()).findByRole('button', { name: /^Statements from Mail/ }),
   );

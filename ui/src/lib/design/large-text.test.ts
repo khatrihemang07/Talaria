@@ -18,14 +18,9 @@ describe('what Android draws larger', () => {
   });
 
   it('never hides what overflows a figure', () => {
-    const figures = /\.tx-(figure|dfig|amt)\b|\.tx-tile3 b|\.minis b\b|\.tx-cat \.ca\b|\.ma b/;
+    const figures = /\.tx-(figure|dfig|amt)\b|\.minis b\b|\.tx-figures b|\.ma b/;
     for (const rule of [...rules(money), ...rules(lists)])
       if (figures.test(rule.on)) expect(rule.body, rule.on).not.toMatch(/overflow: hidden/);
-  });
-
-  it('lets a tile put its columns under a figure that needs the width', () => {
-    const tile = rules(money).find((r) => r.on === '.tx-tile3')!;
-    expect(tile.body).toContain('flex-wrap: wrap');
   });
 
   it('lets Home’s small cards take a line of their own', () => {

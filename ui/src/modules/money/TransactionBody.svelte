@@ -19,7 +19,7 @@
 </script>
 
 {#if read.value}
-  <Detail t={read.value} host={host.screen} {go} all={(id, name) => away(() => showPayee(host.screen, id, name))} />
+  <Detail t={read.value} host={host.screen} {go} all={(id, name) => away(() => showPayee(host.screen, id, name))} {away} />
 {:else}
   <NotRead {read} />
 {/if}

@@ -100,7 +100,7 @@
           <legend>{account.name}{account.ending ? `, ending ${account.ending}` : ''}</legend>
           {#if !same}
             <label for="stop-name-{account.id}">Name</label>
-            <input id="stop-name-{account.id}" class="field" value={draft(`name:${account.id}`) ?? account.name} oninput={(e) => keep(`name:${account.id}`, e.currentTarget.value)} />
+            <input id="stop-name-{account.id}" class="field" maxlength="40" value={draft(`name:${account.id}`) ?? account.name} oninput={(e) => keep(`name:${account.id}`, e.currentTarget.value)} />
           {/if}
           <Choose id="stop-kind-{account.id}" label="Kind" value={kind} options={KINDS.map(([value, label]) => ({ value, label }))} host={host.screen} onchange={(v) => { keep(`same:${account.id}`, ''); keep(`kind:${account.id}`, v); }} />
           {#if here.length}
