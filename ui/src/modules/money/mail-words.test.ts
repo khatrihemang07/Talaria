@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   duration,
   fetching,
+  gone,
   idleSaid,
   lastSaid,
   linksOnly,
   type Mail,
   runSaid,
-  startOf,
 } from './mail-words';
 
 type Sender = Mail['senders'][number];
@@ -52,12 +52,11 @@ describe('what is under way', () => {
     expect(runSaid(with_({ busy: 'newcomers' }))).toBe(searching);
   });
 
-  it('counts from when the run was first seen, and anew for another', () => {
-    expect(startOf('a', 1000)).toBe(1000);
-    expect(startOf('a', 9000)).toBe(1000);
-    expect(startOf('b', 9000)).toBe(9000);
-    expect(startOf(null, 9500)).toBe(9500);
-    expect(startOf('b', 9900)).toBe(9900);
+  it('counts on from what the engine says, else from when the run was first seen', () => {
+    expect(gone(90, 5000, 1000, 8500)).toBe(93);
+    expect(gone(undefined, 5000, 1000, 8500)).toBe(7);
+    // An answer that arrived after the last tick.
+    expect(gone(90, 9000, 1000, 8500)).toBe(90);
   });
 });
 

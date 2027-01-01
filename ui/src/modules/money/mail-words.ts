@@ -7,7 +7,7 @@ import type { MoneyMail, MoneySender } from './types';
 export type Mail = Omit<MoneyMail, 'busy' | 'senders'> & {
   /** `newcomers`: only new senders are being searched for, so a check can still be asked. */
   busy: MoneyMail['busy'] | 'newcomers';
-  run?: { at: number; of: number; started: string } | null;
+  run?: { at: number; of: number; started: string; seconds?: number } | null;
   last?: { seconds: number; statements: number } | null;
   senders: (MoneySender & { latest?: string | null })[];
 };
@@ -34,13 +34,18 @@ export function duration(seconds: number): string {
   return min ? `${min} min${s ? ` ${s} s` : ''}` : `${s} s`;
 }
 
-// The engine's `started` is to the minute and in its own zone, so time is counted on this device,
-// from when the run was first seen here. Kept outside the screen, which may be left and come back.
-let seen: { of: string; at: number } | null = null;
-export function startOf(run: string | null, now: number): number {
-  if (run === null) seen = null;
-  else if (seen?.of !== run) seen = { of: run, at: now };
-  return seen?.at ?? now;
+/**
+ * How long a run has gone on. The engine says how long it had when it answered, and time is counted
+ * on from there; where it says nothing, from when the run was first seen here.
+ */
+export function gone(
+  seconds: number | undefined,
+  answered: number,
+  seen: number,
+  now: number,
+): number {
+  const since = seconds === undefined ? seen : answered;
+  return (seconds ?? 0) + Math.max(0, Math.floor((now - since) / 1000));
 }
 
 /** `today 15:37`, or `26 Dec 15:37`. */

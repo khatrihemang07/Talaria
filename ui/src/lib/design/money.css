@@ -1890,6 +1890,10 @@ body.is-phone .tx-open {
   padding-left: 14px;
   border-radius: 0;
 }
+/* Beside a switch the chevron goes, so that a long address has the room. */
+body.is-phone .tx-sender:has(> [role="switch"]) .chev {
+  display: none;
+}
 body.is-phone .tx-off summary {
   padding: 0 14px;
 }

@@ -64,10 +64,15 @@
     await tick();
     box?.querySelector<HTMLElement>(`[data-back="${next.value}"]`)?.focus();
   }
-  function step(by: number) {
+  let close = $state<HTMLButtonElement>();
+  async function step(by: number) {
     if (!group[at + by]) return;
     at += by;
     picked = 'twelve';
+    await tick();
+    // At an end the button pressed is off, and would leave the keyboard nowhere.
+    const focus = document.activeElement;
+    if (focus === document.body || (focus as HTMLButtonElement).disabled) close?.focus();
   }
   function keys(e: KeyboardEvent) {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -86,12 +91,14 @@
     <button type="button" class={host.phone ? 'sr' : 'ibtn'} tabindex={host.phone ? -1 : undefined} aria-label="Previous sender" title="Previous (K)" disabled={at === 0} onclick={() => step(-1)}><Icon name="back" /></button>
     <button type="button" class={host.phone ? 'sr' : 'ibtn'} tabindex={host.phone ? -1 : undefined} aria-label="Next sender" title="Next (J)" disabled={at === group.length - 1} onclick={() => step(1)}><Icon name="chevron" /></button>
   {/if}
-  <button type="button" class="ibtn" aria-label="Close" title="Close (Esc)" data-first onclick={() => host.close()}><Icon name="close" /></button>
+  <button type="button" class="ibtn" aria-label="Close" title="Close (Esc)" data-first bind:this={close} onclick={() => host.close()}><Icon name="close" /></button>
 </header>
 <div class="mbody">
   <div class="mc" bind:this={box}>
     {#if !sender}
-      <p class="sub" role="status">{asked.failed ? 'That is not in the saved copy.' : 'Reading'}</p>
+      <p class="sub" role="status">
+        {asked.value ? 'That sender is not here any more.' : asked.failed ? 'That is not in the saved copy.' : 'Reading'}
+      </p>
     {:else}
       <h2 class="tx-break">{#each sender.address.split(/(?<=[@.])/) as part, i (i)}{#if i}<wbr />{/if}{part}{/each}</h2>
       <p class="sub">{sender.name}{sender.arrived ? ' · New' : ''}</p>

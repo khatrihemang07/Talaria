@@ -1,7 +1,7 @@
 /** Statements from Mail, as the user sees and presses it. */
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { FakeOptions } from '../../test/fake-engine';
+import { type FakeOptions, fakeEngine } from '../../test/fake-engine';
 import { dialog, places, renderApp, settle } from '../../test/render';
 
 type App = Awaited<ReturnType<typeof renderApp>>;
@@ -18,8 +18,8 @@ const on = (
   return { money: { slow, mail: { allowed: true, found, ...mail } } };
 };
 
-async function open(options: FakeOptions, width = 1440) {
-  const app = await renderApp({ modules: ['mail', 'money'], ...options }, width);
+async function open(options: FakeOptions, width = 1440, engine?: ReturnType<typeof fakeEngine>) {
+  const app = await renderApp({ modules: ['mail', 'money'], ...options }, width, engine);
   await app.user.click(within(places()).getByRole('button', { name: /^Transactions/ }));
   await waitFor(() =>
     expect(screen.getByRole('radiogroup', { name: 'Transactions' })).toBeTruthy(),
@@ -28,8 +28,8 @@ async function open(options: FakeOptions, width = 1440) {
 }
 const settings = () => dialog('Settings');
 /** Settings, on Transactions' own subpage for Mail. */
-async function subpage(options: FakeOptions, width = 1440) {
-  const app = await open(options, width);
+async function subpage(options: FakeOptions, width = 1440, engine?: ReturnType<typeof fakeEngine>) {
+  const app = await open(options, width, engine);
   await app.user.click(screen.getByRole('button', { name: 'Accounts, statements and categories' }));
   await app.user.click(
     await within(settings()).findByRole('button', { name: /^Statements from Mail/ }),
@@ -257,6 +257,84 @@ describe('the senders', () => {
         within(settings()).getAllByRole('heading', { name: 'Google account' })[0],
       ).toBeTruthy(),
     );
+  });
+});
+
+describe('a run, and what can end it', () => {
+  /** An engine whose `mail` answer says this besides. */
+  function saying(options: FakeOptions, more: () => object) {
+    const engine = fakeEngine({ modules: ['mail', 'money'], ...options });
+    const send = engine.transport.send;
+    engine.transport.send = async (method, params) => {
+      const reply = await send(method, params);
+      const mail = method === 'module_query' && (params as { name: string }).name === 'mail';
+      return mail ? { ...(reply as object), ...more() } : reply;
+    };
+    return engine;
+  }
+
+  it('counts on from how long the engine says it has run, whatever else it rewrites', async () => {
+    let checked = 0;
+    const options = on('some');
+    const engine = saying(options, () => ({
+      busy: 'fetching',
+      checked: `2026-12-26T09:0${checked++ % 10}`,
+      run: { at: 7, of: 16, started: '2026-12-26T09:00', seconds: 95 },
+    }));
+    await subpage(options, 1440, engine);
+    await waitFor(() => expect(text(settings())).toContain('Checking sender 7 of 16'));
+    expect(text(settings())).toMatch(/1 min 3[5-7] s so far/);
+  });
+
+  it('stops counting where the Mac does not answer', async () => {
+    const device = {
+      platform: 'android' as const,
+      name: 'Phone',
+      role: 'companion' as const,
+      engineName: 'Sam’s Mac',
+    };
+    const app = await subpage({ ...on('some', { busy: 'finding' }), device });
+    await waitFor(() => expect(text(settings())).toContain('so far'));
+    app.engine.drop();
+    app.engine.changed();
+    await waitFor(() => expect(text(settings())).not.toContain('so far'));
+    expect(settings().querySelector('.spin')).toBeNull();
+  });
+
+  it('offers no check or search while Mail cannot give', async () => {
+    const options = { ...on('some'), noMail: 'Connect a Google account in Mail first.' };
+    const engine = fakeEngine({ modules: ['mail', 'money'], ...options });
+    engine.money.act('mail_sender', {
+      address: 'cards@harbourbank.example',
+      on: true,
+      back: 'new',
+    });
+    await subpage(options, 1440, engine);
+    await waitFor(() => expect(text(settings())).toContain('Approved senders (1)'));
+    expect(within(settings()).queryByRole('button', { name: 'Check now' })).toBeNull();
+    const find = within(settings()).getByRole('button', { name: 'Find new senders' });
+    expect((find as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says a sender has gone from under its window', async () => {
+    let gone = false;
+    const options = on('some');
+    const engine = saying(options, () => (gone ? { senders: [] } : {}));
+    const app = await subpage(options, 1440, engine);
+    await waitFor(() => senderRow('cards@harbourbank.example'));
+    const window = await openSender(app, 'cards@harbourbank.example');
+    gone = true;
+    engine.changed();
+    await waitFor(() => expect(text(window)).toContain('That sender is not here any more.'));
+  });
+
+  it('keeps the keyboard when stepping reaches an end', async () => {
+    const app = await subpage(on('some'));
+    await waitFor(() => senderRow('statements@harbourbank.example'));
+    const window = await openSender(app, 'statements@harbourbank.example');
+    const next = within(window).getByRole('button', { name: 'Next sender' }) as HTMLButtonElement;
+    while (!next.disabled) await app.user.click(next);
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Close'));
   });
 });
 
