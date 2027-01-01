@@ -246,8 +246,8 @@ impl Store {
         }
         // A database not yet begun gets the list as it is.
         if self.begun()? {
-            let removed = |id: &str| self.choice_of(Key::Moved(id));
-            let new = categories::rearranged(self.data.categories.values(), removed);
+            let moved_to = |id: &str| self.data.choice(Key::Moved(id)).map(str::to_owned);
+            let new = categories::rearranged(self.data.categories.values(), moved_to);
             let old: Vec<String> = self.data.categories.keys().cloned().collect();
             for id in old {
                 if !new.categories.contains_key(&id) {
@@ -265,10 +265,6 @@ impl Store {
         self.set_meta(DONE, "1")
     }
 
-    fn choice_of(&self, key: Key) -> bool {
-        self.data.choice(key).is_some()
-    }
-
     /// The same in what undo would put back, so that a change made before can still be taken
     /// back, by the id the category goes by now.
     fn carry_undo(&mut self, renamed: &BTreeMap<String, String>) -> Result<(), AppError> {
@@ -277,10 +273,20 @@ impl Store {
                 self.set_meta(&format!("last:category:{new}"), &last)?;
             }
         }
+        // Where each stands now, which may be under a category of the user's own.
+        let parents: BTreeMap<String, Option<String>> = self
+            .data
+            .categories
+            .values()
+            .map(|c| (c.id.clone(), c.parent.clone()))
+            .collect();
         self.rewrite_undo(|thing| {
             if let Thing::Category { id, before } = thing {
                 if let Some(category) = before {
                     *category = categories::carried(category, renamed);
+                    if let Some(parent) = parents.get(&category.id) {
+                        category.parent.clone_from(parent);
+                    }
                 }
                 if let Some(new) = renamed.get(id) {
                     id.clone_from(new);

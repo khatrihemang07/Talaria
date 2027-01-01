@@ -432,6 +432,173 @@ fn what_the_user_made_or_changed_is_kept() {
     assert_eq!(w.row("QUILL")["category"], "c1");
 }
 
+fn own(id: &str, name: &str) -> Value {
+    json!({"id": id, "new": true, "name": name, "colour": "red", "icon": "paw", "counts": true})
+}
+
+/// Every name once, every parent a top category that is here, and each can be saved as it is.
+fn sound(w: &World) {
+    let all = categories(w);
+    let mut names: Vec<String> = all
+        .iter()
+        .map(|c| c["name"].as_str().unwrap().to_lowercase())
+        .collect();
+    names.sort_unstable();
+    let count = names.len();
+    names.dedup();
+    assert_eq!(names.len(), count, "a name twice: {all:?}");
+    let db = database(w);
+    let mut held = db
+        .prepare("SELECT data FROM thing WHERE kind = 'category'")
+        .unwrap();
+    let rows = held.query_map([], |r| r.get::<_, String>(0)).unwrap();
+    for data in rows {
+        let data: Value = serde_json::from_str(&data.unwrap()).unwrap();
+        if let Some(parent) = data["parent"].as_str() {
+            let above = category(w, parent);
+            assert!(above.is_some_and(|p| p["parent"].is_null()), "{data}");
+        }
+    }
+    for c in all.iter().filter(|c| c["id"] != "unsorted") {
+        let mut input = c.clone();
+        input["new"] = json!(false);
+        w.try_act("category_save", input)
+            .unwrap_or_else(|e| panic!("{c}: {e}"));
+    }
+}
+
+#[test]
+fn subcategories_go_under_the_users_own_category_of_that_name() {
+    let mut w = three_shops();
+    with_the_old_list(&mut w);
+    w.act("category_save", own("c1", "Food"));
+    w.act("category_save", own("c2", "People"));
+    moved(&mut w);
+    for (id, parent) in [
+        ("food.groceries", "c1"),
+        ("food.eating_out", "c1"),
+        ("food.delivery", "c1"),
+        ("people.friends", "c2"),
+    ] {
+        assert_eq!(category(&w, id).unwrap()["parent"], parent, "{id}");
+    }
+    sound(&w);
+    let mut w = three_shops();
+    with_the_old_list(&mut w);
+    w.act("category_save", own("c1", "Food"));
+    let earlier = w.act(
+        "category_save",
+        old_save("groceries", "Kirana", "green", "basket", true),
+    );
+    moved(&mut w);
+    w.undo(&earlier).unwrap();
+    assert_eq!(category(&w, "food.groceries").unwrap()["parent"], "c1");
+}
+
+#[test]
+fn a_rename_that_now_collides_leaves_one_of_each_name() {
+    let mut w = three_shops();
+    with_the_old_list(&mut w);
+    w.act(
+        "category_save",
+        old_save("friends", "People", "violet", "people", true),
+    );
+    w.act(
+        "category_save",
+        old_save("groceries", "Food", "pink", "basket", true),
+    );
+    place(&w, "ZORBA", "friends");
+    place(&w, "QUILL", "groceries");
+    moved(&mut w);
+    sound(&w);
+    assert_eq!(named(&w, "people"), "people People - violet");
+    assert_eq!(named(&w, "food"), "food Food - pink");
+    assert_eq!(
+        named(&w, "people.friends"),
+        "people.friends Friends people violet"
+    );
+    assert_eq!(
+        named(&w, "food.groceries"),
+        "food.groceries Groceries food gold"
+    );
+    assert_eq!(w.row("ZORBA")["category"], "people");
+    assert_eq!(w.row("QUILL")["category"], "food");
+
+    // The user's own under a name one of the ten takes now.
+    let mut w = three_shops();
+    with_the_old_list(&mut w);
+    for (id, name) in [("c1", "Friends"), ("c2", "Transport"), ("c3", "Home")] {
+        w.act("category_save", own(id, name));
+    }
+    moved(&mut w);
+    sound(&w);
+    assert_eq!(
+        category(&w, "people.friends").unwrap()["name"],
+        "Friends and others"
+    );
+    assert_eq!(
+        category(&w, "transport").unwrap()["name"],
+        "Travel and transport"
+    );
+    assert_eq!(category(&w, "home").unwrap()["name"], "Home and bills");
+}
+
+fn off(id: &str) -> Value {
+    let (id, name, colour, icon) = OLD.iter().find(|o| o.0 == id).unwrap();
+    old_save(id, name, colour, icon, false)
+}
+
+fn counts(w: &World, id: &str) -> bool {
+    category(w, id).unwrap()["counts"].as_bool().unwrap()
+}
+
+#[test]
+fn what_was_switched_off_does_not_start_counting() {
+    let mut w = World::new();
+    w.first(
+        "nov.pdf",
+        &harbour(
+            "2026-11-01",
+            "2026-11-30",
+            &[
+                (
+                    "2026-11-03",
+                    "UPI/DR/000000000001/ASHA KUM/HARB/asha@okx/a",
+                    -700,
+                    "1",
+                ),
+                ("2026-11-04", "POS 412345/STAR HEALTH", -900, "2"),
+                ("2026-11-05", "POS 412345/NETFLIX", -100, "3"),
+                ("2026-11-06", "POS 412345/BOOKMYSHOW", -50, "4"),
+            ],
+        ),
+    );
+    with_the_old_list(&mut w);
+    for id in ["friends", "home", "other"] {
+        w.act("category_save", off(id));
+    }
+    moved(&mut w);
+    for id in ["people", "insurance", "bills", "home", "health", "leisure"] {
+        assert!(!counts(&w, id), "{id}");
+    }
+    for id in ["food", "shopping", "transport", "trips"] {
+        assert!(counts(&w, id), "{id}");
+    }
+    assert_eq!(w.month("2026-11")["total"]["spent"], 0);
+
+    // Removed into one that is switched off.
+    let mut w = World::new();
+    with_the_old_list(&mut w);
+    w.act("category_save", off("other"));
+    for id in ["friends", "home", "travel"] {
+        w.act("category_remove", json!({"id": id, "to": "other"}));
+    }
+    moved(&mut w);
+    for id in ["people", "insurance"] {
+        assert!(!counts(&w, id), "{id}");
+    }
+}
+
 #[test]
 fn undo_of_a_change_made_before_the_move_still_works() {
     let mut w = three_shops();

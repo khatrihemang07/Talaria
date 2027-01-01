@@ -217,6 +217,60 @@ fn part_of(id: &str) -> Option<&'static str> {
     }
 }
 
+/// The one of the ten that what is placed in a new top category was mostly in before, and so
+/// whether it counted: insurers were under home, cinemas and pharmacies under other.
+fn counted_as(id: &str) -> Option<&'static str> {
+    match id {
+        "bills" | "insurance" => Some("home"),
+        "transport" | "trips" => Some("travel"),
+        "people" => Some("friends"),
+        "health" | "leisure" => Some("other"),
+        _ => None,
+    }
+}
+
+/// The new top category that one of the ten, renamed to `name`, now is: it cannot be a
+/// subcategory under another category of its own name.
+fn now_named(name: &str, here: &HashSet<&str>) -> Option<String> {
+    let taken = |id: &str| {
+        let became = |o: &(&str, &str, C, I, &str)| o.4 == id && here.contains(o.0);
+        here.contains(id) || OLD.iter().any(became)
+    };
+    first()
+        .into_iter()
+        .find(|c| c.parent.is_none() && c.name.eq_ignore_ascii_case(name) && !taken(&c.id))
+        .map(|c| c.id)
+}
+
+/// Gives each of the ten that now has the name of another category the name it had.
+fn one_of_each_name<'a>(all: &mut Rearranged, held: impl Iterator<Item = &'a Category> + Clone) {
+    for category in held {
+        let Some(&(_, shipped, ..)) = OLD.iter().find(|o| o.0 == category.id) else {
+            continue;
+        };
+        let id = all
+            .renamed
+            .get(&category.id)
+            .unwrap_or(&category.id)
+            .clone();
+        let used = |name: &str, all: &Rearranged| {
+            let mut others = all.categories.values().filter(|c| c.id != id);
+            others.any(|c| c.name.eq_ignore_ascii_case(name))
+        };
+        let Some(now) = all.categories.get(&id).map(|c| c.name.clone()) else {
+            continue;
+        };
+        if used(&now, all) {
+            let had = [category.name.as_str(), shipped];
+            if let Some(name) = had.into_iter().find(|name| !used(name, all))
+                && let Some(renamed) = all.categories.get_mut(&id)
+            {
+                renamed.name = name.into();
+            }
+        }
+    }
+}
+
 /// How the ten become the new list.
 #[derive(Default)]
 pub(crate) struct Rearranged {
@@ -232,17 +286,13 @@ pub(crate) struct Rearranged {
 /// What the user had not touched of one of the ten is as the new list has it.
 pub(crate) fn carried(category: &Category, renamed: &BTreeMap<String, String>) -> Category {
     let mut all = first();
-    let Some(&(id, name, colour, icon, became)) = OLD.iter().find(|o| o.0 == category.id) else {
+    let Some(&(id, name, colour, icon, _)) = OLD.iter().find(|o| o.0 == category.id) else {
         let mut own = category.clone();
         own.order = own.order.saturating_add(AFTER);
         return own;
     };
     // One of the ten that was removed comes back as it was, not as what it would have become.
-    let to = if became == id || renamed.contains_key(id) {
-        became
-    } else {
-        id
-    };
+    let to = renamed.get(id).map_or(id, String::as_str);
     let Some(mut new) = all
         .iter()
         .position(|c| c.id == to)
@@ -265,32 +315,51 @@ pub(crate) fn carried(category: &Category, renamed: &BTreeMap<String, String>) -
     new
 }
 
-/// The new list, made of what is held. `removed` says whether an id was removed by the user.
+/// The new list, made of what is held. `moved_to` says where what was in a category the user
+/// removed went.
 pub(crate) fn rearranged<'a>(
     held: impl Iterator<Item = &'a Category> + Clone,
-    removed: impl Fn(&str) -> bool,
+    moved_to: impl Fn(&str) -> Option<String>,
 ) -> Rearranged {
+    // Whether what was in `id` counted, where it is by now.
+    let counted = |id: &str| {
+        let mut at = id.to_owned();
+        let mut seen = HashSet::new();
+        while seen.insert(at.clone()) {
+            if let Some(category) = held.clone().find(|c| c.id == at) {
+                return category.counts;
+            }
+            let Some(next) = moved_to(&at) else { break };
+            at = next;
+        }
+        true
+    };
     let mut all = Rearranged::default();
     let here: HashSet<&str> = held.clone().map(|c| c.id.as_str()).collect();
     // Those of the new list that are not to be added.
     let mut done: HashSet<String> = HashSet::new();
     for category in held.clone() {
-        let became = OLD
-            .iter()
-            .find(|o| o.0 == category.id)
-            .map_or(category.id.as_str(), |o| o.4);
+        let old = OLD.iter().find(|o| o.0 == category.id);
+        let mut became = old.map_or(category.id.as_str(), |o| o.4).to_owned();
         // A subcategory cannot be switched off by itself: such a one stays a category.
         if became.contains('.') && !category.counts {
             let mut kept = category.clone();
             kept.order = kept.order.saturating_add(AFTER);
             all.categories.insert(kept.id.clone(), kept);
-            all.moved.push((became.into(), category.id.clone()));
-            done.insert(became.into());
+            all.moved.push((became.clone(), category.id.clone()));
+            done.insert(became);
             continue;
         }
+        let its_own = old.is_some_and(|o| o.1 != category.name);
+        if became.contains('.')
+            && its_own
+            && let Some(top) = now_named(&category.name, &here)
+        {
+            became = top;
+        }
         if became != category.id {
-            all.renamed.insert(category.id.clone(), became.into());
-            all.moved.push((category.id.clone(), became.into()));
+            all.renamed.insert(category.id.clone(), became.clone());
+            all.moved.push((category.id.clone(), became));
         }
     }
     for category in held.clone() {
@@ -299,6 +368,7 @@ pub(crate) fn rearranged<'a>(
             all.categories.insert(new.id.clone(), new);
         }
     }
+    one_of_each_name(&mut all, held.clone());
     // Where a category of the new list is one of the user's under the same name, theirs it is.
     let mut taken: BTreeMap<String, String> = BTreeMap::new();
     for mut new in first() {
@@ -306,7 +376,7 @@ pub(crate) fn rearranged<'a>(
             continue;
         }
         let origin = part_of(&new.id);
-        if let Some(origin) = origin.filter(|o| !here.contains(o) && removed(o)) {
+        if let Some(origin) = origin.filter(|o| !here.contains(o) && moved_to(o).is_some()) {
             if origin != new.id {
                 all.moved.push((new.id.clone(), origin.into()));
             }
@@ -329,11 +399,14 @@ pub(crate) fn rearranged<'a>(
             all.moved.push((new.id.clone(), same.id.clone()));
             continue;
         }
-        if let Some(theirs) = new.parent.as_ref().and_then(|p| taken.get(p)) {
-            new.parent = Some(theirs.clone());
-        }
-        new.counts = off.is_none();
+        new.counts = counted_as(&new.id).is_none_or(counted);
         all.categories.insert(new.id.clone(), new);
+    }
+    // Carried or new, a subcategory goes under the user's category that stands for its own.
+    for category in all.categories.values_mut() {
+        if let Some(theirs) = category.parent.as_ref().and_then(|p| taken.get(p)) {
+            category.parent = Some(theirs.clone());
+        }
     }
     all
 }
