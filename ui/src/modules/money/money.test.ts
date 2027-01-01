@@ -147,10 +147,60 @@ describe('Transactions', () => {
     expect(document.activeElement).toBe(hits()[1]);
     expect(opened()).toBeNull();
     await app.user.keyboard('{Enter}');
-    await waitFor(() => expect(opened()).toBeTruthy());
+    await waitFor(() => expect(pane().contains(document.activeElement)).toBe(true));
+    // From the panel an arrow goes back to its row, and on from there.
+    await app.user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(hits()[1]);
     await app.user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(hits()[2]);
     await waitFor(() => expect(hits()[2]!.getAttribute('aria-current')).toBe('true'));
+  });
+
+  it('puts the keyboard in the panel on Enter, and gives it back to the row on Escape', async () => {
+    const app = await list();
+    row(/^Maple Residency/).focus();
+    await app.user.keyboard('{Enter}');
+    const first = () => pane().querySelector('button, textarea');
+    await waitFor(() => expect(document.activeElement).toBe(first()));
+    await app.user.keyboard('{Escape}');
+    await waitFor(() => expect(opened()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(row(/^Maple Residency/)));
+  });
+
+  it('clears the search on Escape, then leaves the box, and stays in Transactions', async () => {
+    const app = await list();
+    const box = screen.getByRole('searchbox', {
+      name: 'Search all transactions',
+    }) as HTMLInputElement;
+    await search(app, 'maple');
+    await app.user.keyboard('{Escape}');
+    expect(box.value).toBe('');
+    expect(document.activeElement).toBe(box);
+    await app.user.keyboard('{Escape}');
+    expect(document.activeElement).not.toBe(box);
+    expect(screen.getByRole('radio', { name: 'Transactions' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+  });
+
+  it('keeps the row pressed whole in view where the panel makes the head grow', async () => {
+    const app = await list();
+    const open = () => !!document.querySelector('.tx-pane');
+    // The head grows by 50 as the panel comes: the list and its rows begin that much lower.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const grown = open() ? 50 : 0;
+      if (this.matches('.lscroll')) return { top: 150 + grown, bottom: 700 } as DOMRect;
+      if (this.matches('.tx-day')) return { height: 30 } as DOMRect;
+      return { top: 190 + grown, bottom: 242 + grown, height: 52 } as DOMRect;
+    });
+    const moved = vi.spyOn(Element.prototype, 'scrollTop', 'set');
+    await app.user.click(row(/^Maple Residency/));
+    // Holding it at 190 would put it under the day's heading, which ends at 230: it comes down
+    // from 240 only that far, not by the 50 it moved.
+    await waitFor(() => expect(moved).toHaveBeenLastCalledWith(10));
+    vi.restoreAllMocks();
   });
 
   it('goes from the panel to the account whose page lists it without the Account chip', async () => {
@@ -248,6 +298,25 @@ describe('Transactions', () => {
       .closest('.tx-row')!
       .querySelector('.tx-acct')!;
     expect(text(held)).toMatch(/Harbour Bank ?₹[\d,.]+/);
+  });
+
+  it('leaves out a sum of nothing spent', async () => {
+    await list({ money: {} });
+    await waitFor(() => expect(text(bar())).toContain('spent'));
+    cleanup();
+    const app = await open();
+    const money = app.engine.money;
+    const real = money.query.bind(money);
+    vi.spyOn(money, 'query').mockImplementation((name, input) => {
+      const answer = real(name, input);
+      if (name !== 'transactions') return answer;
+      const l = answer as MoneyList;
+      return { ...l, months: l.months.map((m) => ({ ...m, spent: 0 })) };
+    });
+    await place(app, 'Transactions');
+    await waitFor(() => expect(text(bar())).toContain('payments'));
+    expect(text(bar())).not.toContain('spent');
+    vi.restoreAllMocks();
   });
 
   it('says in the panel the balance after, and Net balance that day, which opens Accounts', async () => {

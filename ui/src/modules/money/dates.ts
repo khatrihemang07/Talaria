@@ -56,7 +56,7 @@ const named = (word: string) =>
 /** Two digits are a year of this century. */
 const yearOf = (digits: string) => Number(digits) + (digits.length === 2 ? 2000 : 0);
 
-/** Each way of typing an end, and what its parts are: day before month. */
+/** Each way of typing an end, and what its parts are: of numbers alone, day before month. */
 const FORMS: [RegExp, (parts: string[], now: string) => Given | null][] = [
   [/^(\d{4})$/, ([year]) => good(Number(year))],
   [/^(\d{4})-(\d\d?)-(\d\d?)$/, ([y, m, d]) => good(Number(y), Number(m), Number(d))],
@@ -67,6 +67,10 @@ const FORMS: [RegExp, (parts: string[], now: string) => Given | null][] = [
     /^(\d\d?) ([a-z]+)(?: (\d{4}|\d\d))?$/,
     ([d, word, y], now) => inNamed(word!, y ?? now, Number(d)),
   ],
+  [
+    /^([a-z]+) (\d\d?)(?: (\d{4}|\d\d))?$/,
+    ([word, d, y], now) => inNamed(word!, y ?? now, Number(d)),
+  ],
 ];
 const inNamed = (word: string, year: string, day?: number) => {
   const month = named(word);
@@ -75,7 +79,14 @@ const inNamed = (word: string, year: string, day?: number) => {
 
 /** What a person may type, or nothing where it is no date. */
 export function readEnd(text: string, today: string): Given | null {
-  const typed = text.toLowerCase().replaceAll(',', ' ').trim().replace(/\s+/g, ' ');
+  const typed = text
+    .toLowerCase()
+    .replaceAll(',', ' ')
+    // `'26` is a year, which the bare number after a month's name is not; `5th` is 5.
+    .replace(/['’](\d\d)\b/g, '20$1')
+    .replace(/\b(\d\d?)(st|nd|rd|th)\b/g, '$1')
+    .trim()
+    .replace(/\s+/g, ' ');
   for (const [form, read] of FORMS) {
     const parts = form.exec(typed);
     if (parts) return read(parts.slice(1), today.slice(0, 4));

@@ -107,12 +107,18 @@ impl<'a> Of<'a> {
     /// Adds what one item did to its month.
     fn add(&self, month: &mut MoneyAccountMonth, item: &Item) {
         let amount = item.amount;
+        let counts = item
+            .line
+            .category
+            .as_deref()
+            .is_some_and(|c| self.book.counts(c));
         let to = match item.line.way {
             // A loan's months are what was paid towards it.
             _ if self.kind == MoneyAccountKind::Loan => (!item.out).then_some(&mut month.own_in),
-            Way::Out => Some(&mut month.money_out),
-            Way::Refund => {
-                month.money_out = month.money_out.saturating_sub(amount);
+            Way::Out | Way::Refund => {
+                if counts {
+                    month.money_out = month.money_out.saturating_add(item.net());
+                }
                 None
             }
             Way::In => Some(&mut month.money_in),

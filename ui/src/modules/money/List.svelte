@@ -265,14 +265,21 @@
     });
   });
 
-  /** The rows change height as the panel comes and goes: this one stays where it is. */
+  /** The rows and the head change height as the panel comes and goes: this row stays where it
+      is, unless that would leave some of it out of sight. */
   async function hold(id: string, change: () => void) {
     const was = rowOf(id)?.getBoundingClientRect().top;
     change();
     await tick();
     const box = scroller();
-    const now = rowOf(id)?.getBoundingClientRect().top;
-    if (box && was !== undefined && now !== undefined && now !== was) box.scrollTop += now - was;
+    const row = rowOf(id);
+    if (!box || was === undefined || !row) return;
+    const { top: now, height } = row.getBoundingClientRect();
+    const shows = box.getBoundingClientRect();
+    // The day's name stands over the head of the list.
+    const over = row.closest('[data-day]')?.querySelector('.tx-day')?.getBoundingClientRect().height;
+    const to = Math.max(shows.top + (over ?? 0), Math.min(was, shows.bottom - height));
+    if (own && now !== to) box.scrollTop += now - to;
   }
   async function close() {
     const id = opened;
@@ -291,6 +298,7 @@
   /** With the panel open, it follows the keyboard. */
   function focused(row: MoneyRow) {
     cursor = row.id;
+    entering = false;
     if (!pointed && opened && opened !== row.id) host.setDraft(SELECTED, row.id);
   }
   // The button goes with the empty list: the search box takes the keyboard.
@@ -302,10 +310,19 @@
     selecting = false;
     checked.clear();
   }
-  function open(row: MoneyRow) {
+  /** Opened by the keyboard, which goes into the panel once it says who. */
+  let entering = $state(false);
+  let pane = $state<HTMLElement>();
+  $effect(() => {
+    if (!entering || !t || t.row.id !== opened) return;
+    entering = false;
+    void tick().then(() => pane?.querySelector<HTMLElement>('button, textarea')?.focus());
+  });
+  function open(row: MoneyRow, keys: boolean) {
     if (selecting) return void check(row, !checked.has(row.id));
     if (!wide) return host.open(row.id, { keys: () => shown.map((r) => r.id) });
-    if (opened === row.id) return void close();
+    entering = keys;
+    if (opened === row.id) return void (keys || close());
     cursor = row.id;
     void hold(row.id, () => host.setDraft(SELECTED, row.id));
   }
@@ -403,6 +420,21 @@
       done();
     } else escape(e);
   }
+  /** Escape clears the search, then leaves the box, before it means anything else. */
+  function searchKeys(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (view.search) host.setView({ search: undefined, at: undefined, up: undefined });
+    else e.currentTarget.blur();
+  }
+  function paneKeys(e: KeyboardEvent) {
+    // An arrow from the panel goes back to its row, from where the arrows move as ever.
+    if (/^Arrow(Up|Down)$/.test(e.key) && !(e.target as Element).matches('input, textarea')) {
+      e.preventDefault();
+      rowOf(opened!)?.querySelector<HTMLElement>('.hit')?.focus();
+    } else escape(e);
+  }
   function escape(e: KeyboardEvent) {
     if (e.key !== 'Escape' || e.defaultPrevented || !opened) return;
     e.preventDefault();
@@ -451,6 +483,7 @@
           autocomplete="off"
           value={view.search ?? ''}
           oninput={(e) => host.setView({ search: e.currentTarget.value || undefined, at: undefined, up: undefined })}
+          onkeydown={searchKeys}
         />
         {#if view.search}
           <button type="button" class="tx-x" aria-label="Clear search" onclick={() => host.setView({ search: undefined, at: undefined, up: undefined })}><Icon name="close" /></button>
@@ -527,7 +560,7 @@
   </section>
   {#if opened}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <section class="tx-pane surface" aria-label="Selected payment" onkeydown={escape}>
+    <section class="tx-pane surface" aria-label="Selected payment" onkeydown={paneKeys} bind:this={pane}>
       {#if t}
         {#key t.row.id}<Detail {t} {host} {go} all={(id, name) => showPayee(host, id, name)} close={() => void close()} />{/key}
       {:else}

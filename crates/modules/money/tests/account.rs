@@ -402,3 +402,32 @@ fn a_group_with_two_bills_a_month_has_a_year_of_them() {
     let a = page(&w, json!({ "id": id(&w, "Harbour Credit Cards") }));
     assert_eq!(a["bills"].as_array().unwrap().len(), 24);
 }
+
+#[test]
+fn what_does_not_count_as_spent_is_no_money_out() {
+    let month_of_it = [
+        ("2026-11-03", "POS 412345/ZORBA LANDLORD", -200, "1"),
+        ("2026-11-18", "POS 412345/MARLIN LENDERS", -100, "2"),
+    ];
+    let w = World::new();
+    w.first(
+        "nov.pdf",
+        &common::harbour("2026-11-01", "2026-11-30", &month_of_it),
+    );
+    let main = id(&w, &names(&w, "bank").remove(0));
+    w.act(
+        "category_save",
+        json!({"id": "loans", "new": false, "name": "Loans", "colour": "red",
+            "icon": "bank", "counts": false}),
+    );
+    let lender = w.row("lenders")["id"].clone();
+    w.act(
+        "categorise",
+        json!({"ids": [lender], "category": "loans", "payee": true}),
+    );
+    let a = page(&w, json!({ "id": main }));
+    assert_eq!(month(&a, "2026-11").1, 20_000);
+    let list = w.list(json!({ "account": main }));
+    assert_eq!(list["months"][0]["spent"], 20_000);
+    assert_eq!(a["categories"][0]["amount"], 20_000);
+}

@@ -132,8 +132,14 @@ body.is-phone .tx-split.list .tx-monthbar {
   background: var(--page);
 }
 body.is-phone .tx-month {
-  padding: 8px 0;
+  padding: 8px 6px;
   border: 0;
+}
+/* The figures take the line under the month, and wrap there. */
+body.is-phone .tx-monthsum {
+  flex: 1 1 100%;
+  min-width: 0;
+  gap: 2px 14px;
 }
 .tx-split.list:not(.own) .tx-day {
   top: var(--barh, 0px);

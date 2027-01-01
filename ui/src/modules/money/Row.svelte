@@ -36,7 +36,8 @@
     /** It can be ticked: always with a mouse, on touch only while selecting. */
     box: boolean;
     off: boolean;
-    open: (row: MoneyRow) => void;
+    /** `keys`: by Enter or Space, which counts no clicks. */
+    open: (row: MoneyRow, keys: boolean) => void;
     focused: (row: MoneyRow) => void;
     check: (row: MoneyRow, on: boolean) => void;
     change: (row: MoneyRow, anchor: HTMLElement) => void;
@@ -75,7 +76,7 @@
       <input type="checkbox" aria-label="Select {row.face.name}, {rupees(row.amount)}" tabindex={current ? 0 : -1} {checked} onchange={(e) => check(row, e.currentTarget.checked)} />
     </label>
   {/if}
-  <button type="button" class="hit" tabindex={current ? 0 : -1} aria-current={selected || undefined} onclick={() => open(row)} onfocus={() => focused(row)}>
+  <button type="button" class="hit" tabindex={current ? 0 : -1} aria-current={selected || undefined} onclick={(e) => open(row, e.detail === 0)} onfocus={() => focused(row)}>
     <Face face={row.face} {categories} category={row.category} {incoming} />
     <span class="who">
       <b class="tx-cut">{row.face.name}</b>

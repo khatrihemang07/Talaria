@@ -127,6 +127,7 @@ impl Balances {
             all.cards.add(statement, &cards);
         }
         all.cards.finish();
+        all.cards.payments = payments::receipt_rows(book);
         all.cards.paid = payments::taken(book, data, &all.cards.all, &all.cards.last());
         all
     }

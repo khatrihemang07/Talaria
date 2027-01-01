@@ -219,3 +219,20 @@ describe('Back after Net balance led to Accounts', () => {
     await waitFor(() => expect(tab('Transactions').getAttribute('aria-checked')).toBe('true'));
   });
 });
+
+describe('the day of Accounts', () => {
+  const day = () => screen.getByLabelText('Day') as HTMLInputElement;
+  it('reached by a link is of that visit only', async () => {
+    const app = await accounts();
+    const today = day().value;
+    await app.user.click(tab('Analysis'));
+    await app.user.click(tab('Transactions'));
+    const row = await waitFor(() => document.querySelector<HTMLElement>('.tx-row .hit')!);
+    await app.user.click(row);
+    const line = (await screen.findByText('Net balance that day')).parentElement!;
+    await app.user.click(within(line).getByRole('button'));
+    await waitFor(() => expect(day().value).not.toBe(today));
+    await app.user.click(tab('Accounts'));
+    await waitFor(() => expect(day().value).toBe(today));
+  });
+});

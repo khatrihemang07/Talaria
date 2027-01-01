@@ -41,7 +41,8 @@
   <button type="button" class="ibtn" aria-label="Newer month" title="Newer month" aria-disabled={!newer} onclick={() => newer && choose(newer)}><Icon name="up" /></button>
   <button type="button" class="ibtn" aria-label="Older month" title="Older month" aria-disabled={!older} onclick={() => older && choose(older)}><Icon name="down" /></button>
   <p class="tx-monthsum">
-    <span><b>{rupees(shown.spent)}</b> spent</span>
+    <!-- A loan's own list has nothing that counts as spent. -->
+    {#if shown.spent}<span><b>{rupees(shown.spent)}</b> spent</span>{/if}
     {#if shown.moneyIn}<span class="in"><b>{rupees(shown.moneyIn)}</b> in</span>{/if}
     <span>{plural(shown.count, 'payment')}</span>
     {#if select}<button type="button" class="link" onclick={select}>Select</button>{/if}

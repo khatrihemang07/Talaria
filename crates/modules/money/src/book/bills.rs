@@ -1,7 +1,7 @@
 //! Card bills. A bill that lists several cards prints one amount for all of them, so what is
 //! owed belongs to the bill: it is counted once, and a newer bill that shares a card replaces it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::series::Spans;
 use crate::model::Statement;
@@ -12,7 +12,7 @@ use crate::text::{date_of, days, month_number, total};
 pub(super) const RECEIPT_WITHIN: i64 = 3;
 
 /// One card row: card, day, and what it adds to what is owed.
-type Moved = (u64, i64, i64);
+pub(super) type Moved = (u64, i64, i64);
 
 /// The bills of one file by printed period and closing, each with its opening.
 type InFile = BTreeMap<(Option<i64>, Option<i64>, i64), (Bill, Option<i64>)>;
@@ -63,6 +63,8 @@ pub(super) struct Bills {
     unbilled: Vec<Vec<Moved>>,
     covered: BTreeMap<u64, Spans>,
     pub paid: Vec<Paid>,
+    /// The card rows that receive a payment, which a refund or another credit is not.
+    pub payments: HashSet<Moved>,
 }
 
 /// Cards that are one, as they share a bill.
@@ -83,7 +85,8 @@ pub(crate) struct BillPaid {
     pub amount: i64,
     /// What its cards received after it, up to the next bill.
     pub paid: i64,
-    /// The day that reached `amount`.
+    /// The first day by which it was covered and a payment had come, or where none did, the
+    /// day it was covered.
     pub paid_on: Option<i64>,
 }
 
@@ -253,33 +256,49 @@ impl Bills {
         let at = twins[twins.len() - 1];
         let bill = &self.all[at];
         // A card pays this one until its own next bill, whose day may be the day it did.
-        let mut receipts: Vec<(i64, i64)> = self
+        let mut receipts: Vec<(i64, i64, bool)> = self
             .since(bill, i64::MAX)
             .iter()
             .filter(|r| r.2 < 0 && r.1 <= self.next_of(at, r.0))
-            .map(|r| (r.1, r.2.saturating_neg()))
+            .map(|r| (r.1, r.2.saturating_neg(), self.payments.contains(r)))
             .collect();
         // A payment from a bank account that no card shows receiving counts as well.
         let mut unshown = receipts.clone();
         for paid in self.paid.iter().filter(|p| twins.contains(&p.bill)) {
-            let matched = unshown.iter().position(|&(day, amount)| {
+            let matched = unshown.iter().position(|&(day, amount, _)| {
                 paid.receipts.contains(&(day, amount))
                     || (amount == paid.amount && (day - paid.day).abs() <= RECEIPT_WITHIN)
             });
             match matched {
-                Some(n) => drop(unshown.remove(n)),
-                None => receipts.push((paid.day, paid.amount)),
+                Some(n) => {
+                    // What the bank paid, the card may print as any credit.
+                    let (day, amount, _) = unshown.remove(n);
+                    if let Some(row) = receipts
+                        .iter_mut()
+                        .find(|r| (r.0, r.1, r.2) == (day, amount, false))
+                    {
+                        row.2 = true;
+                    }
+                }
+                None => receipts.push((paid.day, paid.amount, true)),
             }
         }
         receipts.sort_unstable();
         let mut paid = 0_i64;
-        let mut paid_on = (bill.closing <= 0).then_some(bill.date);
-        for (day, amount) in receipts {
+        let mut covered = (bill.closing <= 0).then_some(bill.date);
+        let mut received = false;
+        let mut paid_on = covered;
+        for (day, amount, payment) in receipts {
             paid = paid.saturating_add(amount);
+            received |= payment;
             if paid >= bill.closing {
-                paid_on.get_or_insert(day);
+                covered.get_or_insert(day);
+                if received {
+                    paid_on.get_or_insert(day);
+                }
             }
         }
+        let paid_on = paid_on.or(covered);
         BillPaid {
             day: bill.date,
             cards: bill.cards.iter().copied().collect(),

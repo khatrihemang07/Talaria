@@ -1323,7 +1323,8 @@ pub(crate) struct MoneyAccountMonth {
     pub month: String,
     /// The period or the statements have only part of it.
     pub part: bool,
-    /// Money in, less nothing. Refunds lower `money_out`.
+    /// `money_out` is what counts as spent, as `spent` of [`MoneyListMonth`]: refunds lower it,
+    /// and payments in a category that does not count are not in it.
     #[specta(type = Number)]
     pub money_in: i64,
     #[specta(type = Number)]

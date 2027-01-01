@@ -509,3 +509,21 @@ fn of_two_bills_of_a_day_the_later_file_stands_unless_it_does_not_add_up() {
     assert_eq!(amounts(&w), [json!(500_000)]);
     assert_eq!(owed_on(&w, "2026-10-31"), 500_000);
 }
+
+/// A bill of ₹4,000, then a shop gives back more than it comes to.
+#[test]
+fn a_bill_is_paid_on_the_day_of_a_payment_and_not_of_a_refund() {
+    let w = World::new();
+    w.first("oct.pdf", &answer(vec![billed(MAIN, OCT, (0, 4000), &[])]));
+    let refund = ("2026-11-10", "POS 412345/ZORBA TRADERS", 5000, "1");
+    let only = card(MAIN, "2026-11-01", "2026-11-12", &[refund]);
+    w.add("refund.pdf", &answer(vec![only]));
+    let bill = || bill_of(&w, "Harbour Card", "2026-10-31")[0].clone();
+    // With no payment at all, the day it was covered.
+    assert_eq!(bill()["paidOn"], "2026-11-10");
+    let payment = ("2026-11-16", "PAYMENT RECEIVED - THANK YOU", 4000, "2");
+    let later = card(MAIN, "2026-11-13", "2026-11-20", &[payment]);
+    w.add("payment.pdf", &answer(vec![later]));
+    assert_eq!(bill()["paid"], 900_000);
+    assert_eq!(bill()["paidOn"], "2026-11-16");
+}

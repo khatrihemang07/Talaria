@@ -108,9 +108,11 @@ export function closePage(host: ScreenHost) {
 /** Accounts as they stood on a day. */
 export const openDay = (host: ScreenHost, day: string) =>
   goTo(host, 'accounts', { ...shut(host), day });
+/** A day of Accounts that a link led to is of that visit only. */
+const visited = (view: View) => (view.place === 'accounts' && view.from ? { day: undefined } : {});
 /** A place the user picks. */
 export const toPlace = (host: ScreenHost, place: Place) =>
-  host.setView({ ...shut(host), place, from: undefined });
+  host.setView({ ...shut(host), ...visited(viewOf(host.view())), place, from: undefined });
 
 /** The list, showing only what is asked for. */
 export function showList(host: ScreenHost, what: Partial<View> = {}) {
@@ -136,5 +138,10 @@ export function goBack(host: ScreenHost, place: Place) {
   const view = viewOf(host.view());
   // Back to a page left for the list: its own list starts unnarrowed again.
   const again = place === 'accounts' && view.open ? EVERYTHING : {};
-  host.setView({ ...(onPage(view) ? shut(host) : again), place, from: undefined });
+  host.setView({
+    ...(onPage(view) ? shut(host) : again),
+    ...visited(view),
+    place,
+    from: undefined,
+  });
 }
