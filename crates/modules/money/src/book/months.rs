@@ -16,7 +16,7 @@ impl Book {
     }
 
     /// The accounts a month cannot be open without, if their statements have begun by then.
-    fn holding(&self, last: i64) -> Vec<&Account> {
+    pub fn holding(&self, last: i64) -> Vec<&Account> {
         let newest = self
             .accounts
             .iter()
@@ -88,29 +88,10 @@ impl Book {
             .collect()
     }
 
-    /// The months an average is made of: up to six open ones before, from three on.
-    pub fn usual_months(&self, month: i32) -> Option<Vec<i32>> {
-        if self.state(month) != MoneyMonthState::Open {
-            return None;
-        }
-        let mut before: Vec<i32> = self
-            .open_months()
-            .into_iter()
-            .filter(|m| *m < month)
-            .collect();
-        before.drain(..before.len().saturating_sub(6));
-        (before.len() >= 3).then_some(before)
-    }
-
     pub fn average(months: &[i32], of: impl Fn(i32) -> i64) -> i64 {
         let n = i64::try_from(months.len()).unwrap_or(1).max(1);
         let sum = total(months.iter().map(|m| of(*m)));
         sum.saturating_add(sum.signum() * n / 2) / n
-    }
-
-    pub fn usual(&self, month: i32) -> Option<i64> {
-        let months = self.usual_months(month)?;
-        Some(Self::average(&months, |m| self.spent(m)))
     }
 
     /// Which cards of an open month ending on `last` are behind. Cards that share a bill are
@@ -145,18 +126,26 @@ impl Book {
             }
         };
         // Two bills are both named only where each is a single card.
-        let (who, said) = match furthest[..] {
+        let (who, said, cards) = match furthest[..] {
             [one, two] if one.len() == 1 && two.len() == 1 => {
-                (format!("{} and {}", name(one), name(two)), 2)
+                (format!("{} and {}", name(one), name(two)), 2, 2)
             }
-            _ => (name(furthest.first()?), 1),
+            _ => {
+                let first = furthest.first()?;
+                (name(first), 1, first.len())
+            }
         };
         let more = match behind.len() - said {
             0 => String::new(),
             n => format!(", {n} more behind"),
         };
         let date = date_of(day);
-        Some(format!("{who} up to {}{more}", day_and_month(&date)))
+        let date = day_and_month(&date);
+        Some(if cards == 1 {
+            format!("{who}'s statements go up to {date}{more}")
+        } else {
+            format!("Statements of {who} go up to {date}{more}")
+        })
     }
 
     /// How far a month goes, where not everything is in.
@@ -164,7 +153,7 @@ impl Book {
         let (first, last) = month_days(month);
         let said = |what: &str, day: i64| {
             let date = date_of(day);
-            format!("{what} up to {}", day_and_month(&date))
+            format!("{what} statements go up to {}", day_and_month(&date))
         };
         match self.state(month) {
             MoneyMonthState::None => None,
@@ -187,8 +176,8 @@ impl Book {
                 };
                 ends(false)
                     .min()
-                    .map(|day| said("Statements", day))
-                    .or_else(|| ends(true).max().map(|day| said("Cards", day)))
+                    .map(|day| said("Bank", day))
+                    .or_else(|| ends(true).max().map(|day| said("Card", day)))
             }
         }
     }

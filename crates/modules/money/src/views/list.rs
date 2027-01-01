@@ -8,12 +8,15 @@ use crate::book::{Book, Item, noted};
 use crate::derive::Way;
 use crate::ids::{Id, Key};
 use crate::mask::mask;
+use crate::monthly::ordinal;
 use crate::run::Run;
 use crate::store::Data;
-use crate::text::{date_of, day_and_month, days, grouped, month_name, month_number};
+use crate::text::{
+    date_of, day_and_month, days, grouped, month_name, month_number, month_of, total,
+};
 use crate::types::{
-    MoneyAccountKind, MoneyCardPaid, MoneyDay, MoneyDayBalance, MoneyDirection, MoneyList,
-    MoneyListInput, MoneyPayee, MoneyPlan, MoneyPrinted, MoneyTransaction,
+    MoneyCardPaid, MoneyDay, MoneyDirection, MoneyList, MoneyListInput, MoneyListMonth, MoneyPayee,
+    MoneyPlan, MoneyPrinted, MoneyTransaction,
 };
 use crate::views::analysis::net;
 use crate::views::balances::day_input;
@@ -87,37 +90,102 @@ fn days_asked(input: &MoneyListInput) -> Result<(Option<String>, Option<String>)
             .transpose()
     };
     let (from, to) = (day(&input.from)?, day(&input.to)?);
-    if input.month.is_some() && (from.is_some() || to.is_some()) {
-        return Err(AppError::validation("Choose a month or days, not both."));
-    }
     if from.is_some() && to.is_some() && from > to {
         return Err(AppError::validation("The first day is after the last."));
     }
     Ok((from, to))
 }
 
-/// The balance printed right after a transaction, where its statement printed one.
-fn after(book: &Book, data: &Data, item: &Item) -> Option<MoneyDayBalance> {
-    let kind = book.account(item.account)?.kind;
-    if kind == MoneyAccountKind::Card {
-        return None;
+/// Which side of the page is asked for.
+enum Page {
+    Newest,
+    /// The days before this one.
+    After(i64),
+    /// The nearest days after this one.
+    Before(i64),
+}
+
+fn page_asked(input: &MoneyListInput) -> Result<Page, AppError> {
+    let day = |text: &Option<String>| text.as_deref().map(day_input).transpose();
+    match (day(&input.after)?, day(&input.before)?) {
+        (None, None) => Ok(Page::Newest),
+        (Some(day), None) => Ok(Page::After(day)),
+        (None, Some(day)) => Ok(Page::Before(day)),
+        _ => Err(AppError::validation("Ask for one page at a time.")),
     }
-    let printings = &data.transactions.get(&item.id)?.printings;
-    let balance = printings
-        .iter()
-        .filter(|p| p.live)
-        .find_map(|p| p.balance)?;
-    // A loan's is what is owed, printed with either sign.
-    let owed = kind == MoneyAccountKind::Loan;
-    Some(MoneyDayBalance {
-        amount: if owed {
-            balance.saturating_abs()
-        } else {
-            balance
-        },
-        owed,
-        worked_out: false,
-    })
+}
+
+/// Where a page of whole days begins and ends among rows newest first, and the days that lead to
+/// the pages either side of it.
+fn page(rows: &[&Item], asked: &Page) -> (usize, usize, Option<String>, Option<String>) {
+    let (mut start, mut end) = match *asked {
+        Page::Newest => (0, 0),
+        Page::After(day) => {
+            let day = date_of(day);
+            let at = rows.partition_point(|i| i.date >= day);
+            (at, at)
+        }
+        Page::Before(day) => {
+            let day = date_of(day);
+            let at = rows.partition_point(|i| i.date > day);
+            (at, at)
+        }
+    };
+    if let Page::Before(_) = asked {
+        while start > 0 && end - start < PAGE {
+            let date = &rows[start - 1].date;
+            while start > 0 && rows[start - 1].date == *date {
+                start -= 1;
+            }
+        }
+    } else {
+        while end < rows.len() && end - start < PAGE {
+            let date = &rows[end].date;
+            while end < rows.len() && rows[end].date == *date {
+                end += 1;
+            }
+        }
+    }
+    // A page with nothing on it still leads back to what there is.
+    let beside = |step: i64| match *asked {
+        Page::Newest => None,
+        Page::After(day) | Page::Before(day) => Some(date_of(day + step)),
+    };
+    let there = |at: usize| rows.get(at).filter(|_| start < end).map(|i| i.date.clone());
+    let next = (end < rows.len()).then(|| there(end.wrapping_sub(1)).or_else(|| beside(1)));
+    let prev = (start > 0).then(|| there(start).or_else(|| beside(-1)));
+    (start, end, next.flatten(), prev.flatten())
+}
+
+/// What each month of the rows comes to, newest first.
+fn months(book: &Book, rows: &[&Item]) -> Vec<MoneyListMonth> {
+    let mut all: Vec<MoneyListMonth> = Vec::new();
+    for item in rows {
+        let month = month_of(item.month);
+        if all.last().is_none_or(|m| m.month != month) {
+            all.push(MoneyListMonth {
+                month,
+                count: 0,
+                spent: 0,
+                money_in: 0,
+            });
+        }
+        if let Some(sums) = all.last_mut() {
+            sums.count += 1;
+            if item
+                .line
+                .category
+                .as_deref()
+                .is_some_and(|c| book.counts(c))
+            {
+                sums.spent = sums.spent.saturating_add(item.net());
+            }
+            if item.line.way == Way::In {
+                sums.money_in = sums.money_in.saturating_add(item.amount);
+            }
+        }
+    }
+    all
 }
 
 /// A day before its rows, with what it closes with: the balance of `account`, or Net balance
@@ -136,16 +204,30 @@ fn empty_day(book: &Book, date: &str, account: Option<u64>, of_all: bool) -> Mon
     }
 }
 
+/// Whether an account's or a group's list has this side of a movement. A transfer is one row,
+/// the side that paid, unless only the other side is among those listed.
+fn listed(book: &Book, item: &Item, accounts: Option<&[u64]>) -> bool {
+    let Some(accounts) = accounts else {
+        return !item.hidden();
+    };
+    let paid = item
+        .line
+        .other
+        .filter(|_| item.hidden())
+        .and_then(|o| book.item(u64::try_from(o).ok()?));
+    accounts.contains(&item.account) && paid.is_none_or(|p| !accounts.contains(&p.account))
+}
+
 pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppError> {
     let (from, to) = days_asked(&input)?;
+    let asked = page_asked(&input)?;
     run.with(|inner| {
         let book = inner.book();
         let data = &inner.store.data;
-        let month = input.month.as_deref().and_then(month_number);
-        if input.month.is_some() && month.is_none() {
-            return Err(AppError::validation("That is not a month."));
-        }
-        let account = input.account.as_deref().map(Id::account);
+        let accounts = input
+            .account
+            .as_deref()
+            .map(|id| book.accounts_of(id).unwrap_or_default());
         let payee = input.payee.as_deref().map(|p| book.key_of(p));
         let words: Vec<String> = input
             .search
@@ -156,75 +238,62 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
             .map(str::to_lowercase)
             .collect();
         let noted = noted(data);
-        let matching = book.items.iter().filter(|i| {
-            // A transfer is one row, the side that paid; an account's own list has its side.
-            (account.is_some() || !i.hidden())
-                && month.is_none_or(|m| i.month == m)
-                && from.as_ref().is_none_or(|f| i.date >= *f)
-                && to.as_ref().is_none_or(|t| i.date <= *t)
-                && input
-                    .category
-                    .as_ref()
-                    .is_none_or(|c| i.line.category.as_ref() == Some(c))
-                && account.is_none_or(|a| a == Some(i.account))
-                && payee.is_none_or(|p| p.is_some() && i.line.payee.as_deref() == p)
-                && input.direction.is_none_or(|d| match d {
-                    MoneyDirection::Out => matches!(i.line.way, Way::Out | Way::Refund),
-                    MoneyDirection::In => i.line.way == Way::In,
-                })
-                && (words.is_empty() || found(&book, data, i, &words))
-        });
+        let matching: Vec<&Item> = book
+            .items
+            .iter()
+            .filter(|i| {
+                listed(&book, i, accounts.as_deref())
+                    && from.as_ref().is_none_or(|f| i.date >= *f)
+                    && to.as_ref().is_none_or(|t| i.date <= *t)
+                    && input
+                        .category
+                        .as_ref()
+                        .is_none_or(|c| i.line.category.as_ref() == Some(c))
+                    && payee.is_none_or(|p| p.is_some() && i.line.payee.as_deref() == p)
+                    && input.direction.is_none_or(|d| match d {
+                        MoneyDirection::Out => matches!(i.line.way, Way::Out | Way::Refund),
+                        MoneyDirection::In => i.line.way == Way::In,
+                    })
+                    && (words.is_empty() || found(&book, data, i, &words))
+            })
+            .collect();
         // A day closes with a balance only where every row of the day is here: with the
         // account's, or of all accounts with Net balance.
         let whole = input.category.is_none()
             && input.direction.is_none()
             && input.payee.is_none()
             && words.is_empty();
-        let closing = account.flatten().filter(|_| whole);
-        let of_all = whole && account.is_none();
-        let mut list = MoneyList {
-            count: 0,
-            out: 0,
-            money_in: 0,
-            days: Vec::new(),
-            next: None,
+        // A group has no one balance.
+        let closing = input
+            .account
+            .as_deref()
+            .and_then(Id::account)
+            .filter(|_| whole);
+        let of_all = whole && input.account.is_none();
+        let (start, end, next, prev) = page(&matching, &asked);
+        let money_in = |i: &Item| {
+            if i.line.way == Way::In { i.amount } else { 0 }
         };
-        let mut rows = 0;
-        for item in matching {
-            list.count += 1;
-            let money_in = if item.line.way == Way::In {
-                item.amount
-            } else {
-                0
-            };
-            list.out = list.out.saturating_add(item.net());
-            list.money_in = list.money_in.saturating_add(money_in);
-            if input
-                .after
-                .as_ref()
-                .is_some_and(|after| item.date >= *after)
-            {
-                continue;
+        let mut all: Vec<MoneyDay> = Vec::new();
+        for item in &matching[start..end] {
+            if all.last().is_none_or(|d| d.date != item.date) {
+                all.push(empty_day(&book, &item.date, closing, of_all));
             }
-            // Whole days only: a new one starts a page once this one is full.
-            if list.days.last().is_none_or(|d| d.date != item.date) {
-                if rows >= PAGE {
-                    if list.next.is_none() {
-                        list.next = list.days.last().map(|d| d.date.clone());
-                    }
-                    continue;
-                }
-                let day = empty_day(&book, &item.date, closing, of_all);
-                list.days.push(day);
-            }
-            if let Some(day) = list.days.last_mut().filter(|d| d.date == item.date) {
+            if let Some(day) = all.last_mut() {
                 day.out = day.out.saturating_add(item.net());
-                day.money_in = day.money_in.saturating_add(money_in);
+                day.money_in = day.money_in.saturating_add(money_in(item));
                 day.rows.push(book.row(item, &noted));
-                rows += 1;
             }
         }
-        Ok(list)
+        Ok(MoneyList {
+            count: u32::try_from(matching.len()).unwrap_or(u32::MAX),
+            out: total(matching.iter().map(|i| i.net())),
+            money_in: total(matching.iter().map(|i| money_in(i))),
+            days: all,
+            next,
+            prev,
+            months: months(&book, &matching),
+        })
     })
 }
 
@@ -237,17 +306,6 @@ fn monthly(book: &Book, key: &str) -> Option<String> {
         crate::text::rupees(seen.latest()),
         ordinal(seen.day)
     ))
-}
-
-pub(crate) fn ordinal(day: u32) -> String {
-    let end = match (day % 10, day % 100) {
-        (_, 11..=13) => "th",
-        (1, _) => "st",
-        (2, _) => "nd",
-        (3, _) => "rd",
-        _ => "th",
-    };
-    format!("{day}{end}")
 }
 
 /// `incoming` is whether the money in of one transaction is being looked at; None for the payee
@@ -387,7 +445,7 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
                 instalments: instalments.iter().map(|i| book.row(i, &noted)).collect(),
             }),
             cards_paid: cards_paid(&book, item),
-            after: after(&book, data, item),
+            after: item.balance.clone(),
             net: days(&item.date).and_then(|day| net(&book, day)),
             transfer,
             can_unlink: item.line.way == Way::Transfer,

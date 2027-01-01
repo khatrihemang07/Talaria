@@ -29,7 +29,7 @@ async function open(place: string, options: FakeOptions = {}, width = 1440): Pro
   const app = await renderApp({ modules: ['money'], money: {}, ...options }, width);
   await app.user.click(within(places()).getByRole('button', { name: /^Transactions/ }));
   await waitFor(() => expect(tabs()).toBeTruthy());
-  if (place !== 'Overview') await app.user.click(tab(place));
+  if (place !== 'Analysis') await app.user.click(tab(place));
   return app;
 }
 afterEach(() => {
@@ -39,30 +39,14 @@ afterEach(() => {
 });
 
 describe('a day the engine refuses', () => {
-  async function monthSheet(app: App) {
+  it.each(['1999', '2101', '31/13/26'])('is refused under Dates: %s', async (typed) => {
+    const app = await open('Transactions');
     await shownList();
-    await app.user.click(screen.getByRole('button', { name: 'November' }));
-    return () => dialog('Month');
-  }
-
-  it.each([
-    ['1999-01-01', 'Choose a day from 2000 on.'],
-    ['2101-01-01', 'Choose a day up to 2100.'],
-  ])('is refused in the sheet: %s', async (day, reason) => {
-    const app = await open('Transactions');
-    const month = await monthSheet(app);
-    await fireEvent.input(within(month()).getByLabelText('From'), { target: { value: day } });
-    await app.user.click(within(month()).getByRole('button', { name: 'Show' }));
-    expect(text(month())).toContain(reason);
-  });
-
-  it('refuses a day that is not real, which a field gives as nothing', async () => {
-    const app = await open('Transactions');
-    const month = await monthSheet(app);
-    const from = within(month()).getByLabelText('From') as HTMLInputElement;
-    Object.defineProperty(from, 'validity', { value: { badInput: true } });
-    await app.user.click(within(month()).getByRole('button', { name: 'Show' }));
-    expect(text(month())).toContain('That is not a whole, real date.');
+    await app.user.click(screen.getByRole('button', { name: 'Dates' }));
+    const days = () => screen.getByRole('dialog', { name: 'Dates' });
+    await app.user.type(within(days()).getByRole('textbox', { name: 'From' }), `${typed}{Enter}`);
+    expect(within(days()).getByRole('alert').textContent).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Remove filter/ })).toBeNull();
   });
 
   it('is dropped from a remembered view', () => {
@@ -77,10 +61,9 @@ describe('a day the engine refuses', () => {
   });
 
   it.each([
-    ['transactions', { tmonth: '2026-10' }, 'transactions'],
+    ['transactions', { category: 'gone' }, 'transactions'],
     ['balances', { day: '2026-10-31' }, 'balances'],
     ['analysis', { period: 'three' }, 'analysis'],
-    ['overview', { month: '2026-10' }, 'overview'],
   ])('never locks %s, which falls back to its default', async (place, state, name) => {
     const inputs: unknown[] = [];
     const query = async (asked: string, input?: unknown) => {
@@ -101,12 +84,12 @@ describe('a day the engine refuses', () => {
   });
 });
 
-describe('the day typed in Balances', () => {
+describe('the day typed in Accounts', () => {
   const field = () => screen.getByLabelText('Day') as HTMLInputElement;
   const net = () => text(region(/^Net balance on /));
-  async function balances() {
-    const app = await open('Balances');
-    await waitFor(() => expect(field().value).toBe('2026-11-30'));
+  async function accounts() {
+    const app = await open('Accounts');
+    await waitFor(() => expect(field().value).toBe('2026-12-26'));
     return app;
   }
   /** As a browser does it: a change at every valid day passed on the way. */
@@ -117,9 +100,9 @@ describe('the day typed in Balances', () => {
   };
 
   it('is applied on Enter or on leaving, and not while typed', async () => {
-    await balances();
+    await accounts();
     await typed(['2026-06-01', '0002-06-01', '2025-06-01']);
-    expect(net()).toContain('on 30 November');
+    expect(net()).toContain('Net balance today');
     await fireEvent.keyDown(field(), { key: 'Enter' });
     await waitFor(() => expect(net()).toContain('on 1 June 2025'));
     await typed(['2026-10-15']);
@@ -131,21 +114,21 @@ describe('the day typed in Balances', () => {
     ['2027-06-01', 'Balances go up to today.'],
     ['1999-03-15', 'Choose a day from 2000 on.'],
   ])('is put back with why where it cannot be: %s', async (value, reason) => {
-    await balances();
+    await accounts();
     await typed(['2026-06-01', value]);
     await fireEvent.blur(field());
     expect(screen.getByText(reason)).toBeTruthy();
-    expect(field().value).toBe('2026-11-30');
-    expect(net()).toContain('on 30 November');
+    expect(field().value).toBe('2026-12-26');
+    expect(net()).toContain('Net balance today');
   });
 
   it('is put back where it is not real', async () => {
-    await balances();
+    await accounts();
     await typed([]);
     Object.defineProperty(field(), 'validity', { value: { badInput: true }, configurable: true });
     await fireEvent.blur(field());
     expect(screen.getByText('That is not a whole, real date.')).toBeTruthy();
-    expect(field().value).toBe('2026-11-30');
+    expect(field().value).toBe('2026-12-26');
   });
 });
 
@@ -160,10 +143,11 @@ describe('Back', () => {
     return () => scrolled.filter((e) => e.closest('.tx-places'));
   }
 
-  it.each([390, 1440])('returns to the row and the height on Overview at %i', async (width) => {
-    const app = await open('Overview', width < 500 ? { device: android } : {}, width);
+  it.each([390, 1440])('returns to the row and the height on Analysis at %i', async (width) => {
+    const app = await open('Analysis', width < 500 ? { device: android } : {}, width);
     const header = watched();
-    const row = () => within(region('Where it went')).getByRole('button', { name: /Groceries/ });
+    const row = () => within(region('Categories')).getByRole('button', { name: /^Groceries/ });
+    await waitFor(() => expect(row()).toBeTruthy());
     page().scrollTop = 900;
     row().focus();
     await app.user.keyboard('{Enter}');
@@ -175,16 +159,8 @@ describe('Back', () => {
     expect(header()).toEqual([]);
   });
 
-  it('puts the keyboard in the list from See payments', async () => {
-    const app = await open('Overview');
-    screen.getByRole('button', { name: 'See payments' }).focus();
-    await app.user.keyboard('{Enter}');
-    await shownList();
-    await waitFor(() => expect(document.activeElement).toBe(firstRow()));
-  });
-
-  it('returns to the account pressed in Balances, once it is read again', async () => {
-    const app = await open('Balances', { device: android }, 390);
+  it('returns to the account pressed in Accounts, once it is read again', async () => {
+    const app = await open('Accounts', { device: android }, 390);
     const header = watched();
     const row = () =>
       within(region('Bank accounts')).getByRole('button', { name: /^Harbour Bank/ });
@@ -204,15 +180,18 @@ describe('Back', () => {
 
 describe('smaller things', () => {
   it('writes nothing under 12px in what a day, a figure or a row adds', () => {
-    const css = readFileSync('src/lib/design/money.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const css = ['money', 'money-list', 'money-accounts']
+      .map((f) => readFileSync(`src/lib/design/${f}.css`, 'utf8'))
+      .join('')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
       on: m[1]!.split(',').map((s) => s.trim()),
       body: m[2]!,
     }));
     for (const small of [
       '.tx-dleft small',
-      '.tx-dbal small',
-      '.tx-brow .who small',
+      '.tx-dnet',
+      '.tx-brow small',
       '.tx-figures small',
       '.tx-prow .who small',
     ])
@@ -222,17 +201,12 @@ describe('smaller things', () => {
       ).toBe(true);
   });
 
-  it('says one word for a net balance not all known, under the tile’s figure', async () => {
-    const app = await open('Overview', { money: { late: true } });
-    const chart = screen.getByRole('group', { name: 'Spent in each month, by category' });
-    await app.user.click(within(chart).getByRole('button', { name: /^December 2026/ }));
-    await waitFor(() => expect(region('Spent in December')).toBeTruthy());
-    const tile = region('Net balance');
-    expect(text(tile.querySelector('.tl small')!)).toBe('Net balance, 26 Dec');
-    expect(within(tile).getByText('Incomplete')).toBeTruthy();
-    await app.user.click(
-      within(tile).getByRole('button', { name: /, incomplete, .*Open Balances$/ }),
-    );
+  it('says that a net balance is not all known, and opens Accounts on its day', async () => {
+    const app = await open('Analysis', { money: { late: true } });
+    const net = await screen.findByRole('button', {
+      name: / from statements up to 17 December\. Open Accounts$/,
+    });
+    await app.user.click(net);
     await waitFor(() =>
       expect(text(region(/^Net balance on /))).toContain('From statements up to 17 December.'),
     );
@@ -241,12 +215,10 @@ describe('smaller things', () => {
   it('says one day once', async () => {
     const app = await open('Transactions');
     await shownList();
-    await app.user.click(screen.getByRole('button', { name: 'November' }));
+    await app.user.click(screen.getByRole('button', { name: 'Dates' }));
+    const days = () => screen.getByRole('dialog', { name: 'Dates' });
     for (const name of ['From', 'To'])
-      await fireEvent.input(within(dialog('Month')).getByLabelText(name), {
-        target: { value: '2026-11-10' },
-      });
-    await app.user.click(within(dialog('Month')).getByRole('button', { name: 'Show' }));
+      await app.user.type(within(days()).getByRole('textbox', { name }), '10/11/26{Enter}');
     await waitFor(() => expect(screen.getByRole('button', { name: '10 Nov' })).toBeTruthy());
     expect(spanSaid({ from: '2026-06-10', to: '2026-06-10' })).toBe('10 Jun 2026');
   });
@@ -258,17 +230,5 @@ describe('smaller things', () => {
     await app.user.click(within(dialog('Account')).getByRole('button', { name: 'Northway Bank' }));
     await waitFor(() => expect(screen.getByText('Northway Bank has no payments')).toBeTruthy());
     expect(screen.queryByText('Nothing matches')).toBeNull();
-  });
-
-  it('says a row’s endings and one bill in its name', async () => {
-    await open('Balances', { money: { shared: true } });
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', {
-          name: /^Northway RuPay and Northway Signature, ending 6619 and 6602, one bill, /,
-        }),
-      ).toBeTruthy(),
-    );
-    expect(screen.getByRole('button', { name: /^Harbour Bank, ending 4021, / })).toBeTruthy();
   });
 });

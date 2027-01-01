@@ -1,10 +1,12 @@
 /** Analysis as the user sees it and presses it, against the fake engine. */
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
 import { dialog, places, renderApp } from '../../test/render';
 import { rupees } from './format';
-import type { MoneyAnalysis, MoneyAnalysisInput } from './types';
+import type { MoneyAnalysis, MoneyAnalysisInput, MoneyListInput } from './types';
 
 type App = Awaited<ReturnType<typeof renderApp>>;
 
@@ -29,11 +31,12 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const slider = () => screen.getByRole('slider');
 const says = (app: App, input: MoneyAnalysisInput = {}) =>
   app.engine.money.query('analysis', input) as MoneyAnalysis;
-const asked = (app: App) =>
+const inputs = <T>(app: App, name: string) =>
   app.engine.calls
-    .filter((c) => (c.params as { name?: string })?.name === 'analysis')
-    .map((c) => (c.params as { input: MoneyAnalysisInput }).input)
-    .at(-1)!;
+    .filter((c) => (c.params as { name?: string })?.name === name)
+    .map((c) => (c.params as { input: T }).input);
+const asked = (app: App) => inputs<MoneyAnalysisInput>(app, 'analysis').at(-1)!;
+const listed = (app: App) => inputs<MoneyListInput>(app, 'transactions').at(-1)!;
 const period = () => within(screen.getByRole('radiogroup', { name: 'Period' }));
 const side = async (app: App, name: string) =>
   app.user.click(
@@ -42,121 +45,243 @@ const side = async (app: App, name: string) =>
     }),
   );
 const said = (span: string) => waitFor(() => expect(screen.getByText(span)).toBeTruthy());
+const inList = () =>
+  waitFor(() => expect(tab('Transactions').getAttribute('aria-checked')).toBe('true'));
 
 async function open(options: FakeOptions = {}, width = 1440): Promise<App> {
   const app = await renderApp({ modules: ['money'], money: {}, ...options }, width);
   await app.user.click(within(places()).getByRole('button', { name: /^Transactions/ }));
-  await waitFor(() => expect(tabs()).toBeTruthy());
-  await app.user.click(tab('Analysis'));
   await waitFor(() => expect(figures()).toBeTruthy());
   return app;
 }
+async function six(options: FakeOptions = {}) {
+  const app = await open(options);
+  await app.user.click(period().getByRole('radio', { name: 'Last 6 months' }));
+  await said('June to 26 December 2026');
+  return app;
+}
+/** Days of the user's own, typed and left. */
+async function ownDays(app: App, from: string, to: string) {
+  await app.user.click(period().getByRole('radio', { name: 'Custom' }));
+  for (const [name, value] of [
+    ['From', from],
+    ['To', to],
+  ] as const) {
+    const field = await screen.findByRole('textbox', { name });
+    await app.user.clear(field);
+    await app.user.type(field, `${value}{Enter}`);
+  }
+}
 
-afterEach(() => vi.restoreAllMocks());
+describe('a month opened from its column', () => {
+  const column = async () => {
+    const group = await screen.findByRole('group', { name: 'Spent in each month, by category' });
+    return within(group).getAllByRole('button')[0]!;
+  };
+  const checked = () => period().queryAllByRole('radio', { checked: true });
+
+  it('is no kind’s own, and is left by Back for the period before', async () => {
+    const app = await six();
+    await app.user.click(await column());
+    await said('June 2026');
+    expect(checked()).toEqual([]);
+    // The keyboard still has a way into the kinds.
+    expect(period().getByRole('radio', { name: 'This month' }).getAttribute('tabindex')).toBe('0');
+    await back();
+    await said('June to 26 December 2026');
+    expect(tab('Analysis').getAttribute('aria-checked')).toBe('true');
+    expect(checked().map((r) => r.textContent?.trim())).toEqual(['Last 6 months']);
+  });
+
+  it('is marked where it is the kind’s own', async () => {
+    const app = await open();
+    await app.user.click(period().getByRole('radio', { name: 'Last month' }));
+    await said('November 2026');
+    expect(checked().map((r) => r.textContent?.trim())).toEqual(['Last month']);
+    await app.user.click(button('Period before'));
+    await said('October 2026');
+    expect(checked()).toEqual([]);
+  });
+});
+
+describe('a period whose last month has no bank statements', () => {
+  const line = /has no bank statements yet, so Left over is too low\./;
+
+  it('says so under the figures, and only then', async () => {
+    const app = await open();
+    // One month says "Not in yet" instead.
+    expect(screen.queryByText(line)).toBeNull();
+    await app.user.click(period().getByRole('radio', { name: 'Last 6 months' }));
+    await said('June to 26 December 2026');
+    const last = says(app, { kind: 'six' }).months.at(-1)!;
+    const short = last.state === 'partly' && !last.moneyIn;
+    expect(!!screen.queryByText(line)).toBe(short);
+  });
+});
+
+describe('the date sheet of a phone', () => {
+  const sheet = async () => {
+    const app = await open({ device: android }, 390);
+    await app.user.click(button('Period: This month. Change'));
+    await app.user.click(within(dialog('Period')).getByRole('button', { name: 'Custom' }));
+    await app.user.click(await screen.findByRole('button', { name: 'Choose From' }));
+    return { app, inside: within(dialog('From')) };
+  };
+
+  it('has the days in sevens, a field to type in and Done', async () => {
+    const { inside } = await sheet();
+    const days = inside.getByRole('group', { name: 'Day' }).querySelector('.tx-days')!;
+    // A class of its own: Apply's `.days` once laid these out in a row.
+    expect(days.querySelectorAll('button')).toHaveLength(32);
+    const css = readFileSync('src/lib/design/money-analysis.css', 'utf8');
+    expect(css).toMatch(/\.tx-ymd \.tx-days \{\s*grid-template-columns: repeat\(7,/);
+    // One foot: the days understood, then Done, and no hint, which the field's own words give.
+    const done = inside.getByRole('button', { name: 'Done' });
+    expect(done.closest('.foot')!.textContent).toMatch(/^1 December 2026 to .*Done$/);
+    expect(inside.queryByText(/31 June becomes/)).toBeNull();
+    const field = inside.getByRole('textbox', { name: 'Type the first day' });
+    expect(field.getAttribute('placeholder')).toBe('may 2026 or 12/6/26');
+    expect(css).toMatch(/body\.is-phone \.tx-ymd \.cols \{[^}]*overflow-y: auto/);
+    expect(css).toMatch(/body\.is-phone \.tx-ymd \{[^}]*var\(--safe-bottom/);
+  });
+
+  it('reads what is typed by the same rules, and says what is no date', async () => {
+    const { app, inside } = await sheet();
+    const field = () => inside.getByRole('textbox', { name: 'Type the first day' });
+    await app.user.clear(field());
+    await app.user.type(field(), '5th march 26{Enter}');
+    await waitFor(() => expect(asked(app).span?.from).toBe('2026-03-05'));
+    await app.user.clear(field());
+    await app.user.type(field(), 'soon{Enter}');
+    expect(inside.getByRole('alert').textContent).toMatch(/^Not a date/);
+  });
+});
 
 describe('Analysis', () => {
-  it('opens on six months with four figures, their change and where the rest went', async () => {
+  it('opens on this month with four figures and how the month goes', async () => {
     const app = await open();
     const a = says(app);
-    await said('June to November 2026');
-    expect(period().getByRole('radio', { name: '6 months' }).getAttribute('aria-checked')).toBe(
+    await said('December 2026, so far');
+    expect(period().getByRole('radio', { name: 'This month' }).getAttribute('aria-checked')).toBe(
       'true',
     );
-    for (const name of ['Money in', 'Spent', 'Loans', 'Left over'])
+    for (const name of ['Spent', 'Money in', 'Left over', 'Net balance'])
       expect(text(figures())).toContain(name);
-    expect(text(figures())).toContain(rupees(a.total.moneyIn));
-    expect(text(figures())).toContain(rupees(a.total.left));
-    expect(text(figures())).toContain('than before');
-    expect(text(figures())).toContain(`${rupees(a.total.aside)} was set aside`);
-    expect(text(figures())).toContain('Before is December 2025 to May 2026.');
+    for (const amount of [a.total.spent, a.total.moneyIn, a.total.left])
+      expect(text(figures())).toContain(rupees(amount));
+    expect(text(figures())).toContain(a.pace!.sentence);
+    expect(text(figures())).toContain(a.cover!);
+    expect(screen.queryByRole('button', { name: 'Today' })).toBeNull();
+    expect(region('What was spent')).toBeTruthy();
+    expect(text(region('Categories'))).toContain('Against a usual month');
+    expect(region('Largest payments')).toBeTruthy();
     expect(region('Every month')).toBeTruthy();
-    expect(region('What repeats')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Balance of each account' })).toBeNull();
   });
 
-  it('takes another period, steps by its length, and keeps the keyboard', async () => {
+  it('takes another period, steps by its length, and comes back by Today', async () => {
     const app = await open();
-    await app.user.click(period().getByRole('radio', { name: '3 months' }));
-    await said('September to November 2026');
+    await app.user.click(period().getByRole('radio', { name: 'Last 3 months' }));
+    await said('September to 26 December 2026');
     const before = button('Period before');
     await app.user.click(before);
-    await said('June to August 2026');
-    expect(document.activeElement).toBe(before);
-    expect(asked(app)).toMatchObject({
-      kind: 'three',
-      span: { from: '2026-06-01', to: '2026-08-31' },
-    });
-    await app.user.click(period().getByRole('radio', { name: 'Financial year' }));
-    await said('2026–27, April to November');
-    // December has something in it: the rest of the year, and then nothing further.
-    await app.user.click(button('Period after'));
-    await said('2026–27, April to December');
-    expect(button('Period after').getAttribute('aria-disabled')).toBe('true');
+    const earlier = says(app, { kind: 'three' }).earlier!;
+    await waitFor(() => expect(asked(app)).toEqual({ kind: 'three', span: earlier }));
+    await app.user.click(button('Today'));
+    await said('September to 26 December 2026');
+    expect(asked(app)).toEqual({ kind: 'three' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Today' })).toBeNull());
   });
 
-  it('takes days of the user’s own, names the part months and refuses the wrong way', async () => {
+  it('draws each category over the months up to the one looked at', async () => {
     const app = await open();
-    await said('June to November 2026');
-    await app.user.click(period().getByRole('radio', { name: 'Custom' }));
-    const from = () => screen.getByLabelText('From') as HTMLInputElement;
-    await waitFor(() => expect(from().value).toBe('2026-06-01'));
-    const to = () => screen.getByLabelText('To') as HTMLInputElement;
-    await fireEvent.input(from(), { target: { value: '2026-12-01' } });
-    await app.user.click(button('Show'));
-    expect(screen.getByText('From is after To.')).toBeTruthy();
-    await fireEvent.input(from(), { target: { value: '2026-06-05' } });
-    await fireEvent.input(to(), { target: { value: '2026-11-12' } });
-    await app.user.click(button('Show'));
-    await said('5 Jun to 12 Nov 2026');
+    expect(says(app).trend.length).toBeGreaterThan(1);
+    const row = within(region('Categories')).getByRole('button', { name: /^Groceries, / });
+    expect(row.getAttribute('aria-label')).toMatch(/November ₹.*December ₹/);
+    expect(row.querySelector('.spark path')).toBeTruthy();
+  });
+
+  it('says how a longer period changed from the one before', async () => {
+    const app = await six();
+    const a = says(app, { kind: 'six' });
+    // A change for each of the three amounts, and against what, once.
+    expect(a.change).toBeTruthy();
+    expect(text(figures()).match(/(than|as) before/g)).toHaveLength(3);
+    expect(text(figures()).match(/Changes are against /g)).toHaveLength(1);
+    if (a.comparedTo) expect(text(figures())).toContain(`up to ${Number(a.comparedTo.slice(8))} `);
+    expect(text(region('Categories'))).toContain('Change from before');
+  });
+
+  it('takes days of the user’s own and names the part months', async () => {
+    const app = await open();
+    await ownDays(app, '5 june 2026', '12/11/26');
+    await said('5 June 2026 to 12 November 2026');
+    expect(asked(app)).toEqual({ kind: 'custom', span: { from: '2026-06-05', to: '2026-11-12' } });
+    await side(app, 'In and out');
     expect(screen.getByText('Part of a month: 5 to 30 June and 1 to 12 November.')).toBeTruthy();
   });
 
-  it('says so where there is nothing to compare with', async () => {
-    const app = await open();
-    await app.user.click(period().getByRole('radio', { name: '12 months' }));
-    await said('December 2025 to November 2026');
-    expect(says(app, { kind: 'twelve' }).before).toBeNull();
-    expect(text(figures())).toContain('No comparison');
-    expect(text(figures())).not.toContain('than before');
-    expect(screen.queryByText('Change from before')).toBeNull();
-  });
-
   it('says so where statements cover nothing of a period', async () => {
-    await open();
-    await ownDays('2024-01-01', '2024-03-31');
+    const app = await open();
+    await ownDays(app, '2024', '2024');
     await waitFor(() => expect(screen.getByText('No statements cover this period.')).toBeTruthy());
   });
 
-  it('reads the chart by the keyboard, and opens a month on Overview', async () => {
+  it('reads a month day by day by the keyboard, and lists the day opened', async () => {
     const app = await open();
-    await said('June to November 2026');
     const chart = slider();
     chart.focus();
     await app.user.keyboard('{ArrowRight}');
     expect(chart.getAttribute('aria-valuetext')).toMatch(
-      /^June 2026: in ₹.*left over, set aside ₹.*stayed in the bank ₹/,
+      /^1 December: ₹[\d,.]+ spent, A usual month ₹/,
     );
     await app.user.keyboard('{End}');
-    expect(chart.getAttribute('aria-valuetext')).toMatch(/^November 2026/);
-    expect(chart.getAttribute('aria-valuenow')).toBe('5');
-    expect(text(screen.getByRole('tooltip'))).toContain('Stayed in the bank');
-    await app.user.keyboard('{Home}');
-    expect(chart.getAttribute('aria-valuenow')).toBe('0');
-    await app.user.keyboard('{Enter}');
-    await waitFor(() => expect(region('Spent in June')).toBeTruthy());
-    await waitFor(() => expect(document.activeElement).toBe(tab('Overview')));
+    expect(chart.getAttribute('aria-valuetext')).toMatch(/^31 December: ₹[\d,.]+ in a usual month/);
+    await app.user.keyboard('{Home}{ArrowRight}{Enter}');
+    await inList();
+    expect(listed(app)).toMatchObject({ from: '2026-12-02', to: '2026-12-02' });
     await back();
     await waitFor(() => expect(figures()).toBeTruthy());
+  });
+
+  it('draws a column a month over longer, and opens the month pressed', async () => {
+    const app = await six();
+    const cols = () =>
+      within(screen.getByRole('group', { name: 'Spent in each month, by category' })).getAllByRole(
+        'button',
+      );
+    expect(cols()).toHaveLength(says(app, { kind: 'six' }).months.length);
+    expect(cols()[0]!.getAttribute('aria-label')).toMatch(/^June 2026, spent ₹/);
+    await app.user.click(cols()[0]!);
+    await said('June 2026');
+    expect(asked(app)).toEqual({
+      kind: 'last_month',
+      span: { from: '2026-06-01', to: '2026-06-30' },
+    });
+    await app.user.click(period().getByRole('radio', { name: 'Last 6 months' }));
+    await said('June to 26 December 2026');
+    await app.user.click(cols().at(-1)!);
+    await said('December 2026, so far');
+    expect(asked(app)).toEqual({ kind: 'this_month' });
+  });
+
+  it('lists a category pressed in the keys, with the days shown', async () => {
+    const app = await six();
+    const key = within(region('What was spent')).getByRole('button', { name: 'Groceries' });
+    await app.user.click(key);
+    await inList();
+    expect(listed(app)).toMatchObject({
+      category: 'groceries',
+      from: '2026-06-01',
+      to: '2026-12-26',
+    });
   });
 
   it('shows a balance of net or of one account, and opens a day of it', async () => {
     const app = await open();
     await side(app, 'Balance');
     const a = says(app);
-    const last = a.balance.at(-1)!;
-    expect(text(region('Net balance over time'))).toContain(
-      `${rupees(last.amount!)} on 30 November`,
-    );
-    expect(text(region('Net balance over time'))).toContain('than on 31 May');
+    expect(text(region('Net balance over time'))).toContain(rupees(a.balance.at(-1)!.amount!));
     await app.user.click(button('Balance of Net balance. Change'));
     await app.user.click(
       within(dialog('Balance of')).getByRole('button', { name: 'Harbour Card, owed' }),
@@ -168,158 +293,35 @@ describe('Analysis', () => {
     );
     slider().focus();
     await app.user.keyboard('{End}{Enter}');
-    await waitFor(() => expect(region(/^Net balance on /)).toBeTruthy());
-    expect((screen.getByLabelText('Day') as HTMLInputElement).value).toBe('2026-11-30');
-  });
-
-  it('lists the balance of each account under the chart, on both sides of it', async () => {
-    const app = await open();
-    await said('June to November 2026');
-    const a = says(app);
-    const each = () => region('Balance of each account');
-    const rows = () => [...each().querySelectorAll('button')];
-    for (const name of ['In and out', 'Balance']) {
-      await side(app, name);
-      expect(rows().map((r) => r.querySelector('.cn b')!.textContent)).toEqual([
-        'Net balance',
-        ...a.accounts.filter((c) => !c.old).map((c) => c.name),
-        ...a.accounts.filter((c) => c.old).map((c) => c.name),
-      ]);
-    }
-    expect(text(rows()[0]!)).toContain(rupees(a.net.at(-1)!.amount!));
-    expect(text(rows()[1]!)).toContain('·· 4021');
-    expect(text(each())).toContain('Cards, not in net');
-    expect(text(each())).toContain('Loans, not in net');
-    expect(rows()[1]!.getAttribute('aria-label')).toMatch(
-      /^Harbour Bank, ending 4021, ₹[\d,.]+, ₹[\d,]+ (more|less) than on 31 May\. Show in the chart$/,
+    await waitFor(() => expect(tab('Accounts').getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() =>
+      expect(inputs<{ day?: string }>(app, 'balances').at(-1)!.day).toBe(
+        says(app, { account: 'acard' }).balance.at(-1)!.day,
+      ),
     );
   });
 
-  it('lists an account long silent apart from those in net', async () => {
-    const app = await open({ money: { old: true } });
-    await said('June to November 2026');
-    const each = () => text(region('Balance of each account'));
-    // It stopped before this period, which so says nothing of it.
-    expect(each()).not.toContain('Quayside Savings');
-    await app.user.click(period().getByRole('radio', { name: 'Financial year' }));
-    await said('2026–27, April to November');
-    await app.user.click(button('Period before'));
-    await waitFor(() => expect(each()).toContain('Quayside Savings'));
-    expect(each()).toContain('as of 30 Sep');
-    expect(each().indexOf('Quayside Savings')).toBeGreaterThan(
-      each().indexOf('Older accounts, not in net'),
+  it('opens Accounts on the day Net balance is of', async () => {
+    const app = await open();
+    const last = [...says(app).net].reverse().find((p) => p.amount !== null)!;
+    const net = button(/^Net balance, ₹.* Open Accounts$/);
+    expect(text(net)).toContain(rupees(last.amount!));
+    await app.user.click(net);
+    await waitFor(() => expect(tab('Accounts').getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() =>
+      expect(inputs<{ day?: string }>(app, 'balances').at(-1)!.day).toBe(last.day),
     );
   });
 
-  it('draws the account of a row that is pressed, and marks it, as the menu does', async () => {
-    const app = await open();
-    await said('June to November 2026');
-    const row = (name: RegExp) =>
-      within(region('Balance of each account')).getByRole('button', { name });
-    const pressed = () =>
-      [...region('Balance of each account').querySelectorAll('[aria-current]')].map(
-        (r) => r.querySelector('.cn b')!.textContent,
-      );
-    expect(pressed()).toEqual([]);
-    await app.user.click(row(/^Harbour Card, /));
-    await waitFor(() => expect(region('Harbour Card over time')).toBeTruthy());
-    expect(button('Balance of Harbour Card, owed. Change')).toBeTruthy();
-    expect(pressed()).toEqual(['Harbour Card']);
-    expect(document.activeElement).toBe(row(/^Harbour Card, /));
-    await app.user.click(row(/^Net balance, /));
-    await waitFor(() => expect(region('Net balance over time')).toBeTruthy());
-    expect(pressed()).toEqual(['Net balance']);
-    await app.user.click(button('Balance of Net balance. Change'));
-    await app.user.click(
-      within(dialog('Balance of')).getByRole('button', { name: 'Northway Bank' }),
-    );
-    await waitFor(() => expect(pressed()).toEqual(['Northway Bank']));
-  });
-
-  it('brings the chart back into view when a row is pressed below it', async () => {
-    const app = await open();
-    await said('June to November 2026');
-    const trend = document.querySelector<HTMLElement>('.tx-trend')!;
-    const scrolled = vi.fn();
-    trend.scrollIntoView = scrolled;
-    const top = vi.spyOn(trend, 'getBoundingClientRect');
-    const press = (name: RegExp) =>
-      app.user.click(within(region('Balance of each account')).getByRole('button', { name }));
-    top.mockReturnValue({ top: 40 } as DOMRect);
-    await press(/^Harbour Bank, /);
-    await waitFor(() => expect(region('Harbour Bank over time')).toBeTruthy());
-    expect(scrolled).not.toHaveBeenCalled();
-    top.mockReturnValue({ top: -300 } as DOMRect);
-    await press(/^Net balance, /);
-    await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
-  });
-
-  it('lists each bank’s balance of the day beside a point of Net balance alone', async () => {
-    const app = await open();
-    await said('June to November 2026');
-    await side(app, 'Balance');
-    slider().focus();
-    await app.user.keyboard('{End}');
-    const tip = () => text(screen.getByRole('tooltip'));
-    expect(tip()).toContain('Harbour Bank₹');
-    expect(tip()).toContain('Northway Bank₹');
-    expect(tip()).not.toContain('Harbour Card');
-    expect(slider().getAttribute('aria-valuetext')).toMatch(/Harbour Bank ₹.*Northway Bank ₹/);
-    await app.user.click(
-      within(region('Balance of each account')).getByRole('button', { name: /^Harbour Bank, / }),
-    );
-    await waitFor(() => expect(region('Harbour Bank over time')).toBeTruthy());
-    slider().focus();
-    await app.user.keyboard('{End}');
-    expect(slider().getAttribute('aria-valuetext')).not.toContain('Northway Bank');
-  });
-
-  it('says as of which day an amount older than the period’s end is', async () => {
-    const app = await open({ money: { late: true } });
-    await app.user.click(button('Period after'));
-    await said('July to December 2026');
-    const bank = within(region('Balance of each account')).getByRole('button', {
-      name: /^Northway Bank, /,
-    });
-    expect(text(bank)).toContain('as of 17 Dec');
-    expect(bank.getAttribute('aria-label')).toContain('as of 17 Dec');
-  });
-
-  it('keeps the period, side and account while away', async () => {
-    const app = await open();
-    await app.user.click(period().getByRole('radio', { name: '3 months' }));
-    await side(app, 'Balance');
-    await app.user.click(tab('Overview'));
-    await waitFor(() => expect(region('Where it went')).toBeTruthy());
-    await app.user.click(tab('Analysis'));
-    await said('September to November 2026');
-    expect(region('Net balance over time')).toBeTruthy();
-  });
-
-  it('keeps the old chart until the new answer is there', async () => {
-    const app = await open();
-    await said('June to November 2026');
-    const chart = slider();
-    const release = app.engine.hold('module_query');
-    await app.user.click(period().getByRole('radio', { name: '3 months' }));
-    expect(slider()).toBe(chart);
-    expect(screen.getByText('June to November 2026')).toBeTruthy();
-    release();
-    await said('September to November 2026');
-    expect(slider()).toBe(chart);
-  });
-
-  it('opens a category’s payments for the period, and comes back where it was', async () => {
-    const app = await open();
-    await said('June to November 2026');
+  it('opens a category’s payments, and comes back where it was', async () => {
+    const app = await six();
     const page = document.getElementById('scroll')!;
     page.scrollTop = 400;
     const row = () => within(region('Categories')).getByRole('button', { name: /^Groceries, / });
-    expect(row().getAttribute('aria-label')).toMatch(/payments?\. June ₹.*November ₹/);
+    expect(row().getAttribute('aria-label')).toMatch(/payments?\. June ₹.*December ₹/);
     await app.user.click(row());
-    await waitFor(() => expect(region('Transactions').querySelector('[data-key]')).toBeTruthy());
-    expect(button('Remove filter Groceries')).toBeTruthy();
-    expect(button('Remove filter 1 Jun to 30 Nov')).toBeTruthy();
+    await inList();
+    expect(listed(app)).toMatchObject({ category: 'groceries', from: '2026-06-01' });
     await back();
     await waitFor(() => expect(document.activeElement).toBe(row()));
     expect(page.scrollTop).toBe(400);
@@ -327,38 +329,100 @@ describe('Analysis', () => {
 
   it('opens what was paid to one of those paid the most', async () => {
     const app = await open();
-    const first = () => within(region('Paid the most')).getAllByRole('button')[0]!;
-    const name = first().getAttribute('aria-label')!.split(',')[0]!;
-    await app.user.click(first());
-    await waitFor(() => expect(button(`Remove filter ${name}`)).toBeTruthy());
-    expect(button('Remove filter 1 Jun to 30 Nov')).toBeTruthy();
+    const first = says(app).payees[0]!;
+    await app.user.click(within(region('Paid the most')).getAllByRole('button')[0]!);
+    await inList();
+    expect(listed(app)).toMatchObject({ payee: first.face.id, from: '2026-12-01' });
+  });
+
+  it('opens the list at one of the largest payments', async () => {
+    const app = await open();
+    const first = says(app).largest[0]!;
+    const row = within(region('Largest payments')).getAllByRole('button')[0]!;
+    expect(text(row)).toContain(rupees(first.amount));
+    await app.user.click(row);
+    await inList();
+    await waitFor(() =>
+      expect(inputs<MoneyListInput>(app, 'transactions').at(-1)!.from).toBeUndefined(),
+    );
+  });
+
+  it('lists what is not counted as spent apart', async () => {
+    const app = await open();
+    expect(screen.queryByText('Not counted as spent')).toBeNull();
+    const food = app.engine.money.query('overview', null) as {
+      categories: { id: string; name: string; colour: string; icon: string }[];
+    };
+    const groceries = food.categories.find((c) => c.id === 'groceries')!;
+    app.engine.money.act('category_save', { ...groceries, new: false, counts: false });
+    app.engine.changed();
+    await waitFor(() => expect(screen.getByText('Not counted as spent')).toBeTruthy());
+    expect(button(/^Groceries, ₹[\d,.]+, not counted as spent/)).toBeTruthy();
+  });
+
+  it('shows one payee beside Every month only once its row is pressed', async () => {
+    const app = await open();
+    const pane = () => screen.queryByRole('region', { name: 'Selected payee' });
+    const rows = () => [...region('What repeats').querySelectorAll<HTMLElement>('.tx-mrow')];
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    expect(pane()).toBeNull();
+    await app.user.click(rows()[0]!);
+    await waitFor(() => expect(pane()).toBeTruthy());
+    await app.user.click(within(pane()!).getByRole('button', { name: 'Close' }));
+    expect(pane()).toBeNull();
+    expect(document.activeElement).toBe(rows()[0]);
+    await app.user.click(rows()[1]!);
+    await waitFor(() => expect(pane()).toBeTruthy());
+    await app.user.keyboard('{Escape}');
+    expect(pane()).toBeNull();
+  });
+
+  it('asks who is this at the foot', async () => {
+    const app = await open();
+    await app.user.click(button('Who is this?'));
+    expect(dialog('Who is this?')).toBeTruthy();
   });
 
   it('gives a finger a button under the chart, and lets the page scroll', async () => {
     const app = await open({ device: android }, 390);
-    await said('Jun to Nov 2026');
-    expect(screen.getByText('Touch the chart to read a month')).toBeTruthy();
-    expect(button('Period: 6 months. Change')).toBeTruthy();
+    expect(screen.getByText('Touch the chart to read a day')).toBeTruthy();
+    expect(button('Period: This month. Change')).toBeTruthy();
     const chart = slider();
     await fireEvent.pointerDown(chart, { pointerType: 'touch', clientX: 0 });
-    const opens = () => button(/^Open \w+ on Overview$/);
-    expect(opens().textContent).toBe('Open June on Overview');
+    const opens = () => button(/^See payments on /);
+    expect(opens().textContent).toBe('See payments on 1 December');
     // A tap reads; it is the button that opens.
     await fireEvent.click(chart);
-    expect(screen.queryByRole('region', { name: /^Spent in/ })).toBeNull();
-    // Drawn sideways it reads on; taken over by the page's scrolling, nothing was read.
-    await fireEvent.pointerDown(chart, { pointerType: 'touch', clientX: 0 });
-    await fireEvent.pointerMove(chart, { pointerType: 'touch', clientX: 5000 });
-    expect(opens().textContent).toBe('Open November on Overview');
-    await fireEvent.pointerCancel(chart, { pointerType: 'touch' });
-    expect(opens().textContent).toBe('Open June on Overview');
+    expect(tab('Analysis').getAttribute('aria-checked')).toBe('true');
     await app.user.click(opens());
-    await waitFor(() => expect(region('Spent in June')).toBeTruthy());
+    await inList();
+  });
+
+  it('keeps the period and the side while away', async () => {
+    const app = await open();
+    await app.user.click(period().getByRole('radio', { name: 'Last 3 months' }));
+    await side(app, 'Balance');
+    await app.user.click(tab('Accounts'));
+    await app.user.click(tab('Analysis'));
+    await said('September to 26 December 2026');
+    expect(region('Net balance over time')).toBeTruthy();
+  });
+
+  it('keeps the old chart until the new answer is there', async () => {
+    const app = await six();
+    const chart = () => screen.getByRole('group', { name: 'Spent in each month, by category' });
+    const first = chart();
+    const release = app.engine.hold('module_query');
+    await app.user.click(period().getByRole('radio', { name: 'Last 3 months' }));
+    expect(chart()).toBe(first);
+    expect(screen.getByText('June to 26 December 2026')).toBeTruthy();
+    release();
+    await said('September to 26 December 2026');
+    expect(chart()).toBe(first);
   });
 
   it('keeps what was seen on a phone when the Mac is away, and says what was not', async () => {
     const app = await open({ device: companion }, 390);
-    await said('Jun to Nov 2026');
     app.engine.stop();
     await waitFor(() => expect(screen.getByText(/Your Mac is not answering/)).toBeTruthy());
     expect(figures()).toBeTruthy();
@@ -374,21 +438,12 @@ describe('Analysis', () => {
     await side(app, 'Balance');
     expect(text(region('Net balance over time'))).toContain('Nothing is known in this period.');
     expect(screen.queryByRole('slider')).toBeNull();
+    expect(text(figures())).toContain('Not known');
   });
 
   it('starts with one thing to do where there is nothing at all', async () => {
     const app = await renderApp({ modules: ['money'], money: { empty: true } });
     await app.user.click(within(places()).getByRole('button', { name: /^Transactions/ }));
-    await app.user.click(tab('Analysis'));
-    expect(screen.getByRole('heading', { name: 'No statements yet' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'No statements yet' })).toBeTruthy();
   });
 });
-
-/** Days of the user's own, typed and asked for. */
-async function ownDays(from: string, to: string) {
-  await fireEvent.click(period().getByRole('radio', { name: 'Custom' }));
-  await waitFor(() => expect(screen.getByLabelText('From')).toBeTruthy());
-  await fireEvent.input(screen.getByLabelText('From'), { target: { value: from } });
-  await fireEvent.input(screen.getByLabelText('To'), { target: { value: to } });
-  await fireEvent.click(button('Show'));
-}

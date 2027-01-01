@@ -10,20 +10,18 @@ use crate::derive::Way;
 use crate::ids::Id;
 use crate::mask::mask;
 use crate::model::{State, Statement};
+use crate::monthly::ordinal;
 use crate::passwords;
 use crate::reader::{Direction, Section};
 use crate::run::{Inner, Run};
 use crate::statements::unknown;
-use crate::text::{
-    date_of, day_and_month, month_name, month_number, month_of, period, total as sum,
-};
+use crate::text::{month_name, month_number, month_of, period, total as sum};
 use crate::types::{
-    MoneyAccount, MoneyCategoryUse, MoneyCheck, MoneyDot, MoneyHoldings, MoneyKind,
-    MoneyMonthState, MoneyMonthly, MoneyMonthlyGroup, MoneyMonthlyRow, MoneyNewAccount,
-    MoneySavedPassword, MoneyStatement, MoneyStop, MoneyStopKind, MoneyStopLine, MoneyStopRow,
-    MoneyWho, MoneyWhoName, MoneyWhoPayment,
+    MoneyCategoryUse, MoneyCheck, MoneyDot, MoneyHoldings, MoneyKind, MoneyMonthState,
+    MoneyMonthly, MoneyMonthlyGroup, MoneyMonthlyRow, MoneyNewAccount, MoneySavedPassword,
+    MoneyStatement, MoneyStop, MoneyStopKind, MoneyStopLine, MoneyStopRow, MoneyWho, MoneyWhoName,
+    MoneyWhoPayment,
 };
-use crate::views::list::ordinal;
 
 /// ₹1,000: what a name must have been paid to be worth asking about.
 const WORTH_ASKING: i64 = 100_000;
@@ -396,44 +394,6 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<MoneyStop, AppError> {
 
 // ---------- the settings page ----------
 
-fn accounts(book: &Book) -> Vec<MoneyAccount> {
-    let mut all: Vec<MoneyAccount> = book
-        .accounts
-        .iter()
-        .map(|a| {
-            let gaps: Vec<String> = a
-                .covered
-                .windows(2)
-                .map(|w| {
-                    let (from, to) = (date_of(w[0].1 + 1), date_of(w[1].0 - 1));
-                    let whole = from.ends_with("-01")
-                        && date_of(w[1].0).ends_with("-01")
-                        && from.get(..7) == to.get(..7);
-                    if whole {
-                        let month = month_number(&from).map_or("", month_name);
-                        format!("{month} {}", &from[..4])
-                    } else {
-                        format!("{} to {}", day_and_month(&from), day_and_month(&to))
-                    }
-                })
-                .collect();
-            let last = a.covered.last();
-            MoneyAccount {
-                id: Id::Account(a.id).to_string(),
-                name: a.name.clone(),
-                kind: a.kind,
-                ending: a.ending.clone(),
-                transactions: count_of(book.items.iter().filter(|i| i.account == a.id).count()),
-                from: last.map(|s| date_of(s.0)),
-                to: last.map(|s| date_of(s.1)),
-                gap: (!gaps.is_empty()).then(|| format!("Nothing for {}", gaps.join(", "))),
-            }
-        })
-        .collect();
-    all.sort_by(|a, b| a.name.cmp(&b.name));
-    all
-}
-
 fn statements(inner: &Inner, book: &Book) -> Vec<MoneyStatement> {
     // How many transactions only one statement has, and how many a payment app named.
     let data = &inner.store.data;
@@ -529,7 +489,6 @@ pub(crate) fn holdings(run: &Run) -> Result<MoneyHoldings, AppError> {
             .collect();
         Ok(MoneyHoldings {
             reader: inner.reader.clone(),
-            accounts: accounts(&book),
             statements: statements(inner, &book),
             passwords: passwords::all(&run.dir)
                 .into_iter()

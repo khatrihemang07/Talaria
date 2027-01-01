@@ -1,0 +1,600 @@
+/* Transactions: accounts, and the page of one. */
+
+/* A chart's colours, which the sheet of Analysis sets for its own. */
+.tx-bal,
+.tx-account-page {
+  --line-in: var(--money-in);
+  --line-out: var(--money-in);
+  --ground-left: color-mix(in srgb, var(--money-in) 14%, transparent);
+}
+
+/* one day: its figure on the left, every account on the right */
+.tx-bal {
+  display: grid;
+  grid-template-columns: minmax(360px, 5fr) minmax(0, 7fr);
+  gap: 32px;
+  align-items: start;
+  padding-top: 8px;
+}
+.tx .tx-bal section,
+.tx .tx-account-page section {
+  margin-top: 0;
+}
+.tx-net {
+  position: sticky;
+  top: 8px;
+  min-width: 0;
+}
+.tx-when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 28px;
+}
+.tx-when .field {
+  width: auto;
+  flex: 1 1 9em;
+  max-width: 13em;
+  /* Its words set the least, which `em` cannot: Android draws them larger. */
+  min-width: min-content;
+  min-height: 44px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tx-when .today {
+  min-height: 44px;
+  background: var(--card);
+  box-shadow: var(--shadow-s);
+}
+.tx-when .today[aria-pressed="true"] {
+  background: var(--sel);
+}
+.tx-when .err {
+  flex-basis: 100%;
+}
+.tx-when .err:empty {
+  display: none;
+}
+.tx-netbox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tx-netbox h2 {
+  font-size: max(12px, calc(16px * var(--ts)));
+  font-weight: 600;
+  color: var(--text2);
+}
+.tx-netfig {
+  font-size: max(12px, calc(56px * var(--ts)));
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tx-netfig.unknown {
+  color: var(--text2);
+  font-size: max(12px, calc(40px * var(--ts)));
+}
+.tx-netbox .say {
+  font-size: max(12px, calc(17px * var(--ts)));
+  max-width: 34ch;
+}
+.tx-netbox > .sub {
+  max-width: 42ch;
+}
+.tx-netline {
+  margin-top: 20px;
+}
+
+/* the accounts */
+.tx-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  container: groups / inline-size;
+}
+.tx-bgroup > header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 0 16px 8px;
+}
+.tx-bgroup h2 {
+  font-size: max(12px, calc(16px * var(--ts)));
+}
+.tx-bgroup > header span {
+  font-size: var(--fs2);
+  color: var(--text2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tx-bgroup > .quiet {
+  padding: 8px 16px 0;
+}
+.tx-brows {
+  overflow: hidden;
+}
+.tx-acc + .tx-acc {
+  border-top: 1px solid var(--line);
+}
+.tx-accrow {
+  display: flex;
+  align-items: stretch;
+}
+.tx-brow {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 104px auto 20px;
+  align-items: center;
+  column-gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 68px;
+  padding: 10px 12px 10px 16px;
+  text-align: left;
+}
+/* The unfold arrow stands where the other rows have their chevron, so that amounts line up. */
+.tx-accrow.grouped .tx-brow {
+  flex: 1;
+  grid-template-columns: 36px minmax(0, 1fr) 104px auto;
+  padding-right: 0;
+}
+.tx-brow:focus-visible,
+.tx-unfold:focus-visible,
+.tx-olderbtn:focus-visible {
+  outline-offset: -3px;
+}
+.tx-unfold {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  color: var(--text2);
+}
+.tx-unfold svg {
+  width: 16px;
+  height: 16px;
+}
+.tx-btile {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  color: var(--at);
+}
+.tx-btile.stone {
+  background: var(--chip);
+  color: var(--text2);
+}
+.tx-brow .who,
+.tx-brow .amt {
+  display: block;
+  min-width: 0;
+}
+.tx-brow .who {
+  overflow-wrap: anywhere;
+}
+.tx-brow b {
+  display: block;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.tx-brow small {
+  display: block;
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+}
+.tx-missing svg {
+  width: 13px;
+  height: 13px;
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.tx-spark {
+  width: 104px;
+  height: 30px;
+  fill: none;
+  stroke: var(--money-in);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.tx-spark.stone {
+  stroke: var(--text2);
+}
+.tx-brow .amt {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.tx-brow .amt b {
+  font-size: max(12px, calc(19px * var(--ts)));
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tx-brow .chev {
+  display: flex;
+  grid-column: -2;
+  color: var(--text2);
+}
+.tx-brow .chev svg {
+  width: 16px;
+  height: 16px;
+}
+.tx-members {
+  background: var(--soft);
+  border-top: 1px solid var(--line);
+}
+.tx-brow.kid {
+  grid-template-columns: 30px minmax(0, 1fr) auto 18px;
+  min-height: 56px;
+  padding-left: 44px;
+}
+.tx-brow.kid .tx-btile {
+  width: 30px;
+  height: 30px;
+}
+.tx-brow.kid .amt b {
+  font-size: max(12px, calc(16px * var(--ts)));
+}
+.tx-members > * + * {
+  border-top: 1px solid var(--line);
+}
+.tx-bill {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 18px 6px 44px;
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  color: var(--text2);
+}
+.tx-olderbtn {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 16px 8px 44px;
+  text-align: left;
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  color: var(--text2);
+}
+
+/* Beside the chart in a smaller window, names have the room of the small lines. */
+@container groups (max-width: 480px) {
+  .tx-spark {
+    display: none;
+  }
+  .tx-brow:not(.kid) {
+    grid-template-columns: 36px minmax(0, 1fr) auto 20px;
+  }
+  .tx-accrow.grouped .tx-brow {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+  }
+}
+
+/* the page of one account or group */
+.tx-account-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.tx-crumb {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  font-weight: 600;
+  color: var(--at);
+}
+.tx-crumb svg {
+  width: 16px;
+  height: 16px;
+}
+.tx-ahead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 20px;
+}
+.tx-ahead > .tx-btile {
+  width: 46px;
+  height: 46px;
+}
+.tx-ahead .named {
+  flex: 1 1 16em;
+  min-width: 0;
+}
+/* While the name is being typed, what is said of it gives way to what renaming does. */
+.tx-ahead .named:has(input) > .about {
+  display: none;
+}
+.tx-ahead .tx-name {
+  justify-content: flex-start;
+  margin-top: 0;
+}
+.tx-ahead .tx-name h2 {
+  font-size: max(12px, calc(24px * var(--ts)));
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.tx-ahead .tx-name .field {
+  max-width: 20em;
+  min-height: 44px;
+  text-align: left;
+  font-size: max(12px, calc(20px * var(--ts)));
+}
+.tx-ahead .tx-name .btn {
+  min-height: 44px;
+  margin-left: 6px;
+}
+.tx-ahead .held {
+  margin-left: auto;
+  text-align: right;
+  min-width: 0;
+  max-width: 100%;
+}
+.tx-ahead .held b {
+  display: block;
+  font-size: max(12px, calc(38px * var(--ts)));
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* The days of the period are told quietly: the account is the page's subject. */
+.tx-account-page .tx-period .step b {
+  font-size: max(12px, calc(14px * var(--ts)));
+  font-weight: 500;
+  color: var(--text2);
+}
+.tx-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.tx-two > div {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+/* A side with nothing in it gives the other all the width. */
+.tx-two > div:not(:has(*)),
+.tx-two:not(:has(> div > *)) {
+  display: none;
+}
+.tx-two:has(> div:not(:has(*))) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.tx-box {
+  padding: 18px 20px;
+  min-width: 0;
+}
+.tx-box > header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+.tx-box h3 {
+  font-size: max(12px, calc(15px * var(--ts)));
+  font-weight: 650;
+}
+.tx-box > header span {
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+}
+.tx-box h4 {
+  margin-top: 10px;
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  color: var(--text2);
+}
+.tx-acline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 0;
+  text-align: left;
+}
+.tx-acline + .tx-acline {
+  border-top: 1px solid var(--line);
+}
+.tx-acline .g {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tx-acline small {
+  display: block;
+  font-size: max(12px, calc(12.5px * var(--ts)));
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+.tx-acline b,
+.tx-sum {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.tx-sum b,
+.tx-sum small {
+  display: block;
+}
+.tx-came {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.tx-came.no {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--ctl);
+}
+.tx-came svg {
+  width: 13px;
+  height: 13px;
+}
+.tx-bars {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.tx-bars button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 0;
+}
+.tx-bars .plot {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 2px;
+  height: 130px;
+  border-bottom: 1px solid var(--line);
+}
+.tx-bars i {
+  width: 40%;
+  max-width: 16px;
+  border-radius: 4px 4px 0 0;
+}
+.tx-bars .part i {
+  opacity: 0.6;
+}
+.tx-bars .m {
+  text-align: center;
+  font-size: max(12px, calc(12px * var(--ts)));
+  color: var(--text2);
+}
+:is(.tx-bars, .tx-barkey) i.in {
+  background: var(--money-in);
+}
+:is(.tx-bars, .tx-barkey) i.out {
+  background: var(--text2);
+}
+.tx-barkey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 10px;
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+}
+.tx-barkey i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+}
+.tx-barkey .own {
+  margin-left: auto;
+}
+.tx-acall {
+  scroll-margin-top: 12px;
+  font-size: max(12px, calc(16px * var(--ts)));
+}
+
+@media (pointer: coarse) {
+  .tx-crumb,
+  .tx-ahead .tx-name .ibtn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@container tx (max-width: 760px) {
+  .tx-bal {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    padding-top: 0;
+  }
+  .tx-net {
+    position: static;
+  }
+  .tx-when {
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+  .tx-netfig {
+    font-size: max(12px, calc(44px * var(--ts)));
+  }
+  .tx-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tx-brow,
+  .tx-accrow.grouped .tx-brow {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+  }
+  .tx-brow.kid {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+    padding-left: 28px;
+  }
+  .tx-brow .chev,
+  .tx-spark {
+    display: none;
+  }
+  .tx-ahead .held {
+    flex-basis: 100%;
+    margin-left: 0;
+    text-align: left;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .tx-brow:hover,
+  .tx-unfold:hover,
+  .tx-olderbtn:hover,
+  .tx-bars button:hover,
+  button.tx-acline:hover {
+    background: var(--hover);
+  }
+  .tx-crumb:hover {
+    text-decoration: underline;
+  }
+}
+
+/* large words */
+:root[data-large] :is(.tx-brow, .tx-accrow.grouped .tx-brow) {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root[data-large] :is(.tx-brow .tx-btile, .tx-brow .chev, .tx-spark) {
+  display: none;
+}
+:root[data-large] .tx-brow .amt {
+  text-align: left;
+}
+:root[data-large] .tx-brow .amt b {
+  white-space: normal;
+}
+/* With large words the field takes its own line, so that no arrow is left alone beside it. */
+:root[data-large] .tx-when .field {
+  order: -1;
+  flex-basis: 100%;
+}
+:root[data-large] .tx-acline {
+  flex-wrap: wrap;
+}
+:root[data-large] .tx-two {
+  grid-template-columns: minmax(0, 1fr);
+}

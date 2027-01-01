@@ -14,7 +14,7 @@ use crate::model::{
     Account, Category, Choice, Looked, Pending, Record, Sender, Statement, Transaction, Upload,
     Wanted,
 };
-use crate::undo::Step;
+use crate::undo::{Step, Thing};
 
 const VERSION: i64 = 1;
 const SCHEMA: &str = "
@@ -215,14 +215,61 @@ impl Store {
             [format!("{mark:016x}")],
         )
         .map_err(failed)?;
-        Ok((
-            Self {
-                db,
-                data,
-                changed: true,
-            },
-            aside,
-        ))
+        let mut store = Self {
+            db,
+            data,
+            changed: true,
+        };
+        store.atomic(Self::count_loans_and_investments)?;
+        Ok((store, aside))
+    }
+
+    /// Loans and investments did not count as spent at first. A database from then is turned
+    /// once, and never again, so that what the user chooses later stays.
+    fn count_loans_and_investments(&mut self) -> Result<(), AppError> {
+        const DONE: &str = "all_counted";
+        if self.meta(DONE)?.is_some() {
+            return Ok(());
+        }
+        for id in ["loans", "investments"] {
+            if let Some(mut category) = self.data.categories.get(id).cloned() {
+                category.counts = true;
+                self.set_category(id, Some(category))?;
+            }
+        }
+        self.count_in_undo()?;
+        self.set_meta(DONE, "1")
+    }
+
+    /// The same in what undo would put back, so that taking an older change back leaves them
+    /// counted.
+    fn count_in_undo(&mut self) -> Result<(), AppError> {
+        let kept: Vec<(i64, String)> = self
+            .db
+            .prepare("SELECT n, data FROM undo")
+            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(failed)?;
+        for (n, data) in kept {
+            let mut step: Step = serde_json::from_str(&data).map_err(failed)?;
+            let Step::Things(things) = &mut step else {
+                continue;
+            };
+            for (thing, _) in things {
+                if let Thing::Category {
+                    before: Some(category),
+                    ..
+                } = thing
+                    && ["loans", "investments"].contains(&category.id.as_str())
+                {
+                    category.counts = true;
+                }
+            }
+            let data = serde_json::to_string(&step).map_err(failed)?;
+            self.db
+                .execute("UPDATE undo SET data = ?2 WHERE n = ?1", params![n, data])
+                .map_err(failed)?;
+        }
+        Ok(())
     }
 
     /// All of `work` is kept, or none of it, also where it panics.

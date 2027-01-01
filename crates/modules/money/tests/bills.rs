@@ -61,7 +61,6 @@ fn a_shared_bill_is_owed_once() {
     assert_eq!(b["owed"], 70_000);
     assert_eq!(b["held"], 0);
     assert_eq!(b["net"], Value::Null);
-    assert_eq!(b["cards"][0]["endings"], json!(["5310", "6628"]));
     // Between bills: the last one and the rows since, of every card on it.
     assert_eq!(cards(&w, "2026-11-05"), [line(both, 350_000, None, true)]);
     assert_eq!(cards(&w, "2026-11-10"), [line(both, 370_000, None, true)]);
@@ -370,7 +369,7 @@ fn a_card_bill_does_not_change_net() {
     let b = on(&w, "2026-11-30");
     assert_eq!(b["owed"], 70_000);
     assert_eq!(b["net"], 490_000);
-    assert_eq!(w.month("2026-11")["net"]["amount"], 490_000);
+    assert_eq!(b["course"][12]["amount"], 490_000);
 }
 
 #[test]
@@ -389,8 +388,8 @@ fn a_card_behind_or_unknown_does_not_leave_net_incomplete() {
         assert_eq!(b["unknown"], json!([]), "{day}");
         assert_eq!(b["behind"], json!([]), "{day}");
     }
-    for month in ["2026-09", "2026-11"] {
-        assert_eq!(w.month(month)["net"]["incomplete"], false, "{month}");
+    for day in ["2026-09-30", "2026-11-30"] {
+        assert_eq!(on(&w, day)["course"][12]["incomplete"], false, "{day}");
     }
     let course = w.query("analysis", json!({}))["balance"].clone();
     for point in course.as_array().unwrap() {
@@ -406,7 +405,6 @@ fn cards_alone_give_no_net() {
     let b = on(&w, "2026-11-30");
     assert_eq!(b["owed"], 70_000);
     assert_eq!(b["net"], Value::Null);
-    assert_eq!(w.month("2026-11")["net"], Value::Null);
     assert_eq!(w.query("analysis", json!({}))["balance"], json!([]));
 }
 
@@ -416,7 +414,7 @@ fn the_course_of_net_starts_with_the_first_bank_statement() {
     w.first("card.pdf", &answer(vec![billed(MAIN, OCT, (0, 640), &[])]));
     let nov = bank("2026-11-01");
     w.first("bank.pdf", &answer(vec![nov]));
-    let course = w.query("analysis", json!({}))["balance"].clone();
+    let course = w.query("analysis", json!({"kind": "three"}))["balance"].clone();
     assert_eq!(course[0]["day"], "2026-11-01");
     assert_eq!(course[0]["amount"], 500_000);
 }
@@ -439,4 +437,93 @@ fn a_waiting_payment_takes_off_each_card_only_what_it_received() {
     let owed = |day: &str| -> Vec<i64> { cards(&w, day).iter().map(|c| c.1).collect() };
     assert_eq!(owed("2026-11-10"), [500_000, 300_000]);
     assert_eq!(owed("2026-11-30"), [500_000, 300_000]);
+}
+
+/// The same bill often comes twice: once from Mail and once by hand.
+#[test]
+fn a_bill_held_in_two_files_is_one_and_is_paid() {
+    let w = World::new();
+    let october = answer(vec![billed(MAIN, OCT, (0, 4000), &[])]);
+    w.first("mail.pdf", &october);
+    w.add("hand.pdf", &format!("{october} "));
+    let paid: &[common::Line] = &[("2026-11-10", "PAYMENT RECEIVED - THANK YOU", 4000, "1")];
+    w.add("nov.pdf", &answer(vec![billed(MAIN, NOV, (4000, 0), paid)]));
+    let id = w.overview()["accounts"][0]["id"].clone();
+    let bills = w.query("account", json!({ "id": id }))["bills"].clone();
+    let of_october: Vec<&Value> = bills
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b["day"] == "2026-10-31")
+        .collect();
+    assert_eq!(of_october.len(), 1, "{bills}");
+    assert_eq!(of_october[0]["paid"], 400_000);
+    assert_eq!(of_october[0]["paidOn"], "2026-11-10");
+}
+
+/// The bill of `day` on the page of the card of this name.
+fn bill_of(w: &World, card: &str, day: &str) -> Vec<Value> {
+    let accounts = w.overview()["accounts"].clone();
+    let mut found = accounts.as_array().unwrap().iter();
+    let id = found.find(|a| a["name"] == card).unwrap()["id"].clone();
+    let bills = w.query("account", json!({ "id": id }))["bills"].clone();
+    let of_day = bills.as_array().unwrap().iter();
+    of_day.filter(|b| b["day"] == day).cloned().collect()
+}
+
+#[test]
+fn a_receipt_counts_for_a_shared_bill_until_that_cards_own_next_one() {
+    let w = World::new();
+    let shared = ("2026-11-01", "2026-11-05");
+    w.first(
+        "shared.pdf",
+        &answer(vec![
+            billed(MAIN, shared, (0, 1000), &[]),
+            billed(SECOND, shared, (0, 1000), &[]),
+        ]),
+    );
+    let own = ("2026-11-06", "2026-11-20");
+    w.add("own.pdf", &answer(vec![billed(MAIN, own, (0, 0), &[])]));
+    let receipt = ("2026-11-25", "PAYMENT RECEIVED - THANK YOU", 1000, "1");
+    let after = card(SECOND, "2026-11-06", "2026-11-30", &[receipt]);
+    w.add("after.pdf", &answer(vec![after]));
+    let bill = bill_of(&w, "Harbour Card 6628", "2026-11-05");
+    assert_eq!(bill[0]["paidOn"], "2026-11-25", "{bill:?}");
+}
+
+#[test]
+fn of_two_bills_of_a_day_the_later_file_stands_unless_it_does_not_add_up() {
+    let w = World::new();
+    let file = |closing: i64| answer(vec![billed(MAIN, OCT, (0, closing), &[])]);
+    w.first("a.pdf", &file(4000));
+    w.add("b.pdf", &file(5000));
+    let amounts = |w: &World| -> Vec<Value> {
+        let bills = bill_of(w, "Harbour Card", "2026-10-31");
+        bills.iter().map(|b| b["amount"].clone()).collect()
+    };
+    assert_eq!(amounts(&w), [json!(500_000)]);
+    let mut failed = billed(MAIN, OCT, (0, 6000), &[]);
+    failed["checks"] = json!([{"name": "balance_chain", "outcome": "failed"}]);
+    w.add("c.pdf", &answer(vec![failed]));
+    w.act("count_anyway", json!({"id": w.stops()[0]["id"]}));
+    assert_eq!(amounts(&w), [json!(500_000)]);
+    assert_eq!(owed_on(&w, "2026-10-31"), 500_000);
+}
+
+/// A bill of ₹4,000, then a shop gives back more than it comes to.
+#[test]
+fn a_bill_is_paid_on_the_day_of_a_payment_and_not_of_a_refund() {
+    let w = World::new();
+    w.first("oct.pdf", &answer(vec![billed(MAIN, OCT, (0, 4000), &[])]));
+    let refund = ("2026-11-10", "POS 412345/ZORBA TRADERS", 5000, "1");
+    let only = card(MAIN, "2026-11-01", "2026-11-12", &[refund]);
+    w.add("refund.pdf", &answer(vec![only]));
+    let bill = || bill_of(&w, "Harbour Card", "2026-10-31")[0].clone();
+    // With no payment at all, the day it was covered.
+    assert_eq!(bill()["paidOn"], "2026-11-10");
+    let payment = ("2026-11-16", "PAYMENT RECEIVED - THANK YOU", 4000, "2");
+    let later = card(MAIN, "2026-11-13", "2026-11-20", &[payment]);
+    w.add("payment.pdf", &answer(vec![later]));
+    assert_eq!(bill()["paid"], 900_000);
+    assert_eq!(bill()["paidOn"], "2026-11-16");
 }

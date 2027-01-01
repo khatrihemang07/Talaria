@@ -1,4 +1,6 @@
 /** Transactions as the user sees it and presses it, against the fake engine. */
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,85 +42,7 @@ describe('amounts', () => {
   it('writes an average in whole rupees', () => expect(aboutRupees(10702033)).toBe('₹1,07,020'));
 });
 
-describe('Overview', () => {
-  it('says what the engine says of the latest open month', async () => {
-    const app = await open();
-    const main = region('Spent in November');
-    expect(text(main)).toContain(rupees(app.engine.money.spent('2026-11')));
-    expect(text(main)).toMatch(/than usual|usual month/);
-    expect(region('Money in')).toBeTruthy();
-    expect(region('Loans')).toBeTruthy();
-    expect(region('Investments')).toBeTruthy();
-    expect(text(region('Where it went'))).toContain('Home and bills');
-  });
-
-  it('opens the month of the column pressed, and steps back a year', async () => {
-    const app = await open();
-    const chart = () => screen.getByRole('group', { name: 'Spent in each month, by category' });
-    expect(within(chart()).getAllByRole('button')).toHaveLength(12);
-    await app.user.click(within(chart()).getByRole('button', { name: /^October 2026, spent/ }));
-    await waitFor(() => expect(region('Spent in October')).toBeTruthy());
-    await app.user.click(screen.getByRole('button', { name: 'Year before' }));
-    await waitFor(() =>
-      expect(
-        within(chart()).getByRole('button', { name: 'January 2025, no statements' }),
-      ).toBeTruthy(),
-    );
-    await app.user.click(screen.getByRole('button', { name: 'Year after' }));
-    await waitFor(() =>
-      expect(
-        within(chart()).getByRole('button', { name: /^December 2026.*partly in/ }),
-      ).toBeTruthy(),
-    );
-  });
-
-  it('keeps the label over a column at the edge whole', async () => {
-    // Columns of 48 with a label of 70 over one, in a chart 240 wide, which jsdom cannot lay out.
-    const sizes = {
-      offsetLeft: (e: HTMLElement) =>
-        e.matches('.col') ? [...e.parentElement!.children].indexOf(e) * 48 : 0,
-      offsetWidth: (e: HTMLElement) => (e.matches('.col') ? 48 : e.matches('.value') ? 70 : 0),
-      clientWidth: (e: HTMLElement) => (e.matches('.tx-chart .scroll') ? 240 : 0),
-    };
-    const was = Object.keys(sizes).map((key) => {
-      const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, key);
-      Object.defineProperty(HTMLElement.prototype, key, {
-        configurable: true,
-        get(this: HTMLElement) {
-          return sizes[key as keyof typeof sizes](this);
-        },
-      });
-      return [key, own] as const;
-    });
-    try {
-      const app = await open({}, 390);
-      const chart = screen.getByRole('group', { name: 'Spent in each month, by category' });
-      const scroller = chart.parentElement!;
-      await app.user.click(within(chart).getByRole('button', { name: /^June 2026, spent/ }));
-      await waitFor(() => expect(region('Spent in June')).toBeTruthy());
-      // June, the sixth, is the first column in view.
-      scroller.scrollLeft = 240;
-      await fireEvent.scroll(scroller);
-      const label = () => chart.querySelector<HTMLElement>('.value')!;
-      await waitFor(() => expect(label().style.getPropertyValue('--shift')).toBe('11px'));
-    } finally {
-      for (const [key, own] of was) {
-        if (own) Object.defineProperty(HTMLElement.prototype, key, own);
-        else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[key];
-      }
-    }
-  });
-
-  it('opens the list of what a category holds', async () => {
-    const app = await open();
-    await app.user.click(
-      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
-    );
-    await waitFor(() => expect(region('Transactions')).toBeTruthy());
-    expect(screen.getByRole('button', { name: 'Remove filter Groceries' })).toBeTruthy();
-    expect(region('Transactions').querySelector('[data-key]')?.textContent).toContain('Market');
-  });
-
+describe('Analysis, as it was left', () => {
   it('is where the user left it after being away', async () => {
     const app = await open({ modules: ['money', 'mail'] });
     await place(app, 'Analysis');
@@ -187,14 +111,253 @@ describe('Transactions', () => {
   };
   const row = (name: RegExp) => within(region('Transactions')).getAllByRole('button', { name })[0]!;
 
-  it('shows a month by day, with the chosen payment beside it', async () => {
+  const opened = () => screen.queryByRole('region', { name: 'Selected payment' });
+
+  it('opens nothing by itself, and a panel for the row pressed', async () => {
     const app = await list();
-    expect(text(region('Transactions'))).toContain('payments');
+    expect(opened()).toBeNull();
     await app.user.click(row(/^Maple Residency/));
-    await waitFor(() => expect(text(pane())).toContain('₹32,000.00'));
+    await waitFor(() => expect(text(pane())).toContain('₹32,000'));
     expect(text(pane())).toContain('Harbour Bank, ending 4021');
     expect(within(pane()).getByRole('group', { name: 'Maple Residency by month' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([
+    ['the row pressed again', async (app: App) => app.user.click(row(/^Maple Residency/))],
+    [
+      'the cross',
+      async (app: App) => app.user.click(within(pane()).getByRole('button', { name: 'Close' })),
+    ],
+    ['Escape', async (app: App) => app.user.keyboard('{Escape}')],
+  ])('closes the panel by %s, and gives the keyboard back to the row', async (_, shut) => {
+    const app = await list();
+    await app.user.click(row(/^Maple Residency/));
+    await waitFor(() => expect(text(pane())).toContain('₹32,000'));
+    await shut(app);
+    await waitFor(() => expect(opened()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(row(/^Maple Residency/)));
+  });
+
+  it('moves by the arrows without opening, and takes an open panel along', async () => {
+    const app = await list();
+    const hits = () => [...region('Transactions').querySelectorAll<HTMLElement>('.tx-row .hit')];
+    hits()[0]!.focus();
+    await app.user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(hits()[1]);
+    expect(opened()).toBeNull();
+    await app.user.keyboard('{Enter}');
+    await waitFor(() => expect(pane().contains(document.activeElement)).toBe(true));
+    // From the panel an arrow goes back to its row, and on from there.
+    await app.user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(hits()[1]);
+    await app.user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(hits()[2]);
+    await waitFor(() => expect(hits()[2]!.getAttribute('aria-current')).toBe('true'));
+  });
+
+  it('puts the keyboard in the panel on Enter, and gives it back to the row on Escape', async () => {
+    const app = await list();
+    row(/^Maple Residency/).focus();
+    await app.user.keyboard('{Enter}');
+    const first = () => pane().querySelector('button, textarea');
+    await waitFor(() => expect(document.activeElement).toBe(first()));
+    await app.user.keyboard('{Escape}');
+    await waitFor(() => expect(opened()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(row(/^Maple Residency/)));
+  });
+
+  it('clears the search on Escape, then leaves the box, and stays in Transactions', async () => {
+    const app = await list();
+    const box = screen.getByRole('searchbox', {
+      name: 'Search all transactions',
+    }) as HTMLInputElement;
+    await search(app, 'maple');
+    await app.user.keyboard('{Escape}');
+    expect(box.value).toBe('');
+    expect(document.activeElement).toBe(box);
+    await app.user.keyboard('{Escape}');
+    expect(document.activeElement).not.toBe(box);
+    expect(screen.getByRole('radio', { name: 'Transactions' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+  });
+
+  it('keeps the row pressed whole in view where the panel makes the head grow', async () => {
+    const app = await list();
+    const open = () => !!document.querySelector('.tx-pane');
+    // The head grows by 50 as the panel comes: the list and its rows begin that much lower.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const grown = open() ? 50 : 0;
+      if (this.matches('.lscroll')) return { top: 150 + grown, bottom: 700 } as DOMRect;
+      if (this.matches('.tx-day')) return { height: 30 } as DOMRect;
+      return { top: 190 + grown, bottom: 242 + grown, height: 52 } as DOMRect;
+    });
+    const moved = vi.spyOn(Element.prototype, 'scrollTop', 'set');
+    await app.user.click(row(/^Maple Residency/));
+    // Holding it at 190 would put it under the day's heading, which ends at 230: it comes down
+    // from 240 only that far, not by the 50 it moved.
+    await waitFor(() => expect(moved).toHaveBeenLastCalledWith(10));
+    vi.restoreAllMocks();
+  });
+
+  it('goes from the panel to the account whose page lists it without the Account chip', async () => {
+    const app = await list();
+    await app.user.click(row(/^Maple Residency/));
+    await app.user.click(
+      await within(pane()).findByRole('button', { name: 'Harbour Bank, ending 4021' }),
+    );
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('radio', { name: 'Accounts' }) as HTMLElement).getAttribute(
+          'aria-checked',
+        ),
+      ).toBe('true'),
+    );
+    await waitFor(() => expect(text(region('Transactions'))).toContain('balance after'));
+    const filters = screen.getByRole('group', { name: 'Filters' });
+    expect(within(filters).queryByRole('button', { name: /Account|Harbour/ })).toBeNull();
+    expect(region('Transactions').querySelector('.tx-acct .tx-cut')).toBeNull();
+  });
+
+  /** The chips of the list's filters, which the month bar is no part of. */
+  const chip = (name: string) =>
+    within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name });
+  const bar = () => screen.getByRole('group', { name: 'Month' });
+
+  it('says the month in view over the list, and jumps to one not yet listed', async () => {
+    const app = await list({ money: { page: 20 } });
+    expect(text(bar())).toMatch(/December 2026.*₹[\d,.]+ spent.*\d+ payments/);
+    await app.user.click(within(bar()).getByRole('button', { name: 'December 2026' }));
+    await app.user.click(within(dialog('Months')).getByRole('button', { name: /^August 2026/ }));
+    await waitFor(() => expect(text(bar())).toContain('August 2026'));
+    const first = region('Transactions').querySelector<HTMLElement>('[data-day]')!;
+    expect(first.dataset.day).toMatch(/^2026-08/);
+    // The newer days are a press away, and the arrow goes back to them all.
+    await app.user.click(
+      within(region('Transactions')).getByRole('button', { name: 'Show newer' }),
+    );
+    await waitFor(() =>
+      expect(
+        region('Transactions').querySelector<HTMLElement>('[data-day]')!.dataset.day! > '2026-09',
+      ).toBe(true),
+    );
+  });
+
+  it('puts a month jumped to at the top, with the way to newer days out of sight above', async () => {
+    const app = await list({ money: { page: 20 } });
+    // The days begin 70px down the list, under the button for newer ones.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return { top: this.dataset.day ? 100 : 30, bottom: 0 } as DOMRect;
+    });
+    const moved = vi.spyOn(Element.prototype, 'scrollTop', 'set');
+    await app.user.click(within(bar()).getByRole('button', { name: 'Older month' }));
+    await waitFor(() => expect(text(bar())).toContain('November 2026'));
+    await waitFor(() => expect(moved).toHaveBeenLastCalledWith(70));
+    vi.restoreAllMocks();
+  });
+
+  it('steps a month older and back to the newest', async () => {
+    const app = await list({ money: { page: 20 } });
+    await app.user.click(within(bar()).getByRole('button', { name: 'Older month' }));
+    await waitFor(() => expect(text(bar())).toContain('November 2026'));
+    await app.user.click(within(bar()).getByRole('button', { name: 'Newer month' }));
+    await waitFor(() => expect(text(bar())).toContain('December 2026'));
+    await waitFor(() =>
+      expect(
+        within(region('Transactions')).queryByRole('button', { name: 'Show newer' }),
+      ).toBeNull(),
+    );
+  });
+
+  it('narrows to days typed under Dates, and a cross brings every day back', async () => {
+    const app = await list();
+    await app.user.click(chip('Dates'));
+    const days = () => screen.getByRole('dialog', { name: 'Dates' });
+    await app.user.type(within(days()).getByRole('textbox', { name: 'From' }), 'aug 2026{Enter}');
+    await app.user.type(within(days()).getByRole('textbox', { name: 'To' }), 'aug 2026{Enter}');
+    await waitFor(() => expect(text(bar())).toContain('August 2026'));
+    await app.user.click(screen.getByRole('button', { name: 'Remove filter 1 Aug to 31 Aug' }));
+    await waitFor(() => expect(text(bar())).toContain('December 2026'));
+  });
+
+  it('offers a group, with its accounts beneath it', async () => {
+    const app = await list();
+    await app.user.click(chip('Account'));
+    const under = [...dialog('Account').querySelectorAll('.nav.under')].map(text);
+    expect(under.length).toBeGreaterThan(1);
+  });
+
+  it('says on a row the account and what it held after', async () => {
+    await list();
+    const held = row(/^Maple Residency/)
+      .closest('.tx-row')!
+      .querySelector('.tx-acct')!;
+    expect(text(held)).toMatch(/Harbour Bank ?₹[\d,.]+/);
+  });
+
+  it('leaves out a sum of nothing spent', async () => {
+    await list({ money: {} });
+    await waitFor(() => expect(text(bar())).toContain('spent'));
+    cleanup();
+    const app = await open();
+    const money = app.engine.money;
+    const real = money.query.bind(money);
+    vi.spyOn(money, 'query').mockImplementation((name, input) => {
+      const answer = real(name, input);
+      if (name !== 'transactions') return answer;
+      const l = answer as MoneyList;
+      return { ...l, months: l.months.map((m) => ({ ...m, spent: 0 })) };
+    });
+    await place(app, 'Transactions');
+    await waitFor(() => expect(text(bar())).toContain('payments'));
+    expect(text(bar())).not.toContain('spent');
+    vi.restoreAllMocks();
+  });
+
+  it('says in the panel the balance after, and Net balance that day, which opens Accounts', async () => {
+    const app = await list();
+    await app.user.click(row(/^Maple Residency/));
+    await waitFor(() => expect(text(pane())).toMatch(/Balance after ?₹[\d,]+/));
+    await app.user.click(
+      within(pane().querySelector<HTMLElement>('.tx-facts')!).getByRole('button', { name: /^₹/ }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'Accounts' }).getAttribute('aria-checked')).toBe(
+        'true',
+      ),
+    );
+  });
+
+  it('says Net balance on a day only where it is all known, and in the panel either way', async () => {
+    const app = await list({ money: { late: true } });
+    const blocks = [...region('Transactions').querySelectorAll<HTMLElement>('[data-day]')];
+    const net = (b: HTMLElement) => b.querySelector('.tx-dnet');
+    const after = blocks.filter((b) => b.dataset.day! > '2026-12-17');
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.filter(net)).toHaveLength(0);
+    expect(text(region('Transactions'))).not.toContain('incomplete');
+    expect(text(net(blocks.find((b) => b.dataset.day! <= '2026-12-17')!)!)).toMatch(
+      /^Net balance ₹[\d,.]+$/,
+    );
+    const hit = after.map((d) => d.querySelector<HTMLElement>('.tx-row .hit')).find(Boolean);
+    await app.user.click(hit!);
+    await waitFor(() =>
+      expect(text(pane())).toMatch(/Net balance that day ?₹[\d,.]+ not all statements are in/),
+    );
+  });
+
+  it('opens a large payment pressed in Analysis, pages below its month’s start', async () => {
+    const app = await open({ money: { page: 5 } });
+    await place(app, 'Analysis');
+    const largest = await screen.findByRole('region', { name: 'Largest payments' });
+    await app.user.click(within(largest).getAllByRole('button')[0]!);
+    await waitFor(() => expect(text(pane())).toContain('₹32,000'));
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-current')).toBe('true'));
   });
 
   it('opens a dialog where there is no room beside the list', async () => {
@@ -535,7 +698,13 @@ describe('a stopped statement', () => {
     const same = () => within(item()).getByRole('combobox', { name: 'It is this account' });
     await waitFor(() => expect(same()).toBeTruthy());
     const offered = () => [...same().querySelectorAll('option')].map((o) => o.textContent);
-    expect(offered()).toEqual(['No, it is new', 'Harbour Card']);
+    expect(offered()).toEqual([
+      'No, it is new',
+      'Harbour Card',
+      'Harbour Classic',
+      'Harbour Gold',
+      'Harbour Platinum',
+    ]);
     await app.user.selectOptions(within(item()).getByRole('combobox', { name: 'Kind' }), 'loan');
     expect(offered()).toEqual(['No, it is new', 'Northway Loan']);
   });
@@ -568,7 +737,7 @@ describe('a stopped statement', () => {
 
   it('says in one row what many are, in every place', async () => {
     const app = await open({ money: { held: 20 } });
-    for (const name of ['Overview', 'Transactions', 'Balances', 'Analysis']) {
+    for (const name of ['Analysis', 'Transactions', 'Accounts']) {
       await place(app, name);
       const row = screen.getByText('20 statements need you').closest<HTMLElement>('.tx-note')!;
       expect(text(row)).toContain('7 passwords, 7 new accounts, 6 do not add up');
@@ -636,9 +805,7 @@ describe('the states', () => {
 describe('settings', () => {
   async function settings(part: RegExp) {
     const app = await open();
-    await app.user.click(
-      screen.getByRole('button', { name: 'Accounts, statements and categories' }),
-    );
+    await app.user.click(screen.getByRole('button', { name: 'Statements and categories' }));
     const panel = () => dialog('Settings');
     await waitFor(() => expect(within(panel()).getByRole('button', { name: part })).toBeTruthy());
     await app.user.click(within(panel()).getByRole('button', { name: part }));
@@ -781,14 +948,96 @@ describe('the command menu goes to places', () => {
     );
   }
 
-  it('opens Every month, Overview and the cards of names from anywhere', async () => {
+  it('opens Every month, Accounts and the cards of names from anywhere', async () => {
     const app = await renderApp({ modules: ['money'], money: {} });
     await run(app, 'every month', /^Every month/);
     await waitFor(() => expect(region('What repeats')).toBeTruthy());
-    await run(app, 'overview', /^Overview/);
-    await waitFor(() => expect(region('Where it went')).toBeTruthy());
+    await run(app, 'accounts', /^Accounts/);
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'Accounts' }).getAttribute('aria-checked')).toBe(
+        'true',
+      ),
+    );
     await run(app, 'who is', /^Who is this/);
     await waitFor(() => expect(dialog('Who is this?')).toBeTruthy());
+  });
+});
+
+describe('what a real browser showed of the list', () => {
+  const css = ['money', 'money-list']
+    .map((f) => readFileSync(`src/lib/design/${f}.css`, 'utf8'))
+    .join('')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = (on: string) =>
+    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => m[1]!.split(',').some((s) => s.trim() === on))
+      .map((m) => m[2]!)
+      .join('');
+
+  it('cuts the rows’ placed words with the list, so that the page never scrolls', () => {
+    expect(rule('.tx-split.listed .lscroll')).toMatch(/position: relative/);
+    expect(rule('.tx-split.listed .lscroll')).toMatch(/overflow-anchor: none/);
+  });
+
+  it('keeps search and chips in one row beside the panel, so that no row moves down', () => {
+    expect(rule('body:not(.is-phone) .tx-listpane .ltop')).toMatch(/flex-wrap: wrap/);
+    expect(rule('body:not(.is-phone) .tx-listpane .tx-search')).toMatch(/flex: 1 1 1\d\dpx/);
+  });
+
+  it('lets the month bar stick: the split is not the phone’s card, which cuts what it holds', async () => {
+    await phoneList();
+    expect(document.querySelector('.tx-split')!.classList.contains('list')).toBe(false);
+    expect(rule('.tx-split.listed:not(.own) .tx-monthbar')).toMatch(/position: sticky/);
+    expect(rule('.tx-split.listed:not(.own) .tx-monthbar')).toMatch(/top: var\(--under/);
+    expect(rule('.tx-split:not(.wide) .tx-selbar')).toMatch(/position: sticky/);
+  });
+
+  it('puts a month jumped to right under the bars that stay, on a phone', async () => {
+    // A day 500px down the page, under a top bar of 56 and a month bar of 80.
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.matches('.topbar') ? 56 : this.matches('.tx-monthbar') ? 80 : 0;
+    });
+    const app = await phoneList(390, { money: { page: 20 } });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return { top: this.dataset.day ? 500 : 0, bottom: 0 } as DOMRect;
+    });
+    const page = document.getElementById('scroll')!;
+    const moved = vi.spyOn(page, 'scrollTop', 'set');
+    await app.user.click(screen.getByRole('button', { name: 'Older month' }));
+    await waitFor(() => expect(moved).toHaveBeenLastCalledWith(364));
+    vi.restoreAllMocks();
+  });
+
+  it('stands the month under the phone’s own bar', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.matches('.topbar') ? 80 : 0;
+    });
+    await phoneList();
+    expect(
+      document.querySelector<HTMLElement>('.tx-listpane')!.style.getPropertyValue('--under'),
+    ).toBe('80px');
+    vi.restoreAllMocks();
+  });
+
+  it('gives the figures of a phone their own line, where Select is not cut off', () => {
+    expect(rule('.tx-monthsum')).toMatch(/flex-wrap: wrap/);
+    expect(rule('body.is-phone .tx-monthsum')).toMatch(/flex: 1 1 100%/);
+    expect(rule('body.is-phone .tx-monthsum')).toMatch(/min-width: 0/);
+  });
+
+  it('keeps placed words inside the page, so that a jump never moves the whole app', () => {
+    expect(rule('.tx')).toMatch(/position: relative/);
+  });
+
+  it('puts the pencil after the last word of a name in the panel', () => {
+    expect(rule('.tx-dtop .tx-name h3')).toMatch(/display: inline/);
+    expect(rule('.tx-dtop .tx-name .ibtn')).toMatch(/display: inline-grid/);
   });
 });
 
@@ -883,24 +1132,22 @@ describe('a phone on its side', () => {
 });
 
 describe('Back', () => {
-  it('returns to Overview from a category pressed there, after leaving selecting', async () => {
+  it('returns to Analysis from a category pressed there, after leaving selecting', async () => {
     const app = await open({ device: android }, 390);
-    await app.user.click(
-      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
-    );
+    const groceries = await screen.findByRole('button', { name: /^Groceries/ });
+    await app.user.click(groceries);
     await waitFor(() => expect(rowsList().querySelector('[data-key]')).toBeTruthy());
     await app.user.click(within(rowsList()).getByRole('button', { name: 'Select' }));
     await back();
     await waitFor(() => expect(within(rowsList()).queryAllByRole('checkbox')).toHaveLength(0));
     await back();
-    await waitFor(() => expect(region('Where it went')).toBeTruthy());
+    await waitFor(() => expect(region('Categories')).toBeTruthy());
   });
 
   it('goes Home once the user has chosen a place themselves', async () => {
     const app = await open({ device: android }, 390);
-    await app.user.click(
-      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
-    );
+    const groceries = await screen.findByRole('button', { name: /^Groceries/ });
+    await app.user.click(groceries);
     await place(app, 'Analysis');
     await back();
     await waitFor(() =>
@@ -960,9 +1207,8 @@ describe('on a phone', () => {
     const app = await open({ device: android }, 390);
     const page = document.getElementById('scroll')!;
     page.scrollTop = 600;
-    await app.user.click(
-      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
-    );
+    const groceries = await screen.findByRole('button', { name: /^Groceries/ });
+    await app.user.click(groceries);
     await waitFor(() => expect(rowsList().querySelector('[data-key]')).toBeTruthy());
     expect(page.scrollTop).toBe(0);
   });
@@ -1078,35 +1324,16 @@ describe('what was typed while the Mac was away', () => {
   });
 });
 
-describe('a search', () => {
-  it('is of every month, with no month to choose while it lasts', async () => {
-    const app = await open();
-    await place(app, 'Transactions');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'November' })).toBeTruthy());
-    await app.user.type(
-      screen.getByRole('searchbox', { name: 'Search all transactions' }),
-      'maple',
-    );
-    const filters = screen.getByRole('group', { name: 'Filters' });
-    await waitFor(() => expect(text(filters)).toContain('All months'));
-    expect(within(filters).queryByRole('button', { name: /All months|November/ })).toBeNull();
-    await app.user.click(screen.getByRole('button', { name: 'Clear search' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'November' })).toBeTruthy());
-  });
-});
-
-describe('coming back to Overview', () => {
+describe('coming back to Analysis', () => {
   it('is where it was scrolled to', async () => {
     const app = await open({ device: android }, 390);
     const page = document.getElementById('scroll')!;
     page.scrollTop = 600;
-    await app.user.click(
-      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
-    );
+    await app.user.click(within(region('Categories')).getByRole('button', { name: /^Groceries/ }));
     await waitFor(() => expect(rowsList().querySelector('[data-key]')).toBeTruthy());
     expect(page.scrollTop).toBe(0);
     await back();
-    await waitFor(() => expect(region('Where it went')).toBeTruthy());
+    await waitFor(() => expect(region('Categories')).toBeTruthy());
     await waitFor(() => expect(page.scrollTop).toBe(600));
   });
 });
@@ -1269,9 +1496,9 @@ describe('someone who only pays the user', () => {
 describe('the two greys', () => {
   it('are told apart: Not sorted is the lighter one', async () => {
     await open();
-    const dot = (name: string) =>
-      within(region('Spent in November')).getByRole('button', { name }).getAttribute('style');
-    expect(dot('Not sorted')).toContain('var(--cat-unsorted)');
+    const dot = (name: RegExp) =>
+      within(region('Categories')).getByRole('button', { name }).getAttribute('style');
+    await waitFor(() => expect(dot(/^Not sorted/)).toContain('var(--cat-unsorted)'));
   });
 });
 
@@ -1359,40 +1586,6 @@ describe('going through what waits while the engine settles it', () => {
   });
 });
 
-describe('what a month’s list adds up to', () => {
-  const line = () => text(region('Transactions').querySelector('.countline .count')!);
-  const figures = (app: App, month: string) => {
-    const got = app.engine.money.spent(month);
-    const { out } = app.engine.money.query('transactions', { month }) as { out: number };
-    return { spent: rupees(got), beside: rupees(out - got), out: rupees(out) };
-  };
-
-  it('says what of it was spent where the two differ', async () => {
-    const app = await open();
-    await app.user.click(screen.getByRole('button', { name: 'See payments' }));
-    const said = figures(app, '2026-11');
-    await waitFor(() =>
-      expect(line()).toContain(`${said.spent} spent, ${said.beside} loans and investments`),
-    );
-    expect(line()).not.toContain(`${said.out} out`);
-  });
-
-  it('says it of any one month, and only of a month alone', async () => {
-    const app = await open();
-    await app.user.click(screen.getByRole('button', { name: 'See payments' }));
-    await waitFor(() => expect(line()).toContain('loans and investments'));
-    await app.user.type(screen.getByRole('searchbox'), 'loan');
-    await waitFor(() => expect(line()).toContain(' out'));
-    expect(line()).not.toContain('spent');
-    await app.user.click(screen.getByRole('button', { name: 'Clear search' }));
-    await waitFor(() => expect(line()).toContain('loans and investments'));
-    await app.user.click(within(region('Transactions')).getByRole('button', { name: /^November/ }));
-    await app.user.click(within(dialog('Month')).getAllByRole('button', { name: /^Oct/ })[0]!);
-    const said = figures(app, '2026-10');
-    await waitFor(() => expect(line()).toContain(`${said.spent} spent, ${said.beside}`));
-  });
-});
-
 describe('instalments and card payments', () => {
   const both = { instalments: true, cardBills: true };
   const listed = () => region('Transactions');
@@ -1412,7 +1605,7 @@ describe('instalments and card payments', () => {
 
   it('says which instalment a row is, and what of a card payment still waits', async () => {
     await list();
-    expect(row(/^Vista Furniture.*Instalment 3 of 3 · Harbour Card/)).toBeTruthy();
+    expect(row(/^Vista Furniture.*Instalment 3 of 3/)).toBeTruthy();
     expect(row(/^Card bills, 3 cards.*₹7,946 waiting for a card statement/)).toBeTruthy();
   });
 
@@ -1659,5 +1852,68 @@ describe('instalments and card payments', () => {
       await settle();
       expect(seen).toEqual([]);
     });
+  });
+});
+
+describe('Back on an account’s page', () => {
+  it('goes back up to what was pressed, once the list is whole again', async () => {
+    const app = await phoneList();
+    await app.user.click(
+      within(rowsList()).getAllByRole('button', { name: /^Maple Residency/ })[0]!,
+    );
+    await app.user.click(
+      await within(dialog('Maple Residency')).findByRole('button', { name: /, ending 4021$/ }),
+    );
+    const press = await waitFor(() => {
+      const button = document.querySelector<HTMLElement>('[data-at^="cat-"]');
+      expect(button).toBeTruthy();
+      return button!;
+    });
+    const page = document.getElementById('scroll')!;
+    page.scrollTop = 340;
+    let top = 340;
+    vi.spyOn(page, 'scrollTop', 'get').mockImplementation(() => top);
+    vi.spyOn(page, 'scrollTop', 'set').mockImplementation((to) => (top = to));
+    await app.user.click(press);
+    const chips = () => within(screen.getByRole('group', { name: 'Filters' }));
+    await waitFor(() =>
+      expect(chips().getAllByRole('button', { name: /^Remove filter/ }).length).toBeGreaterThan(0),
+    );
+    top = 900;
+    await back();
+    await waitFor(() => expect(top).toBe(340));
+    expect(document.activeElement?.getAttribute('data-at')).toBe(press.dataset.at);
+    vi.restoreAllMocks();
+  });
+
+  it('shows all of a narrowed list first, and then leaves the page', async () => {
+    const app = await phoneList();
+    await app.user.click(
+      within(rowsList()).getAllByRole('button', { name: /^Maple Residency/ })[0]!,
+    );
+    await app.user.click(
+      await within(dialog('Maple Residency')).findByRole('button', { name: /, ending 4021$/ }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'Accounts' }).getAttribute('aria-checked')).toBe(
+        'true',
+      ),
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'In and out' })).toBeTruthy());
+    const chip = (name: string) =>
+      within(screen.getByRole('group', { name: 'Filters' })).queryByRole('button', { name });
+    await app.user.click(chip('In and out')!);
+    await app.user.click(within(dialog('In and out')).getByRole('button', { name: 'Money out' }));
+    await waitFor(() => expect(chip('Remove filter Money out')).toBeTruthy());
+    await back();
+    await waitFor(() => expect(chip('Remove filter Money out')).toBeNull());
+    expect(chip('Dates')).toBeTruthy();
+    await back();
+    // Opened from a payment in Transactions, it goes back there.
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'Transactions' }).getAttribute('aria-checked')).toBe(
+        'true',
+      ),
+    );
   });
 });

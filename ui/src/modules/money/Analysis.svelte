@@ -1,6 +1,6 @@
 <!--
-  What is changing over time: a period, its four figures, one chart, the categories and who was
-  paid the most. Its last part is what goes out every month.
+  What is spent and had: a period, its four figures, one chart, the categories, who was paid the
+  most and the largest payments. Then what goes out every month, and the names to place.
 -->
 <script lang="ts">
   import { tick, untrack } from 'svelte';
@@ -9,22 +9,13 @@
   import Segmented from '../../lib/design/Segmented.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
-  import AccountCourses from './AccountCourses.svelte';
-  import { movedSince, SPARK } from './account-courses';
   import type { MoneyData } from './adapter';
-  import {
-    categoryChange,
-    changeSaid,
-    KINDS,
-    partSaid,
-    periodSaid,
-    spanSaid,
-    splitSaid,
-  } from './analysis-words';
+  import { categoryChange, changeSaid, KINDS, partSaid, movedSince, periodSaid, spanSaid } from './analysis-words';
+  import Chart from './Chart.svelte';
   import {
     balanceDrawn,
-    dayNumber,
     flowDrawn,
+    paceDrawn,
     plotHeight,
     runs,
     type Size,
@@ -32,15 +23,29 @@
   } from './chart-line';
   import Choices from './Choices.svelte';
   import Face from './Face.svelte';
-  import { owedSaid, dayLong, monthFull, monthName, names, plural, rupees } from './format';
-  import { comeBack, EVERY, focusPlace, goTo, PRESSED, RETURN, showList } from './go';
+  import { dayLong, dayShort, monthFull, monthName, names, owedSaid, plural, rupees } from './format';
+  import {
+    comeBack,
+    EVERY,
+    focusPlace,
+    openDay,
+    PRESSED,
+    RETURN,
+    SELECTED,
+    showList,
+  } from './go';
   import LineChart from './LineChart.svelte';
   import { lookOf } from './looks';
   import Monthly from './Monthly.svelte';
   import Period from './Period.svelte';
   import Tile from './Tile.svelte';
-  import type { MoneyCompared, MoneyPaid, MoneyPeriodKind, MoneySpan } from './types';
-  import { analysisInput, LONGEST, type View } from './view';
+  import { byFinger } from './touch';
+  import type { MoneyCompared, MoneyPaid, MoneyPeriodKind, MoneyRow, MoneySpan } from './types';
+  import Who from './Who.svelte';
+  import { analysisInput, monthEnd, type View } from './view';
+
+  /** The size of a category's small line. */
+  const SPARK = { width: 96, height: 28 };
 
   let { host, view, wide }: { host: ScreenHost; view: View; wide: boolean } = $props();
   const app = useApp();
@@ -51,15 +56,40 @@
   const stale = $derived(!analysis || data.analysisOf !== JSON.stringify(analysisInput(view)));
   // While another is read, the last stays; away from the Mac, it is not passed off as this.
   const shown = $derived(analysis && !(stale && host.off) ? analysis : null);
-  const kind = $derived(view.period ?? 'six');
+  const kind = $derived(view.period ?? 'this_month');
   const today = $derived(host.now.date);
-  /** A finger has no hover, so what opens is a button: by the pointer, never by the width. */
-  const touch = $derived(
-    app.device.platform === 'android' || !!window.matchMedia?.('(pointer: coarse)').matches,
-  );
+  const touch = $derived(byFinger(app.device.platform));
 
   /* ---------- the period ---------- */
+  /** The period a month was opened from, which Back returns to. */
+  const BEFORE = 'money:before';
+  const before = $derived(host.draft(BEFORE));
+  $effect(() => {
+    const was = before;
+    if (!was) return;
+    return untrack(() =>
+      host.wayBack(() => {
+        waiting = 0;
+        host.setDraft(BEFORE, undefined);
+        // Both keys, as one left out would keep what the month had.
+        host.setView({ period: undefined, span: undefined, ...(JSON.parse(was) as View) });
+      }),
+    );
+  });
+  /**
+   * Whether the days are the chosen kind's own. Those of a month opened, or stepped to, are not,
+   * and no kind is marked then.
+   */
+  const own = $derived.by(() => {
+    if (!view.span || kind === 'custom' || !shown) return true;
+    const [year, month] = today.split('-').map(Number) as [number, number];
+    const usual = { this_month: month, last_month: month - 1 }[kind as 'this_month' | 'last_month'];
+    if (usual === undefined) return !shown.later;
+    return shown.span.from.startsWith(new Date(Date.UTC(year, usual - 1)).toISOString().slice(0, 7));
+  });
+  const marked = $derived(own ? kind : '');
   function choose(period: MoneyPeriodKind) {
+    host.setDraft(BEFORE, undefined);
     // Days of the user's own start as the ones shown.
     const span = period === 'custom' ? analysis?.span : undefined;
     waiting = 0;
@@ -69,7 +99,7 @@
     const props = {
       title: 'Period',
       options: KINDS,
-      value: kind,
+      value: marked,
       choose: (value: string) => choose(value as MoneyPeriodKind),
     };
     host.panel({ kind: 'menu', label: 'Period', component: Choices, props }, anchor);
@@ -102,32 +132,51 @@
   const days = $derived(kind === 'custom' ? (view.span ?? analysis?.span) : undefined);
   function between(from: string, to: string) {
     waiting = 0;
+    host.setDraft(BEFORE, undefined);
     host.setView({ period: 'custom', span: { from, to } });
   }
-  function wrongDays(from: string, to: string) {
-    if (!from || !to) return 'Choose a From and a To date.';
-    if (from > to) return 'From is after To.';
-    return dayNumber(to) - dayNumber(from) > LONGEST ? 'Choose ten years or less.' : '';
-  }
+  /** Back to the period that ends today, once another was gone to. */
+  const back = $derived(
+    view.span && kind !== 'custom'
+      ? () => {
+          waiting = 0;
+          host.setDraft(BEFORE, undefined);
+          host.setView({ span: undefined });
+        }
+      : null,
+  );
 
   /* ---------- the figures ---------- */
   const total = $derived(shown?.total);
-  const figures = $derived(
-    total
-      ? (
-          [
-            ['Money in', 'moneyIn'],
-            ['Spent', 'spent'],
-            ['Loans', 'beside'],
-            ['Left over', 'left'],
-          ] as const
-        ).map(([name, key]) => ({
-          name,
-          value: total[key],
-          change: shown!.before ? changeSaid(total[key] - shown!.before[key]) : null,
-        }))
-      : [],
-  );
+  /** What stands under what was spent: how the month goes, or how it changed. */
+  const spentNote = $derived.by(() => {
+    if (!shown) return '';
+    if (shown.pace) return shown.pace.sentence;
+    return shown.change ? changeSaid(shown.change.spent) : '';
+  });
+  /** A period that ends today is compared only as far as the banks are in. */
+  const upTo = $derived(shown?.comparedTo ? `up to ${dayLong(shown.comparedTo, today)}` : '');
+  /** Net balance on the last day of the period it is known for. */
+  const net = $derived([...(shown?.net ?? [])].reverse().find((p) => p.amount !== null));
+  /** A month still running ends ahead of today, which is then the day meant. */
+  const netDay = $derived(net && net.day > today ? today : (net?.day ?? ''));
+  /** How far the bank statements behind it go, and whether any bank is not known at all. */
+  const netNote = $derived.by(() => {
+    if (!net || !shown) return '';
+    const at = shown.net.indexOf(net);
+    // A bank long silent has no amount by then, and is no part of it.
+    const banks = shown.accounts.filter((a) => a.kind === 'bank' && a.amounts[at] != null);
+    const upTo = banks.flatMap((a) => a.asOf ?? []).sort()[0];
+    // Behind is said by the day; incomplete with no bank behind means one is not there at all.
+    const unknown = net.incomplete && !upTo;
+    const day = upTo ? `from statements up to ${dayLong(upTo, today)}` : `on ${dayLong(netDay, today)}`;
+    return `${day}${unknown ? ', incomplete' : ''}`;
+  });
+  function accountsThen() {
+    host.setDraft(PRESSED, 'net');
+    openDay(host, netDay);
+    focusPlace();
+  }
   const nothing = $derived(
     !!shown &&
       shown.total.state === 'none' &&
@@ -137,7 +186,23 @@
 
   /* ---------- the chart ---------- */
   const SIDE = 'money:side';
-  const side = $derived(host.draft(SIDE) === 'balance' ? 'balance' : 'flow');
+  const SIDES = [
+    { value: 'spending', label: 'Spending' },
+    { value: 'flow', label: 'In and out' },
+    { value: 'balance', label: 'Balance' },
+  ];
+  const side = $derived(host.draft(SIDE) ?? 'spending');
+  const pace = $derived(shown?.pace);
+  /** The line runs on past the day everything is known up to. */
+  const unsure = $derived(
+    !!pace && pace.spent.length > (pace.to?.startsWith(pace.month) ? Number(pace.to.slice(8)) : 0),
+  );
+  /** A month whose bank statements are not in says so: nothing in is not yet known to be nothing. */
+  const waitingIn = $derived(!!pace && total?.state === 'partly' && !total.moneyIn);
+  const spending = $derived.by(() => {
+    const of = pace;
+    return of ? (size: Size) => paceDrawn(of, today, size) : null;
+  });
   /** The account the balance shown is of, which the one just chosen may not be yet. */
   const account = $derived.by(() => {
     const asked = (JSON.parse(data.analysisOf || '{}') as { account?: string }).account;
@@ -149,6 +214,9 @@
     const c = shown?.choices.find((c) => c.id === view.of);
     return c ? `${c.name}${c.kind === 'bank' ? '' : ', owed'}` : 'Net balance';
   });
+  const sideSaid = $derived(
+    side === 'balance' ? `${subject} over time` : side === 'flow' ? 'Money in and money out by month' : 'What was spent',
+  );
   function accounts(anchor: HTMLElement) {
     const props = {
       title: 'Balance of',
@@ -165,26 +233,22 @@
     host.panel({ kind: 'menu', label: 'Balance of', component: Choices, props }, anchor);
   }
 
-  /** A row of "Balance of each account", pressed: the chart draws it. */
-  function draw(of: string) {
-    host.setDraft(SIDE, 'balance');
-    host.setView({ of: of || undefined });
-    // Out of view, as on a phone, the chart would change unseen.
-    void tick().then(() => {
-      if (trend && trend.getBoundingClientRect().top < 0) trend.scrollIntoView?.({ block: 'start' });
-    });
-  }
-  let trend = $state<HTMLElement>();
-  const drawnOf = $derived(
-    side === 'balance' ? (shown?.choices.find((c) => c.id === view.of)?.id ?? '') : null,
-  );
-
   const months = $derived(
-    (shown?.months ?? []).map((m) => ({ ...m, part: partSaid(m.month!, shown!.span) })),
+    (shown?.months ?? [])
+      // A month still to come has nothing to lack.
+      .filter((m) => m.month! <= today.slice(0, 7))
+      .map((m) => ({ ...m, part: partSaid(m.month!, shown!.span) })),
   );
   const parts = $derived(months.filter((m) => m.state !== 'none' && (m.part || m.state === 'partly')));
   const gone = $derived(months.filter((m) => m.state === 'none'));
-  const over = $derived(months.some((m) => m.state !== 'none' && m.left < 0));
+  const over = $derived(
+    months.some((m) => m.state !== 'none' && m.left < 0 && !(m.state === 'partly' && !m.moneyIn)),
+  );
+  /** Over several months, a last one with no bank statements takes its spending from nothing. */
+  const short = $derived.by(() => {
+    const last = months.at(-1);
+    return !shown?.pace && months.length > 1 && last?.state === 'partly' && !last.moneyIn ? last : null;
+  });
   const known = $derived((shown?.balance ?? []).filter((p) => p.amount !== null));
   /** The balance at the end, and how far it moved. */
   const course = $derived.by(() => {
@@ -197,7 +261,11 @@
     const from = dayLong(first.day, today);
     const moved = known.length < 2 ? '' : `, ${movedSince(change, from)}`;
     // An end not all known says so, and with it that the difference is no sure one.
-    const on = ` on ${dayLong(last.day, today)}${last.incomplete ? ', incomplete' : ''}`;
+    // The same amount of Net balance is said to be of the same day as its figure.
+    const on =
+      !account && net && last.amount === net.amount
+        ? ` ${netNote}`
+        : ` on ${dayLong(last.day, today)}${last.incomplete ? ', incomplete' : ''}`;
     const since = first.incomplete && !last.incomplete && known.length > 1 ? ', incomplete' : '';
     return { figure, rest: `${on}${moved}${since}.` };
   });
@@ -228,33 +296,53 @@
   });
 
   /* ---------- categories and payees ---------- */
-  /** The months there is anything to draw of. */
-  const drawn = $derived(months.flatMap((m, i) => (m.state === 'none' ? [] : [i])));
-  const valuesOf = (c: MoneyCompared) => drawn.map((i) => c.months[i] ?? 0);
+  /**
+   * The months of a category's small line, which for one month reach back before it: those there
+   * is anything to draw of, and whether each is all in.
+   */
+  const drawn = $derived(
+    (shown?.trend ?? []).flatMap((month, i) => {
+      const of = months.find((m) => m.month === month);
+      if (of?.state === 'none' || month > today.slice(0, 7)) return [];
+      return [{ i, month, part: !!of && (!!of.part || of.state === 'partly') }];
+    }),
+  );
+  const valuesOf = (c: MoneyCompared) => drawn.map((d) => c.months[d.i] ?? 0);
+  /** One month makes no line. */
   const spark = (c: MoneyCompared) => {
-    const part = drawn.map((i) => !!months[i]!.part || months[i]!.state === 'partly');
-    return sparkSpots(valuesOf(c), part, SPARK.width, SPARK.height);
+    if (drawn.length < 2) return [];
+    return sparkSpots(valuesOf(c), drawn.map((d) => d.part), SPARK.width, SPARK.height);
   };
-  function categorySaid(c: MoneyCompared) {
+  const compared = $derived(!!shown?.categories.some((c) => c.change !== null));
+  const changed = (c: MoneyCompared) =>
+    c.change === null ? '' : categoryChange(c.change, !!shown?.pace);
+  function categorySaid(c: MoneyCompared, counted: boolean) {
     const values = valuesOf(c);
     // Ten years of months are too many to say in a name.
     const each =
-      drawn.length <= 12
-        ? ` ${drawn.map((i, n) => `${monthName(months[i]!.month!)} ${rupees(values[n]!)}`).join(', ')}.`
+      drawn.length > 1 && drawn.length <= 13
+        ? ` ${drawn.map((d, n) => `${monthName(d.month)} ${rupees(values[n]!)}`).join(', ')}.`
         : '';
-    const change = c.change === null ? '' : `, ${categoryChange(c.change)}`;
-    return `${lookOf(categories, c.category).name}, ${rupees(c.amount)}${change}, ${plural(c.payments, 'payment')}.${each} Show payments`;
+    const change = c.change === null ? '' : `, ${changed(c)}`;
+    const not = counted ? '' : ', not counted as spent';
+    return `${lookOf(categories, c.category).name}, ${rupees(c.amount)}${not}${change}, ${plural(c.payments, 'payment')}.${each} Show payments`;
   }
 
   /* ---------- opening, and coming back ---------- */
   function list(pressed: string, what: Partial<View>) {
     host.setDraft(PRESSED, pressed);
     const { from, to } = shown!.span;
-    showList(host, { ...what, tmonth: '', tfrom: from, tto: to });
+    showList(host, { tfrom: from, tto: to, ...what });
   }
-  const category = (c: MoneyCompared) => list(`cat-${c.category}`, { category: c.category });
+  const category = (id: string, pressed = `cat-${id}`) => list(pressed, { category: id });
   const payee = (p: MoneyPaid) =>
     list(`payee-${p.face.id}`, { payee: p.face.id!, payeeName: p.face.name });
+  /** The list is at that payment, which is open. */
+  function largest(row: MoneyRow) {
+    host.setDraft(SELECTED, row.id);
+    list(`row-${row.id}`, { at: row.date.slice(0, 7), tfrom: undefined, tto: undefined });
+    if (host.phone) host.open(row.id);
+  }
   /** By the button under the chart, Back returns to the reading and that button. */
   const READ = 'money:read';
   function leave(key: string, byButton: boolean) {
@@ -267,16 +355,31 @@
       ? host.draft(READ)
       : undefined,
   );
-  function month(month: string, byButton: boolean) {
-    leave(month, byButton);
-    goTo(host, 'overview', { month, day: undefined });
-    focusPlace();
+  /** A month pressed is looked at by itself, here. */
+  function month(month: string) {
+    waiting = 0;
+    // The first month opened: Back goes to where that started.
+    if (!before) host.setDraft(BEFORE, JSON.stringify({ period: view.period, span: view.span }));
+    host.setView(
+      month === today.slice(0, 7)
+        ? { period: 'this_month', span: undefined }
+        : { period: 'last_month', span: { from: `${month}-01`, to: monthEnd(month) } },
+    );
+    // What was pressed goes with its chart.
+    void tick().then(() =>
+      root?.querySelector<HTMLElement>('.tx-period :is([role="radio"][tabindex="0"], .kind)')?.focus({ preventScroll: true }),
+    );
   }
-  function day(day: string, byButton: boolean) {
+  function spentOn(day: string, byButton: boolean) {
     leave(day, byButton);
-    goTo(host, 'balances', { day });
+    showList(host, { tfrom: day, tto: day });
+  }
+  function balanceOn(day: string, byButton: boolean) {
+    leave(day, byButton);
+    openDay(host, day);
     focusPlace();
   }
+  const who = () => host.panel({ kind: 'modal', label: 'Who is this?', component: Who });
 
   let root = $state<HTMLElement>();
   let heading = $state<HTMLElement>();
@@ -296,21 +399,37 @@
   });
 </script>
 
+{#snippet crow(c: MoneyCompared, counted: boolean)}
+  {@const look = lookOf(categories, c.category)}
+  {@const spots = spark(c)}
+  <button type="button" class="tx-crow" style:--c={look.colour} aria-label={categorySaid(c, counted)} data-at="cat-{c.category}" onclick={() => category(c.category)}>
+    <Tile {categories} id={c.category} />
+    <b class="cn">{look.name}</b>
+    <svg class="spark" viewBox="0 0 {SPARK.width} {SPARK.height}" preserveAspectRatio="none" aria-hidden="true">
+      {#each runs(spots) as r, i (i)}<path class:dash={r.dash} d={r.d} />{/each}
+      <!-- A line of no length with a round end, which stays a circle however the box is drawn. -->
+      {#if spots.length}<path class="end" d="M{spots.at(-1)!.x} {spots.at(-1)!.y}h0" />{/if}
+    </svg>
+    <span class="ca">{rupees(c.amount)}</span>
+    {#if c.change !== null}<span class="cd">{changed(c)}</span>{/if}
+  </button>
+{/snippet}
+
 <div class="tx-analysis" bind:this={root}>
   <Period
     kinds={KINDS}
-    {kind}
+    kind={marked}
     onkind={(value) => choose(value as MoneyPeriodKind)}
     compact={host.phone}
     onchoose={offer}
-    label={shown ? periodSaid(shown.kind, shown.span, host.phone) : ''}
+    label={shown ? periodSaid(shown.kind, shown.span, today, host.phone) : ''}
     onearlier={arrow(-1)}
     onlater={arrow(1)}
+    ontoday={back}
     from={days?.from}
     to={days?.to}
-    max={today}
+    {host}
     ondates={days ? between : undefined}
-    check={wrongDays}
   />
 
   {#if !shown}
@@ -321,27 +440,44 @@
     <div class="surface tx-sheet" aria-busy={stale}>
       <section class="tx-figures" aria-label="The whole period">
         <dl>
-          {#each figures as f (f.name)}
-            <div>
-              <dt>{f.name}</dt>
-              <dd><b><span {@attach shrinkToFit}>{rupees(f.value)}</span></b>{#if f.change}<small>{f.change}</small>{/if}</dd>
-            </div>
-          {/each}
+          <div class="spent">
+            <dt>Spent</dt>
+            <dd><b><span {@attach shrinkToFit}>{rupees(total!.spent)}</span></b>{#if spentNote}<small>{spentNote}</small>{/if}{#if upTo}<small>{upTo}</small>{/if}</dd>
+          </div>
+          <div>
+            <dt>Money in</dt>
+            <dd>{#if waitingIn}<b class="none">Not in yet</b>{:else}<b class="in"><span {@attach shrinkToFit}>{rupees(total!.moneyIn)}</span></b>{/if}{#if shown.change}<small>{changeSaid(shown.change.moneyIn)}</small>{/if}</dd>
+          </div>
+          <div>
+            <dt>Left over</dt>
+            <dd>{#if waitingIn}<b class="none">Not in yet</b>{:else}<b><span {@attach shrinkToFit}>{rupees(total!.left)}</span></b>{/if}{#if shown.change}<small>{changeSaid(shown.change.left)}</small>{/if}</dd>
+          </div>
+          <div>
+            <dt>Net balance</dt>
+            <dd>
+              {#if net}
+                <button type="button" class="open" data-at="net" aria-label="Net balance, {rupees(net.amount!)} {netNote}. Open Accounts" onclick={accountsThen}>
+                  <b><span {@attach shrinkToFit}>{rupees(net.amount!)}</span></b>
+                  <small>{netNote}</small>
+                </button>
+              {:else}
+                <small>Not known</small>
+              {/if}
+            </dd>
+          </div>
         </dl>
-        <p class="split-said">{splitSaid(shown.total)}</p>
-        <p class="sub">{shown.compared ? `Before is ${spanSaid(shown.compared)}.` : 'No comparison: statements do not cover as long just before, in whole months.'}</p>
+        {#if short}<p class="sub cover">{monthName(short.month!)} has no bank statements yet, so Left over is too low.</p>{/if}
+        {#if shown.compared}<p class="sub cover">Changes are against {spanSaid(shown.compared)}.</p>{/if}
+        {#if shown.cover}<p class="sub cover">{shown.cover}</p>{/if}
       </section>
 
-      <section class="tx-trend" bind:this={trend} aria-label={side === 'balance' ? `${subject} over time` : 'Money in and money out by month'}>
+      <section class="tx-trend" aria-label={sideSaid}>
         <header>
           <Segmented
             label="What the chart shows"
-            options={[
-              { value: 'flow', label: 'In and out' },
-              { value: 'balance', label: 'Balance' },
-            ]}
+            options={SIDES}
             value={side}
-            onchange={(value) => host.setDraft(SIDE, value === 'balance' ? value : undefined)}
+            onchange={(value) => host.setDraft(SIDE, value === 'spending' ? undefined : value)}
           />
           {#if side === 'balance'}
             <button type="button" class="tx-chip" aria-haspopup="dialog" aria-label="Balance of {chosen}. Change" onclick={(e) => accounts(e.currentTarget)}>
@@ -352,12 +488,12 @@
         {#if side === 'balance'}
           {#if course}
             <div class="tx-course" bind:clientHeight={charted}>
-            <p class="said"><b>{course.figure}</b>{course.rest}</p>
-            <p class="tx-keyline">
-              <span><i class="line" class:owed aria-hidden="true"></i>{subject}</span>
-              {#if known.some((p) => p.incomplete)}<span><i class="line dash" aria-hidden="true"></i>Incomplete</span>{/if}
-            </p>
-            <LineChart label="{subject} over time" about={data.analysisOf} make={balance} phone={host.phone} {touch} noun="a day" open={day} again={returned} />
+              <p class="said"><b>{course.figure}</b>{course.rest}</p>
+              <p class="tx-keyline">
+                <span><i class="line" class:owed aria-hidden="true"></i>{subject}</span>
+                {#if known.some((p) => p.incomplete)}<span><i class="line dash" aria-hidden="true"></i>Incomplete</span>{/if}
+              </p>
+              <LineChart label="{subject} over time" about={data.analysisOf} make={balance} phone={host.phone} {touch} noun="a day" open={balanceOn} again={returned} />
             </div>
           {:else}
             <!-- As high as a chart, so that choosing an account does not move what is under it. -->
@@ -365,49 +501,48 @@
               <p class="said">Nothing is known in this period.</p>
             </div>
           {/if}
-        {:else}
+        {:else if side === 'flow'}
           <p class="tx-keyline">
             <span><i class="line" aria-hidden="true"></i>Money in</span>
-            <span><i class="line out" aria-hidden="true"></i>Money out: spent and loans</span>
+            <span><i class="line out" aria-hidden="true"></i>Money out</span>
             <span><i class="area" aria-hidden="true"></i>Left over</span>
             {#if over}<span><i class="area over" aria-hidden="true"></i>More out than in</span>{/if}
             {#if parts.length}<span><i class="line dash" aria-hidden="true"></i>Part of a month</span>{/if}
           </p>
-          <LineChart label="Money in and money out by month" about={data.analysisOf} make={flow} phone={host.phone} {touch} noun="a month" open={month} again={returned} />
+          <LineChart label="Money in and money out by month" about={data.analysisOf} make={flow} phone={host.phone} {touch} noun="a month" open={month} />
           {#if parts.length}<p class="sub">Part of a month: {names(parts.map((m) => m.part ?? monthFull(m.month!)))}.</p>{/if}
+        {:else if spending}
+          <p class="tx-keyline">
+            <span><i class="line" aria-hidden="true"></i>Spent so far</span>
+            {#if pace!.usual.length}<span><i class="line dash" aria-hidden="true"></i>A usual month</span>{/if}
+            {#if unsure}<span><i class="line part" aria-hidden="true"></i>Not all statements are in</span>{/if}
+          </p>
+          <LineChart label="Spent by each day" about={data.analysisOf} make={spending} phone={host.phone} {touch} noun="a day" open={spentOn} again={returned} />
+        {:else}
+          <Chart {months} {categories} {today} open={month} show={(id) => category(id, `key-${id}`)} />
         {/if}
         {#if gone.length}<p class="sub">No statements: {names(gone.map((m) => monthFull(m.month!)))}.</p>{/if}
       </section>
 
-      <AccountCourses analysis={shown} {today} shown={drawnOf} {draw} />
-
       <div class="tx-pair">
-        <section class="tx-cats-over" class:alone={!shown.compared} aria-label="Categories">
+        <section class="tx-cats-over" class:alone={!compared} aria-label="Categories">
           <header>
             <h2>Categories</h2>
-            {#if shown.compared}<span class="sub">Change from before</span>{/if}
+            {#if compared}<span class="sub">{shown.pace ? 'Against a usual month' : 'Change from before'}</span>{/if}
           </header>
           <div class="rows">
-            {#each shown.categories as c (c.category)}
-              {@const look = lookOf(categories, c.category)}
-              {@const spots = spark(c)}
-              <button type="button" class="tx-crow" style:--c={look.colour} aria-label={categorySaid(c)} data-at="cat-{c.category}" onclick={() => category(c)}>
-                <Tile {categories} id={c.category} />
-                <b class="cn">{look.name}</b>
-                <svg class="spark" viewBox="0 0 {SPARK.width} {SPARK.height}" preserveAspectRatio="none" aria-hidden="true">
-                  {#each runs(spots) as r, i (i)}<path class:dash={r.dash} d={r.d} />{/each}
-                  <!-- A line of no length with a round end, which stays a circle however the box is drawn. -->
-                  {#if spots.length}<path class="end" d="M{spots.at(-1)!.x} {spots.at(-1)!.y}h0" />{/if}
-                </svg>
-                <span class="ca">{rupees(c.amount)}</span>
-                {#if c.change !== null}<span class="cd">{categoryChange(c.change)}</span>{/if}
-              </button>
-            {/each}
+            {#each shown.categories as c (c.category)}{@render crow(c, true)}{/each}
           </div>
           {#if shown.categories.length}
             <div class="total"><span>Spent</span><b>{rupees(shown.total.spent)}</b></div>
           {:else}
             <p class="sub">Nothing was spent.</p>
+          {/if}
+          {#if shown.uncounted.length}
+            <h3>Not counted as spent</h3>
+            <div class="rows">
+              {#each shown.uncounted as c (c.category)}{@render crow(c, false)}{/each}
+            </div>
           {/if}
         </section>
         <section class="tx-paid" aria-label="Paid the most">
@@ -424,13 +559,36 @@
         </section>
       </div>
     </div>
+    {#if shown.largest.length}
+      <section class="surface tx-largest" aria-label="Largest payments">
+        <h2>Largest payments</h2>
+        {#each shown.largest as row (row.id)}
+          <button type="button" class="tx-prow" data-at="row-{row.id}" onclick={() => largest(row)}>
+            <Face face={row.face} {categories} category={row.category} size="s" />
+            <span class="who"><b>{row.face.name}</b><small>{dayShort(row.date)} · {lookOf(categories, row.category).name}</small></span>
+            <span class="tx-amt">{rupees(row.amount)}</span>
+          </button>
+        {/each}
+      </section>
+    {/if}
   {/if}
 
   <section class="tx-every" aria-labelledby="tx-every">
     <header>
       <h2 id="tx-every" tabindex="-1" bind:this={heading}>Every month</h2>
-      <span class="sub">The last twelve months, whatever period is chosen above</span>
+      <span class="sub">What goes out each month, and whether it has come</span>
     </header>
     <Monthly {host} {wide} />
   </section>
+
+  {#if data.overview?.who.count}
+    {@const strip = data.overview.who}
+    <div class="tx-strip surface">
+      <span class="faces" aria-hidden="true">
+        {#each strip.faces as face (face.id)}<Face {face} {categories} size="s" />{/each}
+      </span>
+      <span class="grow"><b>{plural(strip.count, 'name')} to place</b>, {rupees(strip.total)}</span>
+      <button type="button" class="btn" aria-haspopup="dialog" onclick={who}>Who is this?</button>
+    </div>
+  {/if}
 </div>

@@ -1,6 +1,6 @@
 /** The line charts' geometry and Analysis's sentences, apart from any screen. */
 import { describe, expect, it } from 'vitest';
-import { partSaid, periodSaid, spanSaid, splitSaid } from './analysis-words';
+import { partSaid, periodSaid, spanSaid } from './analysis-words';
 import {
   alone,
   balanceDrawn,
@@ -9,11 +9,11 @@ import {
   gaps,
   nearest,
   niceTicks,
+  paceDrawn,
   runs,
   shortAmount,
   tickLabel,
 } from './chart-line';
-import type { MoneyFlow } from './types';
 
 const spot = (x: number, y: number, dash = false) => ({ x, y, dash });
 const size = { width: 700, zoom: 1, phone: false };
@@ -69,10 +69,8 @@ const month = (n: number, more: Partial<FlowMonth> = {}): FlowMonth => ({
   state: 'open',
   moneyIn: 2_00_000_00,
   spent: 1_00_000_00,
-  beside: 0,
   left: 1_00_000_00,
-  aside: 0,
-  stayed: 1_00_000_00,
+  parts: [],
   part: null,
   ...more,
 });
@@ -88,6 +86,16 @@ describe('the chart of in and out', () => {
     expect(drawn.points[0]!.title).toBe('January 2017, part of the month');
     expect(drawn.points[1]!.value).toBe('No statements');
     expect(drawn.points[1]!.opens).toBeNull();
+  });
+
+  it('draws no money in for a month not all in that has none yet', () => {
+    const drawn = flowDrawn([month(0), month(1, { state: 'partly', moneyIn: 0 })], size);
+    expect(drawn.points[1]!.value).toBe('Money in not in yet');
+    expect(drawn.points[1]!.said).toBe(
+      'February 2017, part of the month: spent ₹1,00,000, Money in not in yet',
+    );
+    expect(drawn.points[1]!.rows.map((r) => r.name)).toEqual(['Spent']);
+    expect(drawn.points[1]!.dots).toHaveLength(1);
   });
 
   it('holds ten years without words running into each other', () => {
@@ -162,50 +170,66 @@ describe('the chart of a balance', () => {
   });
 });
 
-const flow = (moneyIn: number, spent: number, aside: number): MoneyFlow => ({
-  month: null,
-  state: 'open',
-  moneyIn,
-  spent,
-  beside: 0,
-  left: moneyIn - spent,
-  aside,
-  stayed: moneyIn - spent - aside,
-});
+describe('the chart of a month against a usual one', () => {
+  const pace = {
+    month: '2026-12',
+    to: '2026-12-03',
+    spent: [100_00, 400_00, 900_00],
+    usual: Array.from({ length: 31 }, (_, i) => (i + 1) * 200_00),
+    change: 300_00,
+    sentence: '₹300 more than usual by the 3rd.',
+  };
 
-describe('what was left over', () => {
-  it.each([
-    [
-      flow(1000_00, 400_00, 100_00),
-      'Of ₹600 left over, ₹100 was set aside and ₹500 stayed in the bank.',
-    ],
-    [flow(1000_00, 400_00, 0), 'All of the ₹600 left over stayed in the bank.'],
-    [flow(1000_00, 400_00, 600_00), 'All of the ₹600 left over was set aside.'],
-    [
-      flow(1000_00, 400_00, 900_00),
-      '₹900 was set aside, ₹300 more than was left over, so the bank went down by that.',
-    ],
-    [flow(400_00, 1000_00, 0), '₹600 more went out than came in.'],
-    [
-      flow(400_00, 1000_00, 100_00),
-      '₹600 more went out than came in. ₹100 was still set aside, so the bank went down by ₹700.',
-    ],
-    [
-      flow(1000_00, 400_00, -100_00),
-      '₹600 was left over and ₹100 came back out of what was set aside, so the bank went up by ₹700.',
-    ],
-    [flow(0, 0, 0), 'No money moved in this period.'],
-  ])('is said of %o', (t, said) => expect(splitSaid(t)).toBe(said));
+  it('runs as far as is known against a usual month that runs to the end', () => {
+    const drawn = paceDrawn(pace, '2026-12-03', size);
+    expect(drawn.lines.map((l) => l.cls)).toEqual(['usual dash', 'spent']);
+    expect(drawn.points).toHaveLength(31);
+    expect(drawn.points[2]!.said).toBe('3 December: ₹900 spent, A usual month ₹600');
+    expect(drawn.points[2]!.opens).toBe('2026-12-03');
+    expect(drawn.points[3]!.value).toBe('₹800 in a usual month');
+    expect(drawn.points[3]!.opens).toBeNull();
+    expect(drawn.texts.map((t) => t.text)).toContain('Usual month');
+    expect(drawn.texts.map((t) => t.text)).toContain('31 Dec');
+  });
+
+  it('runs on in dashes past the day everything is known up to', () => {
+    const spent = [...pace.spent, 1_000_00];
+    const lines = (to: string | null) =>
+      paceDrawn({ ...pace, to, spent, usual: [] }, '2026-12-04', size).lines.map((l) => l.cls);
+    expect(lines('2026-12-02')).toEqual(['spent', 'spent dash']);
+    expect(lines(null)).toEqual(['spent dash']);
+    expect(paceDrawn({ ...pace, spent }, '2026-12-04', size).points[3]!.opens).toBe('2026-12-04');
+  });
+
+  it('sets the last day’s words from their end, so that the edge cuts none', () => {
+    const drawn = paceDrawn(pace, '2026-12-03', { width: 300, zoom: 1, phone: true });
+    const last = drawn.texts.find((t) => t.text === '31 Dec')!;
+    expect([last.anchor, last.x]).toEqual(['end', 299]);
+  });
+
+  it('stops where what is known does, with no usual month to go by', () => {
+    const drawn = paceDrawn({ ...pace, usual: [], change: null }, '2026-12-03', size);
+    expect(drawn.points).toHaveLength(3);
+    expect(drawn.texts.map((t) => t.text)).not.toContain('Usual month');
+  });
 });
 
 describe('a period', () => {
-  it('is named by its months, its days or its financial year', () => {
+  it('is named by its months or its days', () => {
     expect(spanSaid({ from: '2025-12-01', to: '2026-05-31' })).toBe('December 2025 to May 2026');
     expect(spanSaid({ from: '2026-06-05', to: '2026-11-12' })).toBe('5 Jun to 12 Nov 2026');
-    expect(periodSaid('year', { from: '2026-04-01', to: '2026-11-30' })).toBe(
-      '2026–27, April to November',
-    );
   });
+
+  const today = '2026-12-26';
+  it.each([
+    ['this_month', '2026-12-01', today, 'December 2026, so far'],
+    ['six', '2026-06-01', today, 'June to 26 December 2026'],
+    ['twelve', '2025-12-01', today, 'December 2025 to 26 December 2026'],
+    ['last_month', '2026-11-01', '2026-11-30', 'November 2026'],
+    ['custom', '2026-05-01', '2027-12-31', '1 May 2026 to 31 December 2027'],
+  ] as const)('of %s from %s is said between the arrows', (kind, from, to, said) =>
+    expect(periodSaid(kind, { from, to }, today)).toBe(said),
+  );
 
   it('names the part of a month at its ends', () => {
     const span = { from: '2026-06-05', to: '2026-08-12' };

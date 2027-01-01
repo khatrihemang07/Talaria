@@ -28,12 +28,13 @@ describe('the fake engine’s Transactions', () => {
   it('begins its ids as the engine does', () => {
     const money = fakeMoney();
     const holdings = money.query('holdings', null) as {
-      accounts: { id: string }[];
       statements: { id: string }[];
       passwords: { id: string }[];
       categories: { category: { id: string } }[];
     };
-    const overview = money.query('overview', {}) as {
+    const overview = money.query('overview', null) as {
+      accounts: { id: string }[];
+      groups: { id: string }[];
       stops: { id: string }[];
       who: { faces: { id: string }[] };
     };
@@ -43,8 +44,12 @@ describe('the fake engine’s Transactions', () => {
       for (const id of ids) expect(id.startsWith(letter), `${id} begins ${letter}`).toBe(true);
     };
     all(
-      holdings.accounts.map((a) => a.id),
+      overview.accounts.map((a) => a.id),
       'a',
+    );
+    all(
+      overview.groups.map((g) => g.id),
+      'g',
     );
     all(
       holdings.statements.map((s) => s.id),
@@ -78,7 +83,7 @@ describe('the fake engine’s Transactions', () => {
     expect(payee.entries).toBeGreaterThan(0);
   });
 
-  it('shows Home three categories and the rest, and nothing while empty', () => {
+  it('shows Home this month’s three categories and the rest, and nothing while empty', () => {
     const labels = fakeMoney()
       .figure()!
       .bar!.segments.map((s) => s.label);

@@ -138,7 +138,7 @@ describe('the first screen', () => {
   it('forgets a mail asked for on Mail’s screen once another place is gone to', async () => {
     window.innerWidth = 1440;
     const engine = fakeEngine();
-    const holds = [1, 2, 3, 4].map(() => engine.hold('module_query'));
+    const holds = [1, 2, 3, 4, 5, 6].map(() => engine.hold('module_query'));
     render(App, { client: createClient(engine.transport), registry });
     const user = userEvent.setup();
     const row = await screen.findAllByRole('button', { name: /^Reply to Ada Vale/ });
@@ -193,7 +193,7 @@ describe('the header of a module still being read', () => {
   it.each([1440, 390])('is Transactions’ own, places and all (%i wide)', async (width) => {
     const user = await unanswered(width);
     await user.click(place(/^Transactions/));
-    expect(screen.getByRole('radio', { name: 'Overview' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Analysis' })).toBeTruthy();
     expect(await screen.findByRole('status', { name: 'Loading' })).toBeTruthy();
   });
 

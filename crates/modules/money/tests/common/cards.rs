@@ -22,11 +22,20 @@ pub fn on(w: &World, day: &str) -> Value {
     w.query("balances", json!({ "day": day }))
 }
 
+/// The amounts of every row of one kind, in the order of their names.
+pub fn lines(balances: &Value, kind: &str) -> Vec<Value> {
+    let rows = balances[kind].as_array().unwrap();
+    let mut all: Vec<Value> = rows
+        .iter()
+        .flat_map(|r| r["lines"].as_array().unwrap().clone())
+        .collect();
+    all.sort_by_key(|l| l["accounts"][0]["name"].as_str().unwrap().to_string());
+    all
+}
+
 /// Each card line as its names, what is owed, the date it is of and whether it was worked out.
 pub fn cards(w: &World, day: &str) -> Vec<(String, i64, Value, bool)> {
-    on(w, day)["cards"]
-        .as_array()
-        .unwrap()
+    lines(&on(w, day), "cards")
         .iter()
         .map(|line| {
             let names: Vec<&str> = line["accounts"]

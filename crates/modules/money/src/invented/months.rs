@@ -89,12 +89,53 @@ pub(super) fn month_of(
     vec![section]
 }
 
-/// The last statements of the card no longer used: nothing on them, and a little left owing.
-pub(super) fn old_card(month: u32, days: u32) -> Value {
+/// The last statements of a card no longer used: nothing on them, and what is left owing.
+pub(super) fn quiet_card(card: Acct, owing: i64, month: u32, days: u32) -> Value {
     let from = format!("2026-{month:02}-01");
     let to = format!("2026-{month:02}-{days}");
-    let mut section = section(Acct::Old, &from, &to, &[]);
-    section["summary"] = json!({"opening_paise": 64_000, "closing_paise": 64_000});
+    let mut section = section(card, &from, &to, &[]);
+    section["summary"] = json!({"opening_paise": owing * 100, "closing_paise": owing * 100});
+    read_answer(vec![section])
+}
+
+/// One month of the third Harbour card, from October: a bill of its own, and the one before it
+/// paid on the 12th. Rupees.
+pub(super) fn rewards(month: u32) -> Value {
+    let (opening, lines): (i64, &[(u32, &str, i64)]) = match month {
+        10 => (
+            0,
+            &[(3, "EMBER AND OAT CAFE", 1200), (21, "LOOMHOUSE", 2400)],
+        ),
+        11 => (
+            3600,
+            &[(5, "CARTWHEEL ONLINE", 1800), (20, "DOSA POINT", 450)],
+        ),
+        _ => (2250, &[(6, "WELLSPRING PHARMACY", 900)]),
+    };
+    let to = match month {
+        10 => 31,
+        11 => 30,
+        _ => 18,
+    };
+    let reference = |day: u32| format!("62{month:02}{day:02}001177");
+    let mut rows: Vec<Value> = lines
+        .iter()
+        .map(|&(day, shop, rupees)| {
+            let text = format!("POS 1177XXXXXX {shop} BENGALURU IN");
+            let date = format!("2026-{month:02}-{day:02}");
+            row(&date, &text, rupees, true, &reference(day))
+        })
+        .collect();
+    if opening > 0 {
+        let date = format!("2026-{month:02}-12");
+        let text = "PAYMENT RECEIVED - THANK YOU";
+        rows.push(row(&date, text, opening, false, &reference(12)));
+    }
+    let closing: i64 = lines.iter().map(|l| l.2).sum();
+    let from = format!("2026-{month:02}-01");
+    let to = format!("2026-{month:02}-{to:02}");
+    let mut section = section(Acct::Rewards, &from, &to, &rows);
+    section["summary"] = json!({"opening_paise": opening * 100, "closing_paise": closing * 100});
     read_answer(vec![section])
 }
 

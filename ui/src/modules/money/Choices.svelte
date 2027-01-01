@@ -1,11 +1,12 @@
-<!-- One of a few: a month, a category, an account. -->
+<!-- One of a few: a category, an account. -->
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
   import type { PanelHost } from '../../lib/modules/types';
   import type { MoneyData } from './adapter';
   import Tile from './Tile.svelte';
 
-  export type Choice = { value: string; label: string; category?: string };
+  /** `under`: one of the row above it, such as a group's account. */
+  export type Choice = { value: string; label: string; category?: string; under?: boolean };
 
   let {
     title,
@@ -29,6 +30,7 @@
     <button
       type="button"
       class="nav"
+      class:under={o.under}
       aria-pressed={o.value === value}
       data-first={(value ? o.value === value : i === 0) || undefined}
       onclick={() => {

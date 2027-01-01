@@ -11,8 +11,6 @@ import Minis from './Minis.svelte';
 import type { MoneyAnalysisInput } from './types';
 
 type App = Awaited<ReturnType<typeof renderApp>>;
-const tab = (name: string) =>
-  within(screen.getByRole('radiogroup', { name: 'Transactions' })).getByRole('radio', { name });
 const region = (name: string | RegExp) => screen.getByRole('region', { name });
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const said = (span: string) => waitFor(() => expect(screen.getByText(span)).toBeTruthy());
@@ -25,13 +23,21 @@ const spans = (app: App) =>
 async function open(options: FakeOptions = {}, width = 1440): Promise<App> {
   const app = await renderApp({ modules: ['money'], money: {}, ...options }, width);
   await app.user.click(within(places()).getByRole('button', { name: /^Transactions/ }));
-  await app.user.click(tab('Analysis'));
-  await said(width < 500 ? 'Jun to Nov 2026' : 'June to November 2026');
+  await waitFor(() => expect(region('The whole period')).toBeTruthy());
   return app;
 }
+const balance = (app: App) =>
+  app.user.click(
+    within(screen.getByRole('radiogroup', { name: 'What the chart shows' })).getByRole('radio', {
+      name: 'Balance',
+    }),
+  );
 
 describe('the drawing', () => {
-  const css = readFileSync('src/lib/design/money.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = ['money.css', 'money-analysis.css']
+    .map((f) => readFileSync(`src/lib/design/${f}`, 'utf8'))
+    .join('')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
   const rule = (on: string) =>
     [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter((m) => m[1]!.split(',').some((s) => s.trim() === on))
@@ -60,10 +66,8 @@ const month = (n: number, more: Partial<FlowMonth> = {}): FlowMonth => ({
   state: 'open',
   moneyIn: 2_00_000_00,
   spent: 1_00_000_00,
-  beside: 0,
   left: 88_000_00,
-  aside: 0,
-  stayed: 88_000_00,
+  parts: [],
   part: null,
   ...more,
 });
@@ -142,77 +146,21 @@ describe('the chart’s words', () => {
 });
 
 describe('the arrows', () => {
-  it('take the answer’s periods, which stop at the last month with anything', async () => {
-    const app = await open();
-    await app.user.click(button('Period after'));
-    // Six months that would run past December end with it.
-    await said('July to December 2026');
-    expect(button('Period after').getAttribute('aria-disabled')).toBe('true');
-  });
-
   it('lose no press, either way, and never step from an old answer', async () => {
     const app = await open();
-    await app.user.click(period().getByRole('radio', { name: '3 months' }));
-    await said('September to November 2026');
+    await app.user.click(period().getByRole('radio', { name: 'Last 3 months' }));
+    await said('September to 26 December 2026');
     const release = app.engine.hold('module_query');
-    for (let n = 0; n < 3; n++) await app.user.click(button('Period before'));
+    for (let n = 0; n < 2; n++) await app.user.click(button('Period before'));
     release();
-    await said('December 2025 to February 2026');
     // Each step was taken from the answer before it, so none was repeated or skipped.
-    expect(
-      spans(app)
-        .slice(-3)
-        .map((s) => s!.from),
-    ).toEqual(['2026-06-01', '2026-03-01', '2025-12-01']);
-    const again = app.engine.hold('module_query');
-    for (const way of ['before', 'before', 'after']) await app.user.click(button(`Period ${way}`));
-    again();
-    await said('September to November 2025');
-  });
-});
-
-describe('From and To', () => {
-  const from = () => screen.getByLabelText('From') as HTMLInputElement;
-  const to = () => screen.getByLabelText('To') as HTMLInputElement;
-  async function custom() {
-    const app = await open();
-    await app.user.click(period().getByRole('radio', { name: 'Custom' }));
-    await waitFor(() => expect(from().value).toBe('2026-06-01'));
-    return app;
-  }
-
-  it('keeps an emptied field and says so, never putting the old day in its place', async () => {
-    const app = await custom();
-    const before = spans(app).length;
-    await fireEvent.input(to(), { target: { value: '' } });
-    await app.user.click(button('Show'));
-    expect(screen.getByText('Choose a From and a To date.')).toBeTruthy();
-    expect(to().value).toBe('');
-    expect(to().getAttribute('aria-invalid')).toBe('true');
-    expect(from().getAttribute('aria-invalid')).toBeNull();
-    expect(spans(app)).toHaveLength(before);
-  });
-
-  it.each(['1999-01-01', '2026-12-01'])('marks the field refused for %s', async (day) => {
-    const app = await custom();
-    await fireEvent.input(from(), { target: { value: day } });
-    await app.user.click(button('Show'));
-    const marked = [from(), to()].filter((f) => f.getAttribute('aria-invalid') === 'true');
-    expect(marked).toHaveLength(1);
-  });
-
-  it('forgets the message once the days are changed otherwise', async () => {
-    const app = await custom();
-    await fireEvent.input(to(), { target: { value: '' } });
-    await app.user.click(button('Show'));
-    await app.user.click(button('Period before'));
-    await waitFor(() => expect(screen.queryByText('Choose a From and a To date.')).toBeNull());
-    await fireEvent.input(from(), { target: { value: '1999-01-01' } });
-    await app.user.click(button('Show'));
-    await app.user.click(period().getByRole('radio', { name: '6 months' }));
-    await app.user.click(period().getByRole('radio', { name: 'Custom' }));
-    await waitFor(() => expect(from()).toBeTruthy());
-    expect(screen.queryByText('Choose a day from 2000 on.')).toBeNull();
+    await waitFor(() =>
+      expect(
+        spans(app)
+          .slice(-2)
+          .map((s) => s?.from),
+      ).toEqual(['2026-05-01', '2026-01-01']),
+    );
   });
 });
 
@@ -221,17 +169,19 @@ describe('the chart on screen', () => {
     await open();
     const chart = screen.getByRole('slider');
     chart.focus();
-    await fireEvent.keyDown(chart, { key: 'End' });
+    await fireEvent.keyDown(chart, { key: 'Home' });
     const value = chart.getAttribute('aria-valuetext')!;
     for (const row of screen.getByRole('tooltip').querySelectorAll('.tx-tip-row b'))
       expect(value).toContain(row.textContent!);
   });
 
   it('has the keyboard again on Back from what it opened', async () => {
-    const app = await open();
-    screen.getByRole('slider').focus();
-    await app.user.keyboard('{End}{Enter}');
-    await waitFor(() => expect(region('Spent in November')).toBeTruthy());
+    await open();
+    const chart = screen.getByRole('slider');
+    chart.focus();
+    await fireEvent.keyDown(chart, { key: 'Home' });
+    await fireEvent.keyDown(chart, { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('slider')).toBeNull());
     window.talaria?.handleBack();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('slider')));
   });
@@ -244,11 +194,7 @@ describe('the chart on screen', () => {
 
   it('keeps its room for an account with nothing known', async () => {
     const app = await open({ money: { untold: true } });
-    await app.user.click(
-      within(screen.getByRole('radiogroup', { name: 'What the chart shows' })).getByRole('radio', {
-        name: 'Balance',
-      }),
-    );
+    await balance(app);
     const empty = screen.getByText('Nothing is known in this period.').parentElement!;
     expect(Number.parseFloat(empty.style.minHeight)).toBeGreaterThanOrEqual(340);
   });
@@ -291,12 +237,11 @@ describe('a refresh from elsewhere', () => {
     expect(chart.getAttribute('aria-valuenow')).toBe('0');
     expect(screen.getByRole('tooltip')).toBeTruthy();
     await app.user.click(period().getByRole('radio', { name: 'Custom' }));
-    const to = () => screen.getByLabelText('To') as HTMLInputElement;
-    await waitFor(() => expect(to().value).toBe('2026-11-30'));
-    await fireEvent.input(to(), { target: { value: '' } });
+    const to = (await screen.findByRole('textbox', { name: 'To' })) as HTMLInputElement;
+    await fireEvent.input(to, { target: { value: 'may' } });
     app.engine.changed();
     await new Promise((r) => setTimeout(r, 60));
-    expect(to().value).toBe('');
+    expect(to.value).toBe('may');
   });
 });
 

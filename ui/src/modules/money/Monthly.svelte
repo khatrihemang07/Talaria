@@ -1,6 +1,8 @@
-<!-- What goes out every month, with twelve months of dots, and one payee beside it. -->
+<!-- What goes out every month, with twelve months of dots, and the payee pressed beside it. -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { shrinkToFit } from '../../lib/design/fit';
+  import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { type MoneyData, payeeId } from './adapter';
   import Face from './Face.svelte';
@@ -18,8 +20,7 @@
   const all = $derived(monthly?.groups.flatMap((g) => g.rows) ?? []);
   const selected = $derived.by(() => {
     const wanted = host.draft(PAYEE);
-    if (all.some((r) => r.face.id === wanted)) return wanted!;
-    return all[0]?.face.id ?? null;
+    return all.some((r) => r.face.id === wanted) ? wanted! : null;
   });
   const payee = reading<MoneyPayee>(
     () => (wide ? selected : null),
@@ -48,8 +49,20 @@
   }
   function go(row: MoneyRow) {
     host.setDraft(SELECTED, row.id);
-    showList(host, { tmonth: row.date.slice(0, 7) });
+    showList(host, { at: row.date.slice(0, 7) });
   }
+  /** The pane goes, and the row that opened it has the keyboard again. */
+  let list = $state<HTMLElement>();
+  function close() {
+    const key = `money:${payeeId(selected!)}`;
+    host.setDraft(PAYEE, undefined);
+    list?.querySelector<HTMLElement>(`[data-key="${key}"] button`)?.focus({ preventScroll: true });
+  }
+  // Escape and Back close the pane before they leave the screen.
+  const paned = $derived(wide && !!selected);
+  $effect(() => {
+    if (paned) return untrack(() => host.wayBack(close));
+  });
 </script>
 
 {#if !monthly}
@@ -60,8 +73,8 @@
     <p>A payment shows here once it has come about once a month, three months running.</p>
   </div>
 {:else}
-  <div class="tx-split" class:wide>
-    <section class="tx-listpane surface" aria-label="What repeats">
+  <div class="tx-split" class:wide={wide && !!selected}>
+    <section class="tx-listpane surface" aria-label="What repeats" bind:this={list}>
       <div class="ltop sum">
         <div>
           <h2 class="tx-eyebrow">Goes out every month</h2>
@@ -81,7 +94,7 @@
             {#each group.rows as row (row.face.id)}
               {@const on = wide && row.face.id === selected}
               <div class="item" data-key="money:{payeeId(row.face.id!)}" data-list="all">
-                <button type="button" class="hit tx-mrow" class:on aria-current={on || undefined} style:--c={colourOf(find(categories, row.category)?.colour)} onclick={() => open(row)} onfocus={() => wide && host.setDraft(PAYEE, row.face.id!)}>
+                <button type="button" class="hit tx-mrow" class:on aria-current={on || undefined} style:--c={colourOf(find(categories, row.category)?.colour)} onclick={() => open(row)} onfocus={() => wide && selected && host.setDraft(PAYEE, row.face.id!)}>
                   <Face face={row.face} {categories} category={row.category} />
                   <span class="who">
                     <b class="tx-cut">{row.face.name}</b>
@@ -103,8 +116,9 @@
         {/each}
       </div>
     </section>
-    {#if wide}
+    {#if wide && selected}
       <section class="tx-pane surface" aria-label="Selected payee">
+        <button type="button" class="ibtn tx-shut" aria-label="Close" onclick={close}><Icon name="close" /></button>
         {#if shown}
           {#key shown.face.id}<PayeeDetail payee={shown} {host} {go} all={(id, name) => showPayee(host, id, name)} />{/key}
         {:else}

@@ -142,7 +142,7 @@
       <text class="axis" x={drawn.left - 6} y={g.y + 4} text-anchor="end">{g.label}</text>
     {/each}
     {#each drawn.areas as area, i (i)}
-      <path class="gap" class:over={area.over} d={area.d} />
+      <path class={area.cls ?? 'gap'} class:over={area.over} d={area.d} />
     {/each}
     {#each drawn.lines as line, i (i)}
       <path class="ln {line.cls}" d={line.d} />
@@ -172,7 +172,7 @@
     {:else if read.button}
       <button type="button" class="btn" data-at="chart-open" onclick={() => go(at, true)}>{read.button}</button>
     {:else}
-      <span class="sub">{read.title}: no statements</span>
+      <span class="sub">{read.title}: {read.value}</span>
     {/if}
   </div>
 {/if}

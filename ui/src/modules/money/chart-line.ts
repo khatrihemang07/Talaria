@@ -1,6 +1,6 @@
 /** Where everything in Analysis's line charts goes: scale, ticks, lines, gaps and words. */
 import { dayLong, monthFull, monthName, owedSaid, rupees, shortMonth } from './format';
-import type { MoneyFlow, MoneyPoint } from './types';
+import type { MoneyFlow, MoneyPace, MoneyPoint } from './types';
 import { monthEnd } from './view';
 
 /** `null` where nothing is known: the line stops there, and is never drawn to nothing. */
@@ -128,7 +128,7 @@ export type Drawn = {
   top: number;
   base: number;
   grid: { y: number; label: string; zero: boolean }[];
-  areas: { d: string; over: boolean }[];
+  areas: { d: string; over: boolean; cls?: string }[];
   lines: { d: string; cls: string }[];
   marks: { x: number; y: number; cls: string; square: boolean }[];
   texts: { x: number; y: number; text: string; cls: string; anchor: 'start' | 'middle' | 'end' }[];
@@ -146,12 +146,19 @@ const LETTER = 7.4;
 export const plotHeight = ({ zoom, phone }: Omit<Size, 'width'>) =>
   Math.round((phone ? 270 : 340) * Math.min(Math.max(1, zoom), 1.25));
 
-function frame(size: Size, lo: number, hi: number, room: { right: number; bottom: number }) {
+function frame(
+  size: Size,
+  lo: number,
+  hi: number,
+  room: { right: number; bottom: number; tall?: number },
+) {
   const { width, zoom } = size;
   const ticks = niceTicks(lo, hi, 4);
   const step = ticks[1]! - ticks[0]!;
   const labels = ticks.map((t) => tickLabel(t, step));
-  const height = plotHeight(size);
+  const height = room.tall
+    ? Math.round(room.tall * Math.min(Math.max(1, zoom), 1.25))
+    : plotHeight(size);
   const left = Math.round((Math.max(...labels.map((l) => l.length)) * LETTER + 8) * zoom);
   const top = Math.round(24 * zoom);
   const base = height - Math.round(room.bottom * zoom);
@@ -180,12 +187,14 @@ export type FlowMonth = MoneyFlow & { part: string | null };
 export function flowDrawn(months: FlowMonth[], size: Size): Drawn {
   const { width, zoom, phone } = size;
   const n = months.length;
-  const out = months.map((m) => m.spent + m.beside);
+  const out = months.map((m) => m.spent);
   const have = months.map((m) => m.state !== 'none');
+  // Nothing in, in a month not all in, is not yet known to be nothing.
+  const waiting = months.map((m) => m.state === 'partly' && !m.moneyIn);
   const most = Math.max(10_000, ...months.map((m) => m.moneyIn), ...out);
   const right = phone ? 6 : Math.round(80 * zoom);
-  const figures = months.map((m) =>
-    m.state === 'none' ? '·' : `${m.left > 0 ? '+' : ''}${shortAmount(m.left)}`,
+  const figures = months.map((m, i) =>
+    m.state === 'none' || waiting[i] ? '·' : `${m.left > 0 ? '+' : ''}${shortAmount(m.left)}`,
   );
   // Refunds can leave less than nothing spent in a month.
   const least = Math.min(0, ...months.map((m) => m.moneyIn), ...out);
@@ -200,7 +209,7 @@ export function flowDrawn(months: FlowMonth[], size: Size): Drawn {
     months.map((m, i) =>
       have[i] ? { x: x(i), y: y(values[i]!), dash: m.state === 'partly' || !!m.part } : null,
     );
-  const ins = spots(months.map((m) => m.moneyIn));
+  const ins = spots(months.map((m) => m.moneyIn)).map((s, i) => (waiting[i] ? null : s));
   const outs = spots(out);
   drawn.areas = gaps(ins, outs);
   drawn.note = said ? 'Under each month: left over.' : 'Read a month for what was left over.';
@@ -214,8 +223,8 @@ export function flowDrawn(months: FlowMonth[], size: Size): Drawn {
     for (const s of marked) drawn.marks.push({ x: s!.x, y: s!.y, cls, square: cls === 'out' });
   }
   // Each line is named at its end, the upper a little high and the lower a little low.
-  const last = have.lastIndexOf(true);
-  if (last >= 0) {
+  const last = waiting.lastIndexOf(false, have.lastIndexOf(true));
+  if (last >= 0 && ins[last] && outs[last]) {
     const inUp = ins[last]!.y <= outs[last]!.y;
     const up = inUp ? ins[last]! : outs[last]!;
     const down = inUp ? outs[last]! : ins[last]!;
@@ -281,35 +290,27 @@ export function flowDrawn(months: FlowMonth[], size: Size): Drawn {
     const title = `${monthFull(month)}${m.part || m.state === 'partly' ? ', part of the month' : ''}`;
     const value = none
       ? 'No statements'
-      : m.left < 0
-        ? `${rupees(-m.left)} more out than in`
-        : `${rupees(m.left)} left over`;
-    const row = (label: string, amount: number, colour?: string) => ({
-      name: label,
-      value: rupees(amount),
-      colour,
-    });
+      : waiting[i]
+        ? 'Money in not in yet'
+        : m.left < 0
+          ? `${rupees(-m.left)} more out than in`
+          : `${rupees(m.left)} left over`;
     drawn.points.push({
       x: x(i),
-      dots: none ? [] : [ins[i]!, outs[i]!],
+      dots: none ? [] : [ins[i], outs[i]].filter((s) => !!s),
       title,
       value,
       rows: none
         ? []
         : [
-            row('Money in', m.moneyIn, 'var(--money-in)'),
-            row('Spent', m.spent),
-            row('Loans', m.beside),
-            row('Set aside', m.aside),
-            row('Stayed in the bank', m.stayed),
+            ...(waiting[i]
+              ? []
+              : [{ name: 'Money in', value: rupees(m.moneyIn), colour: 'var(--money-in)' }]),
+            { name: 'Spent', value: rupees(m.spent) },
           ],
       // All that the tooltip shows.
-      said: `${title}: ${
-        none
-          ? value
-          : `in ${rupees(m.moneyIn)}, out ${rupees(out[i]!)}, spent ${rupees(m.spent)}, loans ${rupees(m.beside)}, ${value}, set aside ${rupees(m.aside)}, stayed in the bank ${rupees(m.stayed)}`
-      }`,
-      button: none ? null : `Open ${monthName(month)} on Overview`,
+      said: `${title}: ${none ? value : `${waiting[i] ? '' : `in ${rupees(m.moneyIn)}, `}spent ${rupees(m.spent)}, ${value}`}`,
+      button: none ? null : `Open ${monthName(month)}`,
       opens: none ? null : month,
     });
   });
@@ -325,6 +326,10 @@ export function balanceDrawn(
     today: string;
     /** What a reading lists under its amount: each bank's of that day, where it has one. */
     banks?: { name: string; at: Map<string, number> }[];
+    /** Stands on nothing, with its ground filled: where the height of the line is what is read. */
+    zero?: boolean;
+    /** Lower than a chart that is a page's own subject. */
+    tall?: number;
   },
   size: Size,
 ): Drawn {
@@ -335,10 +340,10 @@ export function balanceDrawn(
   const max = values.length ? Math.max(...values) : 0;
   const pad = (max - min || Math.abs(max) || 100_000) * 0.12;
   // What is all above nothing is not given ground below it.
-  const lo = min >= 0 ? Math.max(0, min - pad) : min - pad;
+  const lo = min >= 0 ? (of.zero ? 0 : Math.max(0, min - pad)) : min - pad;
   // Below nothing, the line for nothing is always there to be measured from.
   const hi = max < 0 ? Math.max(0, max + pad) : max + pad;
-  const { drawn, y, plot } = frame(size, lo, hi, { right: 12, bottom: 30 });
+  const { drawn, y, plot } = frame(size, lo, hi, { right: 12, bottom: 30, tall: of.tall });
   const begin = course[0]?.day ?? of.from;
   const newest = course.at(-1)?.day ?? begin;
   const till = of.to < of.today ? of.to : of.today;
@@ -354,6 +359,16 @@ export function balanceDrawn(
   if (!drawn.grid.some((g) => g.zero)) drawn.note = 'The scale does not start at zero.';
   for (const r of runs(spots)) drawn.lines.push({ d: r.d, cls: r.dash ? `${cls} dash` : cls });
   for (const s of alone(spots)) drawn.marks.push({ x: s.x, y: s.y, cls, square: false });
+  if (of.zero) {
+    const foot = y(Math.max(0, lo)).toFixed(1);
+    // Under each stretch that is known, and nothing where it is not.
+    const known = spots.map((s) => (s ? { ...s, dash: false } : null));
+    for (const r of runs(known)) {
+      const from = r.d.slice(1, r.d.indexOf(' '));
+      const to = r.d.slice(r.d.lastIndexOf('L') + 1).split(' ')[0];
+      drawn.areas.push({ d: `${r.d}L${to} ${foot}L${from} ${foot}Z`, over: false, cls: 'under' });
+    }
+  }
 
   // Last, highest, lowest and first, each said where it stands if there is room, and a value
   // that is two of them said once.
@@ -449,8 +464,98 @@ export function balanceDrawn(
       value,
       rows,
       said: [`${title}: ${value}`, ...rows.map((r) => `${r.name} ${r.value}`)].join(', '),
-      button: `Open Balances on ${said}`,
+      button: `Open Accounts on ${said}`,
       opens: p.day,
+    };
+  });
+  return drawn;
+}
+
+/** What was spent by each day of a month, against a usual one. */
+export function paceDrawn(pace: MoneyPace, today: string, size: Size): Drawn {
+  const { width, zoom, phone } = size;
+  const { month, spent, usual } = pace;
+  const days = Number(monthEnd(month).slice(8));
+  const values = [0, ...spent, ...usual];
+  // Room after the month for the usual line's name; on a phone it is in the keys alone.
+  const right = phone || !usual.length ? 12 : Math.round(96 * zoom);
+  const { drawn, y, plot } = frame(size, Math.min(...values), Math.max(10_000, ...values), {
+    right,
+    bottom: 30,
+  });
+  const x = (day: number) => drawn.left + 8 + (plot - 14) * ((day - 1) / (days - 1));
+  // Past `to` not every statement is in, and the line says so by its dashes.
+  const known = pace.to?.startsWith(month) ? Number(pace.to.slice(8)) : 0;
+  const line = (amounts: number[], last = days): Spot[] =>
+    amounts.map((amount, i) => ({ x: x(i + 1), y: y(amount), dash: i >= last }));
+  const so = line(spent, known);
+  const norm = line(usual);
+  for (const r of runs(norm)) drawn.lines.push({ d: r.d, cls: 'usual dash' });
+  for (const r of runs(so)) drawn.lines.push({ d: r.d, cls: r.dash ? 'spent dash' : 'spent' });
+  if (spent.length > 1) {
+    const top = so.map((s) => `${s!.x.toFixed(1)} ${s!.y.toFixed(1)}`).join('L');
+    const foot = y(0).toFixed(1);
+    const d = `M${top}L${x(spent.length).toFixed(1)} ${foot}L${x(1).toFixed(1)} ${foot}Z`;
+    drawn.areas.push({ d, over: false, cls: 'under' });
+  }
+  const end = so.at(-1);
+  if (end) {
+    drawn.marks.push({ x: end.x, y: end.y, cls: 'spent', square: false });
+    const text = rupees(spent.at(-1)!);
+    const half = (text.length * LETTER * zoom) / 2;
+    // Near the right edge it is set from its end, as words may be drawn wider than reckoned.
+    const tight = end.x + half > width - 2;
+    drawn.texts.push({
+      x: tight ? width - 2 : Math.max(drawn.left + half, end.x),
+      y: Math.min(end.y + 22 * zoom, drawn.base - 6),
+      text,
+      cls: 'vlabel',
+      anchor: tight ? 'end' : 'middle',
+    });
+  }
+  const last = norm.at(-1);
+  if (last && !phone)
+    drawn.texts.push({
+      x: last.x + 10,
+      y: last.y + 4,
+      text: 'Usual month',
+      cls: 'tag out',
+      anchor: 'start',
+    });
+  // The first, the last, the day the line ends and each week's, where there is room for each.
+  const wanted = [1, days, spent.length, 7, 14, 21].filter((d) => d >= 1);
+  const taken: number[] = [];
+  for (const day of wanted) {
+    const ends = day === 1 || day === days;
+    const text = ends ? `${day} ${shortMonth(month)}` : String(day);
+    const centre = x(day);
+    if (taken.some((t) => Math.abs(t - centre) < 6 * LETTER * zoom)) continue;
+    taken.push(centre);
+    const last = day === days;
+    drawn.texts.push({
+      x: last ? width - 1 : centre,
+      y: drawn.base + 20 * zoom,
+      text,
+      cls: 'mlabel',
+      anchor: last ? 'end' : 'middle',
+    });
+  }
+  const length = usual.length ? days : spent.length;
+  drawn.points = Array.from({ length }, (_, i) => {
+    const day = `${month}-${String(i + 1).padStart(2, '0')}`;
+    const title = dayLong(day, today);
+    const known = i < spent.length;
+    const value = known ? `${rupees(spent[i]!)} spent` : `${rupees(usual[i]!)} in a usual month`;
+    const rows = known && usual.length ? [{ name: 'A usual month', value: rupees(usual[i]!) }] : [];
+    return {
+      x: x(i + 1),
+      dots: [so[i], norm[i]].filter((s) => !!s),
+      title,
+      value,
+      rows,
+      said: [`${title}: ${value}`, ...rows.map((r) => `${r.name} ${r.value}`)].join(', '),
+      button: known ? `See payments on ${title}` : null,
+      opens: known ? day : null,
     };
   });
   return drawn;

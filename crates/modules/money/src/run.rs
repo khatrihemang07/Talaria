@@ -122,8 +122,8 @@ pub(crate) fn first_categories() -> Vec<Category> {
         ("travel", "Travel and transport", C::Teal, I::Train, true),
         ("shopping", "Shopping", C::Pink, I::Bag, true),
         ("friends", "Friends and others", C::Violet, I::People, true),
-        ("loans", "Loans", C::Red, I::Bank, false),
-        ("investments", "Investments", C::Indigo, I::Rising, false),
+        ("loans", "Loans", C::Red, I::Bank, true),
+        ("investments", "Investments", C::Indigo, I::Rising, true),
         ("other", "Other", C::Grey, I::Dots, true),
     ]
     .into_iter()

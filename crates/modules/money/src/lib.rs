@@ -43,7 +43,7 @@ pub use types::{ACTS, QUERIES, types};
 
 use run::Run;
 use types::{MoneyIdInput, MoneyReaderState};
-use views::{analysis, balances, list, more, overview};
+use views::{account, analysis, balances, list, more, overview};
 
 /// The capability the host reports where `uv` is.
 pub const UV: &str = "uv";
@@ -206,13 +206,14 @@ impl Module for Money {
         let run = self.running()?;
         let id = |input| read::<MoneyIdInput>(input).map(|i| i.id);
         match name {
-            "overview" => output(overview::overview(run, read(input)?)?),
+            "overview" => output(overview::overview(run)?),
             "transactions" => output(list::list(run, read(input)?)?),
             "transaction" => output(list::transaction(run, &id(input)?)?),
             "payee" => output(list::payee(run, &id(input)?)?),
             "monthly" => output(more::monthly(run)?),
             "balances" => output(balances::balances(run, read(input)?)?),
             "analysis" => output(analysis::analysis(run, read(input)?)?),
+            "account" => output(account::account(run, read(input)?)?),
             "who" => output(more::who(run)?),
             "stop" => output(more::stop(run, &id(input)?)?),
             "holdings" => output(more::holdings(run)?),
@@ -255,6 +256,7 @@ impl Module for Money {
             "category_save" => actions::category_save(run, read(input)?)?,
             "category_remove" => actions::category_remove(run, read(input)?)?,
             "rename_account" => actions::rename_account(run, read(input)?)?,
+            "rename_group" => actions::rename_group(run, read(input)?)?,
             "password_save" => {
                 let saved = actions::password_save(run, read(input)?)?;
                 run.wake();

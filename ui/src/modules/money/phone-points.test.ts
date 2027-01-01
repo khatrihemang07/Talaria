@@ -23,7 +23,7 @@ const companion = {
 async function open(place: string, options: FakeOptions = {}, width = 1440) {
   const app = await renderApp({ modules: ['money'], money: {}, ...options }, width);
   await app.user.click(within(places()).getByRole('button', { name: /^Transactions/ }));
-  if (place !== 'Overview')
+  if (place !== 'Analysis')
     await app.user.click(
       within(screen.getByRole('radiogroup', { name: 'Transactions' })).getByRole('radio', {
         name: place,
@@ -66,12 +66,6 @@ describe('a tooltip with large words', () => {
   });
 });
 
-describe('the Overview’s tiles', () => {
-  it('are as high as what they hold, and more where there is room to fill', () => {
-    expect(rule('.tx-over .beside .tx-tile3')).toMatch(/flex: 1 0 auto/);
-  });
-});
-
 describe('a list that is being read for another choice', () => {
   const list = () => screen.getByRole('region', { name: 'Transactions' });
   const rows = () => list().querySelector<HTMLElement>('.lscroll')!;
@@ -82,8 +76,8 @@ describe('a list that is being read for another choice', () => {
     expect(rows().getAttribute('aria-busy')).toBeNull();
     const heading = rows().querySelector('.tx-day span')!.textContent;
     const release = app.engine.hold('module_query');
-    await app.user.click(screen.getByRole('button', { name: 'November' }));
-    await app.user.click(within(dialog('Month')).getByRole('button', { name: 'All months' }));
+    await app.user.click(screen.getByRole('button', { name: 'In and out' }));
+    await app.user.click(within(dialog('In and out')).getByRole('button', { name: 'Money in' }));
     await waitFor(() => expect(rows().getAttribute('aria-busy')).toBe('true'));
     expect(rows().inert).toBe(true);
     // The old rows stay as they were, days and all, until the new ones come.
@@ -103,7 +97,7 @@ describe('a list that is being read for another choice', () => {
 
 describe('Who is this? with the Mac away', () => {
   it('has its buttons off and says so', async () => {
-    const app = await open('Overview', { device: companion }, 390);
+    const app = await open('Analysis', { device: companion }, 390);
     await app.user.click(await screen.findByRole('button', { name: 'Who is this?' }));
     const who = () => dialog('Who is this?');
     await waitFor(() => expect(within(who()).getByRole('button', { name: 'Family' })).toBeTruthy());
@@ -121,7 +115,7 @@ describe('Who is this? with the Mac away', () => {
 
 describe('statements coming from Mail', () => {
   it('stops saying so where the Mac does not answer', async () => {
-    const app = await open('Overview', {
+    const app = await open('Analysis', {
       modules: ['mail', 'money'],
       money: { mail: { allowed: true, found: 'some', checking: true } },
       device: companion,

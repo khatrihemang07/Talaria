@@ -4,6 +4,7 @@
 
 mod common;
 
+use common::cards::lines;
 use common::{Line, World, answer, printed, section};
 use serde_json::{Value, json};
 use talaria_core::ErrorCode;
@@ -26,7 +27,7 @@ fn on(w: &World, day: &str) -> Value {
 
 /// The amount and date it is of, of the one line of a group.
 fn one(balances: &Value, group: &str) -> (i64, Value) {
-    let lines = balances[group].as_array().unwrap();
+    let lines = lines(balances, group);
     assert_eq!(lines.len(), 1, "{group}: {balances}");
     let amount = lines[0]["balance"]["amount"].as_i64().unwrap();
     (amount, lines[0]["asOf"].clone())
@@ -34,9 +35,7 @@ fn one(balances: &Value, group: &str) -> (i64, Value) {
 
 fn names(balances: &Value, group: &str) -> Vec<String> {
     let name = |a: &Value| a["name"].as_str().unwrap().to_string();
-    balances[group]
-        .as_array()
-        .unwrap()
+    lines(balances, group)
         .iter()
         .map(|line| {
             let accounts = line["accounts"].as_array().unwrap();
@@ -80,7 +79,6 @@ fn a_banks_day_closes_however_its_rows_are_ordered() {
             json!({"amount": amount, "owed": false, "workedOut": false})
         );
         assert_eq!(b["bank"][0]["accounts"][0]["name"], "Harbour Bank");
-        assert_eq!(b["bank"][0]["endings"], json!(["7788"]));
     }
 }
 
@@ -265,8 +263,8 @@ fn the_day_and_the_arrows() {
         &answer(vec![printed(since, Some(5000), Some(5000), &[])]),
     );
     let b = w.query("balances", json!({}));
-    assert_eq!(b["day"], "2026-11-30", "the latest open month's end");
-    assert_eq!(b["earlier"], "2026-10-31");
+    assert_eq!(b["day"], "2026-12-26", "today");
+    assert_eq!(b["earlier"], "2026-11-30");
     assert_eq!(b["later"], Value::Null);
     let b = on(&w, "2026-10-15");
     assert_eq!(b["earlier"], "2026-09-30");
@@ -297,9 +295,9 @@ fn a_day_that_is_no_day_is_refused() {
 }
 
 #[test]
-fn the_overview_has_net_at_the_end_of_the_month_shown() {
+fn the_course_has_net_at_twelve_month_ends_and_on_the_day() {
     let w = World::new();
-    assert_eq!(w.overview()["month"], Value::Null);
+    assert_eq!(w.query("balances", json!({}))["net"], Value::Null);
     let row: &[Line] = &[("2026-11-10", "POS 412345/ZORBA TRADERS", -100, "1")];
     let older = harbour("2026-09-01", "2026-11-30", row);
     let newer = northway("2026-11-01", "2026-11-30", &[]);
@@ -307,33 +305,25 @@ fn the_overview_has_net_at_the_end_of_the_month_shown() {
         "harbour.pdf",
         &answer(vec![printed(older, Some(5000), Some(4900), &[])]),
     );
-    assert_eq!(w.month("2026-10")["net"]["incomplete"], false);
+    assert_eq!(on(&w, "2026-10-31")["course"][12]["incomplete"], false);
     w.first(
         "northway.pdf",
         &answer(vec![printed(newer, Some(800), Some(800), &[])]),
     );
-    let net = w.month("2026-11")["net"].clone();
-    assert_eq!(net["day"], "2026-11-30");
-    assert_eq!(net["amount"], 570_000);
-    assert_eq!(net["incomplete"], false);
-    let columns = net["columns"].as_array().unwrap();
-    assert_eq!(columns.len(), 12);
-    let column = |n: usize| {
+    let b = on(&w, "2026-12-20");
+    let course = b["course"].as_array().unwrap();
+    assert_eq!(course.len(), 13);
+    let point = |n: usize| {
         (
-            columns[n]["month"].as_str().unwrap().to_string(),
-            columns[n]["amount"].as_i64().unwrap(),
-            columns[n]["state"].as_str().unwrap().to_string(),
+            course[n]["day"].as_str().unwrap().to_string(),
+            course[n]["amount"].clone(),
         )
     };
-    assert_eq!(column(0), ("2026-01".into(), 0, "none".into()));
-    assert_eq!(column(9), ("2026-10".into(), 500_000, "partly".into()));
-    assert_eq!(column(10), ("2026-11".into(), 570_000, "open".into()));
-    assert_eq!(column(11), ("2026-12".into(), 570_000, "partly".into()));
-    assert_eq!(
-        w.month("2026-07")["net"],
-        Value::Null,
-        "nothing that far back"
-    );
+    assert_eq!(point(0), ("2025-12-31".into(), Value::Null));
+    assert_eq!(point(10), ("2026-10-31".into(), json!(500_000)));
+    assert_eq!(point(11), ("2026-11-30".into(), json!(570_000)));
+    assert_eq!(point(12), ("2026-12-20".into(), json!(570_000)));
+    assert_eq!(b["bank"][0]["course"][11], 490_000);
 }
 
 #[test]

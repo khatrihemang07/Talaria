@@ -1,54 +1,70 @@
 /** Where the user is in Transactions, which stays while they are elsewhere. */
 import type {
+  MoneyAccountInput,
   MoneyAnalysisInput,
   MoneyDirection,
   MoneyListInput,
-  MoneyOverviewInput,
   MoneyPeriodKind,
   MoneySpan,
 } from './types';
 
-export type Place = 'overview' | 'transactions' | 'balances' | 'analysis';
+export type Place = 'analysis' | 'transactions' | 'accounts';
 
 export const PLACES: { value: Place; label: string }[] = [
-  { value: 'overview', label: 'Overview' },
-  { value: 'transactions', label: 'Transactions' },
-  { value: 'balances', label: 'Balances' },
   { value: 'analysis', label: 'Analysis' },
+  { value: 'transactions', label: 'Transactions' },
+  { value: 'accounts', label: 'Accounts' },
 ];
 
 export type View = {
   place: Place;
-  /** The month on Overview; the engine's choice when absent. */
-  month?: string;
-  /** The last month of the chart. */
-  until?: string;
-  /** The month the list is of: the one on Overview when absent, every month when empty. */
-  tmonth?: string;
-  /** The first and last day of the list, in place of a month. */
-  tfrom?: string;
-  tto?: string;
-  /** The day of Balances: the last of the month on Overview when absent. */
-  day?: string;
-  /** Analysis's kind of period: six months when absent. */
+  /** The place a press led from, where Back returns. None once the user picks a place. */
+  from?: Place;
+  /** The same for an account's page opened from another place than Accounts. */
+  via?: Place;
+  /** The groups unfolded on Accounts, and as `older:` their older accounts. */
+  folds?: string[];
+
+  /** Analysis's kind of period: this month when absent. */
   period?: MoneyPeriodKind;
   /** Its days, where the arrows or From and To chose them. */
   span?: MoneySpan;
   /** The account its balance is of: Net balance when absent. */
   of?: string;
+
+  /** The day of Accounts: today when absent. */
+  day?: string;
+  /** The account or group whose own page is open in Accounts. */
+  open?: string;
+  /** That page's period, twelve months when absent, and its days. */
+  aperiod?: MoneyPeriodKind;
+  aspan?: MoneySpan;
+
+  /* The list, in Transactions and on an account's page. */
+  /** The month jumped to, `2026-11`: the list starts with its newest day. The newest when absent. */
+  at?: string;
+  /** How many pages of newer days were asked for above that month. */
+  up?: number;
+  /** The first and last day listed. Either may stand alone. */
+  tfrom?: string;
+  tto?: string;
   category?: string;
+  /** An account or a group. On an account's page, `open` takes its place. */
   account?: string;
   direction?: MoneyDirection;
   payee?: string;
   /** What the filter's chip says. */
   payeeName?: string;
   search?: string;
-  /** The place a press led from, where Back returns. None once the user picks a place. */
-  from?: Place;
 };
 
-/** Every month was a place of its own, and is now the last part of Analysis. */
-const kept = (place: string) => (place === 'monthly' ? 'analysis' : (place as Place));
+/** Places of earlier versions, which a device may remember. */
+const kept = (place: string): Place =>
+  place === 'transactions'
+    ? place
+    : ['balances', 'accounts'].includes(place)
+      ? 'accounts'
+      : 'analysis';
 
 /** Why the engine would refuse a day, `2026-11-30`, or nothing. */
 export function dayRefused(day: string): string {
@@ -62,33 +78,46 @@ const good = (day: string | undefined) => (day && !dayRefused(day) ? day : undef
 /** Ten years and a few days, the longest period the engine takes. */
 export const LONGEST = 3660;
 
-/** What is remembered, less any days the engine would refuse, which would lock its place. */
-function sound(view: View): View {
-  const { span } = view;
+const KINDS = ['this_month', 'last_month', 'three', 'six', 'twelve', 'all', 'custom'];
+/** A kind and its days as remembered: nothing of them where the engine would refuse either. */
+function sound(kind: MoneyPeriodKind | undefined, span: MoneySpan | undefined) {
   const days = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
   const whole =
-    span && good(span.from) && good(span.to) && span.from <= span.to
-      ? days(span.from, span.to) <= LONGEST
-      : false;
-  const crossed = !!view.tfrom && !!view.tto && view.tfrom > view.tto;
+    !!span &&
+    !!good(span.from) &&
+    !!good(span.to) &&
+    span.from <= span.to &&
+    days(span.from, span.to) <= LONGEST;
+  const known = kind && KINDS.includes(kind) ? kind : undefined;
+  // Days of the user's own are nothing without them.
   return {
-    ...view,
-    ...('tfrom' in view && { tfrom: crossed ? undefined : good(view.tfrom) }),
-    ...('tto' in view && { tto: crossed ? undefined : good(view.tto) }),
-    ...('day' in view && { day: good(view.day) }),
-    ...(span && !whole && { span: undefined }),
-    // Days of the user's own are nothing without them.
-    ...(view.period === 'custom' && !whole && { period: undefined }),
+    kind: known === 'custom' && !whole ? undefined : known,
+    span: whole && known ? span : undefined,
   };
 }
 
 export function viewOf(state: unknown): View {
-  const view = { place: 'overview', ...(state as object) } as View;
-  return sound({
+  const view = { place: 'analysis', ...(state as object) } as View;
+  const main = sound(view.period, view.span);
+  const own = sound(view.aperiod, view.aspan);
+  const crossed = !!view.tfrom && !!view.tto && view.tfrom > view.tto;
+  const place = kept(view.place);
+  // Two places of an earlier version may be one now, and Back would lead where the user is.
+  const from = view.from && kept(view.from);
+  return {
     ...view,
-    place: kept(view.place),
-    ...(view.from && { from: kept(view.from) }),
-  });
+    place,
+    from: from === place ? undefined : from,
+    via: view.via && kept(view.via),
+    period: main.kind,
+    span: main.span,
+    aperiod: own.kind,
+    aspan: own.span,
+    day: good(view.day),
+    at: view.at && good(`${view.at}-01`) ? view.at : undefined,
+    tfrom: crossed ? undefined : good(view.tfrom),
+    tto: crossed ? undefined : good(view.tto),
+  };
 }
 
 /** The last day of a month, `2026-11-30` of `2026-11`. */
@@ -101,25 +130,28 @@ export const monthEnd = (month: string) =>
 const set = <T extends object>(input: T) =>
   Object.fromEntries(Object.entries(input).filter(([, v]) => v)) as T;
 
-export const overviewInput = (v: View): MoneyOverviewInput =>
-  set({ month: v.month, until: v.until });
-
-export function listInput(v: View, shown: string | undefined): MoneyListInput {
-  // A search looks through everything, and days take a month's place.
-  const dated = !v.search && !!(v.tfrom || v.tto);
-  const month = v.search || dated ? undefined : (v.tmonth ?? shown);
-  const from = dated ? v.tfrom : undefined;
-  const to = dated ? v.tto : undefined;
-  const { category, account, direction, payee, search } = v;
-  return set({ month, from, to, category, account, direction, payee, search });
+/** What is asked of the list, without which page. On an account's page it is of that account. */
+export function listInput(v: View): MoneyListInput {
+  const { category, direction, payee, search, tfrom: from, tto: to } = v;
+  const account = v.place === 'accounts' ? v.open : v.account;
+  return set({ from, to, category, account, direction, payee, search });
+}
+/** The first day after the month jumped to, which `after` takes to start with its newest. */
+export function jumpOf(v: View): string | undefined {
+  if (!v.at) return undefined;
+  const [year, month] = v.at.split('-').map(Number);
+  return new Date(Date.UTC(year!, month!, 1)).toISOString().slice(0, 10);
 }
 
 export const analysisInput = (v: View): MoneyAnalysisInput =>
   set({ kind: v.period, span: v.span, account: v.of });
+export const accountInput = (v: View): MoneyAccountInput =>
+  set({ id: v.open ?? '', kind: v.aperiod, span: v.aspan });
 
 /** What is filtered by, to be shown everything again. */
 export const EVERYTHING = {
-  tmonth: '',
+  at: undefined,
+  up: undefined,
   tfrom: undefined,
   tto: undefined,
   category: undefined,

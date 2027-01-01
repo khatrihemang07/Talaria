@@ -2,7 +2,7 @@
 
 use talaria_core::{AppError, Change, ItemRef};
 
-use crate::book::{Book, UNSORTED, handle};
+use crate::book::{Book, UNSORTED, groups, handle};
 use crate::count;
 use crate::derive::Way;
 use crate::ids::{Id, Key};
@@ -334,6 +334,39 @@ pub(crate) fn rename_account(run: &Run, input: MoneyRenameInput) -> Result<Chang
         }
         changes.choice(Key::Account(account.id), Some(&name))?;
         Ok(said("Renamed.", "Account renamed", mask(&name, None), None))
+    })
+}
+
+/// An empty name brings back the one the group made itself.
+pub(crate) fn rename_group(run: &Run, input: MoneyRenameInput) -> Result<Change, AppError> {
+    change(run, |book, changes| {
+        let group = book
+            .groups
+            .iter()
+            .find(|g| g.id == input.id)
+            .ok_or_else(|| AppError::not_found("That group is not here any more."))?;
+        let name = clean(&input.name, 40);
+        let key = Key::Group(&group.id);
+        if name.is_empty() && changes.store.data.choice(key).is_none() {
+            return Err(AppError::validation("It has no name of yours to take off."));
+        }
+        if name == group.name {
+            return Err(AppError::validation(SAME_NAME));
+        }
+        changes.choice(key, (!name.is_empty()).then_some(name.as_str()))?;
+        let all = groups::find(&changes.store.data, book.accounts.iter().map(|a| a.id));
+        let now = all
+            .into_iter()
+            .find(|g| g.id == group.id)
+            .map(|g| g.name)
+            .unwrap_or_default();
+        // Said here, after the change, so that a name brought back is checked too.
+        if count::account_named(changes.store, &now, None)
+            || count::group_named(changes.store, &now, Some(&group.id))
+        {
+            return Err(AppError::validation(count::TAKEN));
+        }
+        Ok(said("Renamed.", "Group renamed", mask(&now, None), None))
     })
 }
 

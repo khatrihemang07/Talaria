@@ -1,7 +1,7 @@
 //! Card bills. A bill that lists several cards prints one amount for all of them, so what is
 //! owed belongs to the bill: it is counted once, and a newer bill that shares a card replaces it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::series::Spans;
 use crate::model::Statement;
@@ -12,7 +12,7 @@ use crate::text::{date_of, days, month_number, total};
 pub(super) const RECEIPT_WITHIN: i64 = 3;
 
 /// One card row: card, day, and what it adds to what is owed.
-type Moved = (u64, i64, i64);
+pub(super) type Moved = (u64, i64, i64);
 
 /// The bills of one file by printed period and closing, each with its opening.
 type InFile = BTreeMap<(Option<i64>, Option<i64>, i64), (Bill, Option<i64>)>;
@@ -63,6 +63,8 @@ pub(super) struct Bills {
     unbilled: Vec<Vec<Moved>>,
     covered: BTreeMap<u64, Spans>,
     pub paid: Vec<Paid>,
+    /// The card rows that receive a payment, which a refund or another credit is not.
+    pub payments: HashSet<Moved>,
 }
 
 /// Cards that are one, as they share a bill.
@@ -72,6 +74,20 @@ pub(super) struct OneBill {
     pub named: BTreeSet<u64>,
     /// The day of that bill. None where none was printed.
     pub to: Option<i64>,
+}
+
+/// A bill with what was paid of it.
+pub(crate) struct BillPaid {
+    /// Its last day.
+    pub day: i64,
+    /// Every card it lists.
+    pub cards: Vec<u64>,
+    pub amount: i64,
+    /// What its cards received after it, up to the next bill.
+    pub paid: i64,
+    /// The first day by which it was covered and a payment had come, or where none did, the
+    /// day it was covered.
+    pub paid_on: Option<i64>,
 }
 
 /// What a card line shows on a day.
@@ -172,8 +188,10 @@ impl Bills {
 
     /// Puts the bills in order, once every file is added.
     pub fn finish(&mut self) {
+        // Of two of one day the later stands, as with balances: one that adds up first, then
+        // the one added later.
         self.all
-            .sort_by_key(|b| (b.date, !b.opening_only, b.statement));
+            .sort_by_key(|b| (b.date, !b.opening_only, !b.forced, b.statement));
         // An opening stands only where no bill of those cards is as old.
         let mut seen: BTreeSet<u64> = BTreeSet::new();
         let real: Vec<(i64, BTreeSet<u64>)> = self
@@ -198,15 +216,104 @@ impl Bills {
         self.work_out();
     }
 
+    /// The day of the next bill, of a later day, that shares a card with the one at `at`.
+    fn replaced(&self, at: usize) -> i64 {
+        let bill = &self.all[at];
+        self.all[at + 1..]
+            .iter()
+            .find(|b| b.date > bill.date && !b.cards.is_disjoint(&bill.cards))
+            .map_or(i64::MAX, |b| b.date)
+    }
+
+    /// Every bill that lists any of `cards`, oldest first. One day's bill of the same cards
+    /// is one, however many files hold it and whatever they make of it.
+    pub fn of(&self, cards: &[u64]) -> Vec<BillPaid> {
+        let mut same: BTreeMap<(i64, &BTreeSet<u64>), Vec<usize>> = BTreeMap::new();
+        let listed = self
+            .all
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| !b.opening_only && cards.iter().any(|c| b.cards.contains(c)));
+        for (at, bill) in listed {
+            let of = (bill.date, &bill.cards);
+            same.entry(of).or_default().push(at);
+        }
+        same.into_values().map(|at| self.paid_of(&at)).collect()
+    }
+
+    /// The day of the next bill that lists `card`, after the one at `at`.
+    fn next_of(&self, at: usize, card: u64) -> i64 {
+        let day = self.all[at].date;
+        self.all[at + 1..]
+            .iter()
+            .find(|b| !b.opening_only && b.date > day && b.cards.contains(&card))
+            .map_or(i64::MAX, |b| b.date)
+    }
+
+    /// `twins` are the places of one bill, which is held once for each file it is in, the one
+    /// that stands last.
+    fn paid_of(&self, twins: &[usize]) -> BillPaid {
+        let at = twins[twins.len() - 1];
+        let bill = &self.all[at];
+        // A card pays this one until its own next bill, whose day may be the day it did.
+        let mut receipts: Vec<(i64, i64, bool)> = self
+            .since(bill, i64::MAX)
+            .iter()
+            .filter(|r| r.2 < 0 && r.1 <= self.next_of(at, r.0))
+            .map(|r| (r.1, r.2.saturating_neg(), self.payments.contains(r)))
+            .collect();
+        // A payment from a bank account that no card shows receiving counts as well.
+        let mut unshown = receipts.clone();
+        for paid in self.paid.iter().filter(|p| twins.contains(&p.bill)) {
+            let matched = unshown.iter().position(|&(day, amount, _)| {
+                paid.receipts.contains(&(day, amount))
+                    || (amount == paid.amount && (day - paid.day).abs() <= RECEIPT_WITHIN)
+            });
+            match matched {
+                Some(n) => {
+                    // What the bank paid, the card may print as any credit.
+                    let (day, amount, _) = unshown.remove(n);
+                    if let Some(row) = receipts
+                        .iter_mut()
+                        .find(|r| (r.0, r.1, r.2) == (day, amount, false))
+                    {
+                        row.2 = true;
+                    }
+                }
+                None => receipts.push((paid.day, paid.amount, true)),
+            }
+        }
+        receipts.sort_unstable();
+        let mut paid = 0_i64;
+        let mut covered = (bill.closing <= 0).then_some(bill.date);
+        let mut received = false;
+        let mut paid_on = covered;
+        for (day, amount, payment) in receipts {
+            paid = paid.saturating_add(amount);
+            received |= payment;
+            if paid >= bill.closing {
+                covered.get_or_insert(day);
+                if received {
+                    paid_on.get_or_insert(day);
+                }
+            }
+        }
+        let paid_on = paid_on.or(covered);
+        BillPaid {
+            day: bill.date,
+            cards: bill.cards.iter().copied().collect(),
+            amount: bill.closing,
+            paid,
+            paid_on,
+        }
+    }
+
     /// What each day asked about needs of a bill, found once.
     fn work_out(&mut self) {
         for at in 0..self.all.len() {
             let bill = &self.all[at];
             // It stands until a later bill shares a card with it.
-            let until = self.all[at + 1..]
-                .iter()
-                .find(|b| !b.cards.is_disjoint(&bill.cards))
-                .map_or(i64::MAX, |b| b.date);
+            let until = self.replaced(at);
             let after = self.since(bill, until);
             // What the newer bill's day itself brought may be the payment of this one.
             let paid = total(

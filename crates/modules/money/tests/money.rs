@@ -105,7 +105,6 @@ fn rows_follow_an_account_accepted_again_as_another_kind() {
         ]}),
     );
     assert_eq!(by_account(&w), (2, vec!["Spending card".to_string()]));
-    assert_eq!(w.holdings()["accounts"][0]["transactions"], 2);
 }
 
 #[test]
@@ -197,11 +196,7 @@ fn a_monthly_payment_missed_once_is_shown_missed() {
         .collect();
     let rent = rows.iter().find(|r| r["amount"] == 2_000_000).unwrap();
     assert_eq!(rent["dots"][11], "missed");
-    let month = w.month("2026-11");
-    assert_eq!(
-        (&month["monthlySeen"], &month["monthlyOf"]),
-        (&json!(1), &json!(2))
-    );
+    assert_eq!((&monthly["seen"], &monthly["of"]), (&json!(1), &json!(2)));
 }
 
 const UPI_SHOP: &str = "UPI/CR/700000000009/ZORBA TRADERS/NWBK/zorba@okx/payment";
@@ -218,7 +213,7 @@ fn money_from_a_shop_never_paid_is_money_in() {
         ),
     );
     assert_eq!(w.rows()[0]["way"], "in");
-    assert_eq!(w.month("2026-11")["moneyIn"], 30_000);
+    assert_eq!(w.month("2026-11")["total"]["moneyIn"], 30_000);
 }
 
 #[test]

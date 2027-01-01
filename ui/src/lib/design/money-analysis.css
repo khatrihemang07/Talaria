@@ -1,0 +1,383 @@
+/* Transactions: analysis. */
+
+/* a period's kinds, From and To, and arrows */
+.tx-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+}
+.tx-period .step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tx-period .step b {
+  min-width: 13em;
+  text-align: center;
+  font-size: max(12px, calc(17px * var(--ts)));
+  font-variant-numeric: tabular-nums;
+}
+.tx-period .kind {
+  min-height: 44px;
+  background: var(--card);
+  box-shadow: var(--shadow-s);
+}
+@media (pointer: coarse) {
+  .tx-period .seg button {
+    min-height: 44px;
+  }
+}
+.tx-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-width: 0;
+}
+.tx-dates .end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tx-dates label {
+  color: var(--text2);
+  font-size: var(--fs2);
+  font-weight: 600;
+}
+.tx-dates .box {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.tx-dates .field {
+  width: 13em;
+  max-width: 100%;
+  min-height: 44px;
+  padding-right: 46px;
+  font-weight: 600;
+}
+.tx-dates .box .ibtn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 100%;
+}
+.tx-dates .said,
+.tx-dates .err {
+  flex-basis: 100%;
+  font-size: var(--fs2);
+}
+.tx-dates .said {
+  color: var(--text2);
+}
+.tx-dates .err:empty {
+  display: none;
+}
+body.is-phone .tx-dates,
+:root[data-large] .tx-dates {
+  width: 100%;
+}
+body.is-phone .tx-dates .end,
+:root[data-large] .tx-dates .end {
+  flex: 1 1 100%;
+}
+body.is-phone .tx-dates label,
+:root[data-large] .tx-dates label {
+  min-width: 3em;
+}
+body.is-phone .tx-dates .box,
+body.is-phone .tx-dates .field,
+:root[data-large] .tx-dates .box,
+:root[data-large] .tx-dates .field {
+  flex: 1;
+  width: 100%;
+}
+
+/* years, months and days, side by side; one under another on a phone */
+body:not(.is-phone) .dialog.menu:has(.tx-ymd) {
+  max-width: calc(100vw - 16px);
+  overflow: auto;
+}
+.tx-ymd {
+  padding: 8px;
+}
+.tx-ymd .cols {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 3fr) minmax(0, 5fr);
+  align-items: start;
+  gap: 12px;
+}
+.tx-ymd h3 {
+  margin-bottom: 8px;
+  color: var(--text2);
+  font-size: var(--fs2);
+  font-weight: 600;
+}
+.tx-ymd .tx-years {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.tx-ymd .tx-months,
+.tx-ymd .tx-days {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+}
+.tx-ymd .tx-days {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.tx-ymd .whole {
+  grid-column: 1 / -1;
+}
+.tx-ymd .cols button {
+  flex: none;
+  text-align: center;
+  min-height: 36px;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+@media (pointer: coarse) {
+  .tx-ymd .cols button {
+    min-height: 44px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .tx-ymd .cols button:hover:not(:disabled, [aria-pressed="true"]) {
+    background: var(--hover);
+  }
+}
+.tx-ymd .cols button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+}
+.tx-ymd .cols button:disabled {
+  color: var(--text2);
+  opacity: 0.5;
+}
+.tx-ymd .foot {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+/* A phone's sheet: the foot is always in view with the safe area under it, even with the keyboard
+   up, and the columns scroll above it. */
+body.is-phone .dialog.menu:has(.tx-ymd) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - var(--safe-top, 0px) - 8px);
+  overflow: hidden;
+}
+body.is-phone .tx-ymd {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: calc(8px + var(--safe-bottom, 0px));
+}
+body.is-phone .tx-ymd > * {
+  flex: none;
+}
+body.is-phone .tx-ymd .cols {
+  flex: 0 1 auto;
+  min-height: 0;
+  grid-auto-rows: max-content;
+  overflow-y: auto;
+}
+.tx-ymd .foot .btn {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 10px;
+}
+.tx-ymd > .field {
+  min-height: 44px;
+  margin-bottom: 12px;
+}
+body.is-phone .tx-ymd .cols {
+  grid-template-columns: minmax(0, 1fr);
+}
+body.is-phone .tx-ymd .tx-years {
+  flex-direction: row;
+  overflow-x: auto;
+}
+body.is-phone .tx-ymd .tx-years button {
+  min-width: 4.5em;
+}
+
+/* the four figures: what was spent first and largest, and Net balance opens its day */
+.tx-figures .spent b {
+  font-size: max(12px, calc(36px * var(--ts)));
+}
+.tx-figures b.in {
+  color: var(--money-in);
+}
+.tx-figures .open {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  border-radius: 8px;
+  text-align: left;
+}
+.tx-figures .cover {
+  margin-top: 14px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tx-figures .open:hover {
+    background: var(--hover);
+  }
+}
+.tx-cats-over h3 {
+  margin: 18px 0 6px;
+  font-size: max(12px, calc(14px * var(--ts)));
+  font-weight: 600;
+  color: var(--text2);
+}
+.tx-largest {
+  padding: 22px 28px;
+}
+.tx-largest h2 {
+  margin-bottom: 6px;
+  font-size: max(12px, calc(19px * var(--ts)));
+}
+.tx-analysis .tx-strip {
+  margin-bottom: 0;
+}
+.tx-every .tx-pane {
+  position: relative;
+}
+.tx-shut {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+}
+.tx-shut ~ .tx-detail {
+  padding-right: 36px;
+}
+@container tx (max-width: 760px) {
+  .tx-largest {
+    padding: 18px 14px;
+  }
+}
+
+/* a month against a usual one */
+.tx-plot .ln.spent {
+  stroke: var(--line-in);
+}
+.tx-plot .ln.usual {
+  stroke: var(--line-out);
+  stroke-width: 2;
+}
+.tx-plot .under {
+  fill: var(--ground-left);
+}
+
+/* a column a month, a colour a category */
+.tx-chart {
+  margin-top: 6px;
+}
+.tx-chart .scroll {
+  overflow-x: auto;
+}
+.tx-chart .cols {
+  display: grid;
+  gap: 4px;
+  height: 340px;
+}
+.tx-chart .col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 8px;
+}
+.tx-chart .col[aria-disabled] {
+  cursor: default;
+}
+.tx-chart .plot {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  max-width: 84px;
+  margin-top: 22px;
+}
+.tx-chart .stack {
+  position: absolute;
+  bottom: 0;
+  left: 8%;
+  right: 8%;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  overflow: hidden;
+  border-radius: 5px 5px 2px 2px;
+}
+.tx-chart .stack i {
+  flex-basis: 0;
+  border-radius: 2px;
+}
+/* Not all in yet. */
+.tx-chart .col.part .stack {
+  opacity: 0.6;
+}
+.tx-chart .value {
+  position: absolute;
+  left: 50%;
+  translate: -50% -4px;
+  white-space: nowrap;
+  font-size: max(12px, calc(12.5px * var(--ts)));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.tx-chart .m,
+.tx-chart .part-note {
+  font-size: max(12px, calc(12.5px * var(--ts)));
+  line-height: 1.3;
+  color: var(--text2);
+}
+.tx-chart .m {
+  margin-top: 6px;
+}
+.tx-chart .m small {
+  display: block;
+  font-size: inherit;
+}
+.tx-chart .part-note {
+  min-height: 2.6em;
+  text-align: center;
+}
+.tx-chart .tx-keys {
+  margin-top: 10px;
+}
+@media (pointer: coarse) {
+  .tx-chart .tx-key {
+    min-height: 44px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .tx-chart .col:not([aria-disabled]):hover .stack {
+    opacity: 0.86;
+  }
+  .tx-chart .tx-key:hover {
+    background: var(--hover);
+  }
+}
+body.is-phone .tx-chart .cols {
+  height: 270px;
+}
+
+/* No figure to give yet. */
+.tx-figures b.none {
+  color: var(--text2);
+}
+/* What was spent, where not all of it is known. */
+.tx-keyline i.part {
+  border-top-style: dashed;
+}

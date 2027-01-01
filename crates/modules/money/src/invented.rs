@@ -26,7 +26,7 @@ use crate::types::MoneyAccountKind;
 mod months;
 mod year;
 
-use months::{card_bills, month_of, old_card};
+use months::{card_bills, month_of, quiet_card, rewards};
 use year::{Acct, year};
 
 /// The password of every locked file of the Sandbox.
@@ -388,12 +388,16 @@ fn accounts(store: &mut Store) -> Result<(), AppError> {
         Acct::Loan,
         Acct::Travel,
         Acct::Old,
+        Acct::Rewards,
+        Acct::Platinum,
     ];
     for account in all {
         let printed = account.printed();
         let section = serde_json::from_value(json!({"account": printed})).map_err(failed)?;
         let kind = match account {
-            Acct::Card | Acct::Travel | Acct::Old => MoneyAccountKind::Card,
+            Acct::Card | Acct::Travel | Acct::Old | Acct::Rewards | Acct::Platinum => {
+                MoneyAccountKind::Card
+            }
             Acct::Loan => MoneyAccountKind::Loan,
             _ => MoneyAccountKind::Bank,
         };
@@ -497,7 +501,25 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
             for (month, days) in [(1, 31), (2, 28)] {
                 let name = format!("cedar-card-2026-{month:02}.pdf");
                 let added = format!("2026-{:02}-02T09:00", month + 1);
-                counted(run, store, &name, &added, &old_card(month, days))?;
+                counted(
+                    run,
+                    store,
+                    &name,
+                    &added,
+                    &quiet_card(Acct::Old, 640, month, days),
+                )?;
+                let name = format!("harbour-platinum-card-2026-{month:02}.pdf");
+                let quiet = quiet_card(Acct::Platinum, 0, month, days);
+                counted(run, store, &name, &added, &quiet)?;
+            }
+            for month in 10..=12 {
+                let name = format!("harbour-rewards-card-2026-{month:02}.pdf");
+                let added = if month == 12 {
+                    "2026-12-19T09:00".to_string()
+                } else {
+                    format!("2026-{:02}-02T09:00", month + 1)
+                };
+                counted(run, store, &name, &added, &rewards(month))?;
             }
             app_names(store, run, &paid)?;
             place(store)?;

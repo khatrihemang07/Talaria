@@ -1,6 +1,6 @@
 <!--
   What Transactions holds. The page says how the statement reader stands and leads to a subpage
-  each for accounts, statements, saved passwords and categories.
+  each for statements, saved passwords and categories.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -9,7 +9,6 @@
   import { SETTING } from '../../shell/setting-names';
   import { modulePane } from '../../shell/settings-index';
   import { useApp } from '../../shell/store.svelte';
-  import Accounts from './Accounts.svelte';
   import Categories from './Categories.svelte';
   import FromMail from './FromMail.svelte';
   import { hasMail, MAIL_SETTING } from './mail-link';
@@ -32,7 +31,6 @@
 
   const summary = $derived(
     h && {
-      accounts: h.accounts.map((a) => a.name).join(', ') || 'None yet',
       statements: h.statements.length ? plural(h.statements.length, 'statement') : 'None yet',
       passwords: h.passwords.length ? plural(h.passwords.length, 'password') : 'None saved',
       categories: plural(h.categories.filter((c) => c.category.id !== 'unsorted').length, 'category', 'categories'),
@@ -42,9 +40,7 @@
   const fromMail = $derived(
     !overview?.fromMail ? 'Off' : overview.newSenders ? `${plural(overview.newSenders, 'sender')} to choose` : 'On',
   );
-  const gaps = $derived(h?.accounts.filter((a) => a.gap).length ?? 0);
   const PARTS = [
-    ['accounts', SETTING.moneyAccounts],
     ['statements', SETTING.moneyStatements],
     ['passwords', SETTING.moneyPasswords],
     ['categories', SETTING.moneyCategories],
@@ -56,8 +52,6 @@
 {:else if !h || !summary}
   <p class="sub" role="status">{app.away ? 'Shown when your Mac answers.' : 'Reading'}</p>
   {#if !subpage}{@render rest?.([MAIL_SETTING])}{/if}
-{:else if subpage === 'accounts'}
-  <Accounts accounts={h.accounts} {host} />
 {:else if subpage === 'statements'}
   <Statements statements={h.statements} {host} />
 {:else if subpage === 'passwords'}
@@ -84,7 +78,7 @@
       <LinkRow to={modulePane('money', 'mail')} name={SETTING.moneyMail} summary={fromMail} />
     {/if}
     {#each PARTS as [part, name] (part)}
-      <LinkRow to={modulePane('money', part)} {name} summary={part === 'accounts' && gaps ? `${summary[part]}. Something is missing.` : summary[part]} />
+      <LinkRow to={modulePane('money', part)} {name} summary={summary[part]} />
     {/each}
   </div>
 {/if}

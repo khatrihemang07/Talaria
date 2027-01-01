@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use super::bills::{Bill, Paid, RECEIPT_WITHIN};
+use super::bills::{Bill, Moved, Paid, RECEIPT_WITHIN};
 use super::{Book, Item};
 use crate::derive::{Way, prints_number, says_returned};
 use crate::store::Data;
@@ -258,4 +258,18 @@ pub(super) fn taken(book: &Book, data: &Data, bills: &[Bill], last: &[usize]) ->
         }
     }
     paid
+}
+
+/// The card rows that receive a payment: what is paired with it, or printed as one.
+pub(super) fn receipt_rows(book: &Book) -> HashSet<Moved> {
+    book.items
+        .iter()
+        .filter(|i| !i.out && i.line.moved.is_none())
+        .filter(|i| matches!(i.line.way, Way::Transfer | Way::Aside))
+        .filter(|i| {
+            book.account(i.account)
+                .is_some_and(|a| a.kind == MoneyAccountKind::Card)
+        })
+        .filter_map(|i| Some((i.account, days(&i.date)?, i.amount.saturating_neg())))
+        .collect()
 }

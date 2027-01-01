@@ -33,6 +33,18 @@ fn apart(a: u32, b: u32) -> i32 {
     d.min(30 - d).abs()
 }
 
+/// Such as `3rd`.
+pub(crate) fn ordinal(day: u32) -> String {
+    let end = match (day % 10, day % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{day}{end}")
+}
+
 /// Open months a payment may be missing from before it is taken to have stopped.
 const STOPPED: usize = 2;
 
@@ -66,18 +78,33 @@ fn of(payments: &[&Item], open: &[i32], latest: i32) -> Option<Seen> {
         })
 }
 
-pub(crate) fn find(book: &Book) -> HashMap<String, Seen> {
+/// What repeats among `items`, going `way`, by payee.
+pub(crate) fn among<'a>(
+    book: &Book,
+    items: impl IntoIterator<Item = &'a Item>,
+    way: Way,
+) -> HashMap<&'a str, Seen> {
     let open = book.open_months();
     let latest = book.months.keys().next_back().copied().unwrap_or_default();
     let mut by_payee: HashMap<&str, Vec<&Item>> = HashMap::new();
-    for item in &book.items {
+    for item in items {
         // Instalments end, so they make no shop one paid every month.
-        if let (Way::Out, Some(payee), None) = (item.line.way, &item.line.payee, item.line.part) {
+        if let (Some(payee), None) = (&item.line.payee, item.line.part)
+            && item.line.way == way
+        {
             by_payee.entry(payee).or_default().push(item);
         }
     }
     by_payee
         .into_iter()
-        .filter_map(|(payee, items)| Some((payee.to_string(), of(&items, &open, latest)?)))
+        .filter_map(|(payee, items)| Some((payee, of(&items, &open, latest)?)))
+        .collect()
+}
+
+/// What is paid every month.
+pub(crate) fn find(book: &Book) -> HashMap<String, Seen> {
+    among(book, &book.items, Way::Out)
+        .into_iter()
+        .map(|(payee, seen)| (payee.to_string(), seen))
         .collect()
 }

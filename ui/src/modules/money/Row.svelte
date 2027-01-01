@@ -10,19 +10,25 @@
   let {
     row,
     categories,
+    slim,
+    alone,
     selected,
     current,
     checked,
     box,
     off,
     open,
-    select,
+    focused,
     check,
     change,
   }: {
     row: MoneyRow;
     categories: MoneyCategory[];
-    /** The one shown beside the list. */
+    /** Little room: the account stands under the payee and the balance under the amount. */
+    slim: boolean;
+    /** The list is of this one account, which need not be named. */
+    alone: boolean;
+    /** The one open in the panel. */
     selected: boolean;
     /** The one Tab reaches. */
     current: boolean;
@@ -30,8 +36,9 @@
     /** It can be ticked: always with a mouse, on touch only while selecting. */
     box: boolean;
     off: boolean;
-    open: (row: MoneyRow) => void;
-    select: (row: MoneyRow) => void;
+    /** `keys`: by Enter or Space, which counts no clicks. */
+    open: (row: MoneyRow, keys: boolean) => void;
+    focused: (row: MoneyRow) => void;
     check: (row: MoneyRow, on: boolean) => void;
     change: (row: MoneyRow, anchor: HTMLElement) => void;
   } = $props();
@@ -47,7 +54,7 @@
   );
   // These two come first, so that a cut line keeps them.
   const under = $derived(
-    [instalment, waiting, row.account, row.way === 'refund' ? 'refund' : '', row.monthly ? 'every month' : '']
+    [instalment, waiting, slim && !alone ? row.account : '', row.way === 'refund' ? 'refund' : '', row.monthly ? 'every month' : '']
       .filter(Boolean)
       .join(' · '),
   );
@@ -57,25 +64,44 @@
       pillOf(categories, row.way, row.category).icon,
   );
   const amount = $derived(`${incoming || row.way === 'refund' ? '+' : ''}${rupees(row.amount)}`);
+  /** What the account held after it: owed is a minus, with no word for it. */
+  const held = $derived(
+    row.balance ? rupees(row.balance.owed ? -row.balance.amount : row.balance.amount) : '',
+  );
 </script>
 
-<div class="item tx-row" class:on={selected} class:picked={checked} class:boxed={box} class:same data-key="money:{row.id}" data-list="all">
+<div class="item tx-row" class:full={!slim} class:on={selected} class:picked={checked} class:boxed={box} class:same data-key="money:{row.id}" data-list="all">
   {#if box}
     <label class="chk">
       <input type="checkbox" aria-label="Select {row.face.name}, {rupees(row.amount)}" tabindex={current ? 0 : -1} {checked} onchange={(e) => check(row, e.currentTarget.checked)} />
     </label>
   {/if}
-  <button type="button" class="hit" tabindex={current ? 0 : -1} aria-current={selected || undefined} onclick={() => open(row)} onfocus={() => select(row)}>
+  <button type="button" class="hit" tabindex={current ? 0 : -1} aria-current={selected || undefined} onclick={(e) => open(row, e.detail === 0)} onfocus={() => focused(row)}>
     <Face face={row.face} {categories} category={row.category} {incoming} />
     <span class="who">
       <b class="tx-cut">{row.face.name}</b>
       <!-- What waits for a statement is read in full, so that line wraps. -->
-      <small class={waiting ? 'tx-wraps' : 'tx-cut'}>{#if same}<span class="catname">{`${pillOf(categories, row.way, row.category).name} · `}</span>{/if}{under}{#if row.note}<span class="noted"><Icon name="file" /><span class="sr">Has a note</span></span>{/if}</small>
+      <small class={waiting ? 'tx-wraps' : 'tx-cut'}>{#if same}<span class="catname">{`${pillOf(categories, row.way, row.category).name}${under ? ' · ' : ''}`}</span>{/if}{under}{#if row.note}<span class="noted"><Icon name="file" /><span class="sr">Has a note</span></span>{/if}</small>
     </span>
     <span class="sr">, {amount}</span>
   </button>
   <span class="cell">
     <Pill way={row.way} category={row.category} {categories} change={counted ? (a) => change(row, a) : undefined} disabled={off} />
   </span>
-  <span class="tx-amt" class:in={incoming} class:muted={row.way === 'transfer' || row.way === 'loan'}>{amount}</span>
+  {#if slim}
+    <span class="tx-money">
+      <span class="tx-amt" class:in={incoming} class:muted={row.way === 'transfer' || row.way === 'loan'}>{amount}</span>
+      {#if held}<small class="tx-held">{held}</small>{/if}
+    </span>
+  {:else}
+    <span class="tx-acct">
+      {#if alone}
+        {#if held}<span>{held}</span><small>balance after</small>{/if}
+      {:else}
+        <span class="tx-cut">{row.account}</span>
+        {#if held}<small>{held}</small>{/if}
+      {/if}
+    </span>
+    <span class="tx-amt" class:in={incoming} class:muted={row.way === 'transfer' || row.way === 'loan'}>{amount}</span>
+  {/if}
 </div>

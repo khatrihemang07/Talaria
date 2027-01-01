@@ -1,8 +1,6 @@
 /** Getting from one part of Transactions to another. */
 import { tick } from 'svelte';
 import type { ScreenHost } from '../../lib/modules/types';
-import Choices from './Choices.svelte';
-import type { MoneyBalance } from './types';
 import { EVERYTHING, type Place, type View, viewOf } from './view';
 
 export const SELECTED = 'money:selected';
@@ -16,7 +14,7 @@ export const PRESSED = 'money:pressed';
 /** The list is to take the keyboard once it is there. */
 export const INTO_LIST = 'money:into-list';
 
-/** Another payment to show: `card` names the account whose own list alone has it. */
+/** Another payment to show: `card` is the id of the account whose own list alone has it. */
 export type Other = { id: string; date: string; card?: string };
 
 /** `onclickcapture` of a place: remembers what was pressed, for Back to return to. */
@@ -73,36 +71,94 @@ export function focusPlace() {
   });
 }
 
-/** One account's list up to a day, asking which card where several share the amount. */
-export function openAccount(
-  host: ScreenHost,
-  line: MoneyBalance,
-  day: string,
-  anchor: Element | null,
-) {
-  const go = (account: string) => showList(host, { account, tmonth: '', tto: day });
-  if (line.accounts.length === 1) return go(line.accounts[0]!.id);
-  const options = line.accounts.map((a, i) => ({
-    value: a.id,
-    label: line.endings[i] ? `${a.name} ·· ${line.endings[i]}` : a.name,
-  }));
-  const props = { title: 'Which card', options, value: '', choose: go };
-  host.panel({ kind: 'menu', label: 'Which card', component: Choices, props }, anchor);
+/** The list's filters from before an account's page, whose own list takes their place. */
+const LISTED = 'money:listed';
+/** How far down Accounts was when a page was opened from it. */
+const ACCOUNTS_TOP = 'money:accounts-top';
+/** How far down an account's page was when a press on it narrowed its list. */
+export const NARROWED_FROM = 'money:narrowed-from';
+
+const onPage = (view: View) => view.place === 'accounts' && !!view.open;
+const filtersOf = (view: View) =>
+  Object.fromEntries(Object.keys(EVERYTHING).map((k) => [k, view[k as keyof View]]));
+
+/** What closes an account's page that is shown, and puts the list back as it was before it. */
+function shut(host: ScreenHost): Partial<View> {
+  const shown = onPage(viewOf(host.view()));
+  const had = host.draft(LISTED);
+  if (shown) {
+    host.setDraft(LISTED, undefined);
+    host.setDraft(NARROWED_FROM, undefined);
+  }
+  const filters = shown ? { ...EVERYTHING, ...JSON.parse(had ?? '{}') } : {};
+  return { ...filters, open: undefined, via: undefined };
 }
+
+/** The page of an account or a group, with its list as it first is. */
+export function openAccount(host: ScreenHost, id: string) {
+  const view = viewOf(host.view());
+  if (!onPage(view)) {
+    host.setDraft(LISTED, JSON.stringify(filtersOf(view)));
+    const page = document.getElementById('scroll');
+    host.setDraft(ACCOUNTS_TOP, String((view.place === 'accounts' && page?.scrollTop) || 0));
+  }
+  const via = view.place !== 'accounts' ? view.place : onPage(view) ? view.via : undefined;
+  goTo(host, 'accounts', { ...EVERYTHING, open: id, via, aperiod: undefined, aspan: undefined });
+}
+/** From an account's page back to every account, where it was left. */
+export function closePage(host: ScreenHost) {
+  host.setDraft(RETURN, host.draft(ACCOUNTS_TOP) ?? '0');
+  host.setView(shut(host));
+}
+/** Accounts as they stood on a day. */
+export const openDay = (host: ScreenHost, day: string) =>
+  goTo(host, 'accounts', { ...shut(host), day });
+/** A day of Accounts that a link led to is of that visit only. */
+const visited = (view: View) => (view.place === 'accounts' && view.from ? { day: undefined } : {});
+/** A place the user picks. */
+export const toPlace = (host: ScreenHost, place: Place) =>
+  host.setView({ ...shut(host), ...visited(viewOf(host.view())), place, from: undefined });
 
 /** The list, showing only what is asked for. */
 export function showList(host: ScreenHost, what: Partial<View> = {}) {
   const from = leaving(host, 'transactions');
   host.setDraft(INTO_LIST, 'yes');
-  host.setView({ ...from, place: 'transactions', ...EVERYTHING, tmonth: undefined, ...what });
+  host.setView({ ...from, place: 'transactions', ...EVERYTHING, ...what });
   top();
 }
 export const showPayee = (host: ScreenHost, payee: string, name: string) =>
-  showList(host, { payee, tmonth: '', payeeName: name });
+  showList(host, { payee, payeeName: name });
+
+/** What narrows the list of an account's page, each of which Back takes off. */
+const NARROWED = ['at', 'tfrom', 'tto', 'category', 'direction', 'payee', 'search'] as const;
+
+/** Back from an account's page, else to the place a press led from. */
+export function stepBack(host: ScreenHost) {
+  const view = viewOf(host.view());
+  if (!onPage(view)) return view.from && goBack(host, view.from);
+  return view.via ? goBack(host, view.via) : closePage(host);
+}
+/** The system's Back: a page whose list is narrowed shows all of it again before it is left. */
+export function back(host: ScreenHost) {
+  const view = viewOf(host.view());
+  if (!onPage(view) || !NARROWED.some((k) => view[k])) return stepBack(host);
+  // Back up to what was pressed, where a press narrowed it.
+  host.setDraft(RETURN, host.draft(NARROWED_FROM));
+  host.setDraft(NARROWED_FROM, undefined);
+  host.setView({ ...EVERYTHING });
+}
 
 /** Back where a press led from, which goes back down once it is read again. */
 export function goBack(host: ScreenHost, place: Place) {
   host.setDraft(RETURN, place === 'transactions' ? undefined : (host.draft(TOP) ?? '0'));
   host.setDraft(INTO_LIST, place === 'transactions' ? 'yes' : undefined);
-  host.setView({ place, from: undefined });
+  const view = viewOf(host.view());
+  // Back to a page left for the list: its own list starts unnarrowed again.
+  const again = place === 'accounts' && view.open ? EVERYTHING : {};
+  host.setView({
+    ...(onPage(view) ? shut(host) : again),
+    ...visited(view),
+    place,
+    from: undefined,
+  });
 }

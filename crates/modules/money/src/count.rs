@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use talaria_core::AppError;
 
+use crate::book::groups;
 use crate::model::{Account, Printing, State, Statement, Transaction};
 use crate::reader::{Kind, Section};
 use crate::same;
@@ -314,8 +315,19 @@ pub(crate) fn suggested(store: &Store, sections: &[&Section]) -> Vec<String> {
 
 pub(crate) const TAKEN: &str = "There is an account of that name.";
 
-/// Whether an account here, other than `but`, has this name, however it is written.
+/// Whether a group, or an account here other than `but`, has this name, however it is written.
 pub(crate) fn name_taken(store: &Store, name: &str, but: Option<u64>) -> bool {
+    account_named(store, name, but) || group_named(store, name, None)
+}
+
+/// Whether a group other than `but` has this name.
+pub(crate) fn group_named(store: &Store, name: &str, but: Option<&str>) -> bool {
+    let all = groups::find(&store.data, store.data.accounts.keys().copied());
+    all.iter()
+        .any(|g| Some(g.id.as_str()) != but && g.name.eq_ignore_ascii_case(name))
+}
+
+pub(crate) fn account_named(store: &Store, name: &str, but: Option<u64>) -> bool {
     store.data.accounts.values().any(|a| {
         a.live && Some(a.id) != but && store.data.account_name(a).eq_ignore_ascii_case(name)
     })

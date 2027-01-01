@@ -30,7 +30,7 @@ const settings = () => dialog('Settings');
 /** Settings, on Transactions' own subpage for Mail. */
 async function subpage(options: FakeOptions, width = 1440, engine?: ReturnType<typeof fakeEngine>) {
   const app = await open(options, width, engine);
-  await app.user.click(screen.getByRole('button', { name: 'Accounts, statements and categories' }));
+  await app.user.click(screen.getByRole('button', { name: 'Statements and categories' }));
   await app.user.click(
     await within(settings()).findByRole('button', { name: /^Statements from Mail/ }),
   );

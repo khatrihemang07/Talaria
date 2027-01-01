@@ -46,36 +46,24 @@ fn half_a_year() -> World {
 #[test]
 fn a_month_is_compared_with_the_open_months_before_it() {
     let w = half_a_year();
-    let overview = w.overview();
-    let month = &overview["month"];
-    assert_eq!(month["month"], "2026-11", "the latest open one");
-    assert_eq!(month["spent"], 3_700_000);
-    assert_eq!(month["change"], 1_500_000);
+    let month = w.month("2026-11");
+    assert_eq!(month["total"]["spent"], 3_700_000);
+    assert_eq!(month["pace"]["change"], 1_500_000);
     assert_eq!(
-        month["sentence"],
+        month["pace"]["sentence"],
         "₹15,000 more than usual, mostly Not sorted."
     );
     assert_eq!(month["categories"][0]["category"], "unsorted");
     assert_eq!(month["categories"][0]["payments"], 3);
     assert_eq!(month["largest"][0]["amount"], 2_000_000);
-    let columns = overview["columns"].as_array().unwrap();
-    assert_eq!(columns.len(), 12);
-    assert_eq!(columns[11]["month"], "2026-12");
-    assert_eq!(columns[11]["state"], "none");
-    assert_eq!(columns[10]["usual"], 2_200_000);
     assert_eq!(
-        columns[7]["usual"],
-        Value::Null,
-        "two months before are too few"
-    );
-    assert_eq!(columns[8]["usual"], 2_200_000);
-    assert_eq!(overview["months"][0], "2026-11");
-    assert_eq!(overview["earlier"], Value::Null);
-    assert_eq!(
-        w.month("2026-08")["sentence"],
+        w.month("2026-08")["pace"]["sentence"],
         "A usual month shows after three months."
     );
-    assert_eq!(w.month("2026-09")["sentence"], "About the same as usual.");
+    assert_eq!(
+        w.month("2026-09")["pace"]["sentence"],
+        "About the same as usual."
+    );
 }
 
 #[test]
@@ -86,11 +74,16 @@ fn categories_move_money_in_and_out_of_spent() {
         "categorise",
         json!({"ids": [row["id"]], "category": "investments", "payee": true}),
     );
+    assert_eq!(w.month("2026-11")["total"]["spent"], 3_700_000);
+    w.act(
+        "category_save",
+        json!({"id": "investments", "new": false, "name": "Investments", "colour": "indigo",
+            "icon": "rising", "counts": false}),
+    );
     let month = w.month("2026-11");
-    assert_eq!(month["spent"], 1_700_000);
-    assert_eq!(month["beside"][0]["category"], "investments");
-    assert_eq!(month["beside"][0]["amount"], 2_000_000);
-    assert_eq!(month["beside"][0]["columns"][10]["amount"], 2_000_000);
+    assert_eq!(month["total"]["spent"], 1_700_000);
+    assert_eq!(month["uncounted"][0]["category"], "investments");
+    assert_eq!(month["uncounted"][0]["amount"], 2_000_000);
 }
 
 #[test]
@@ -116,8 +109,11 @@ fn a_month_is_open_once_every_savings_account_reaches_its_end() {
         )]),
     );
     let month = w.month("2026-11");
-    assert_eq!(month["state"], "open");
-    assert_eq!(month["cover"], "Harbour Card up to 17 November");
+    assert_eq!(month["months"][0]["state"], "open");
+    assert_eq!(
+        month["cover"],
+        "Harbour Card's statements go up to 17 November"
+    );
 
     w.first(
         "other.pdf",
@@ -131,12 +127,9 @@ fn a_month_is_open_once_every_savings_account_reaches_its_end() {
         )]),
     );
     let month = w.month("2026-11");
-    assert_eq!(month["state"], "partly");
-    assert_eq!(month["cover"], "Statements up to 18 November");
-    assert_eq!(
-        month["sentence"],
-        "So far. Not compared until the month is in."
-    );
+    assert_eq!(month["months"][0]["state"], "partly");
+    assert_eq!(month["cover"], "Bank statements go up to 18 November");
+    assert_eq!(month["pace"]["to"], "2026-11-18");
 }
 
 /// November, with the bank account in to its end.
@@ -155,7 +148,7 @@ fn a_card(w: &World, issuer: &str, mask: &str, from: &str, to: &str) {
 
 fn november_says(w: &World) -> Value {
     let month = w.month("2026-11");
-    assert_eq!(month["state"], "open");
+    assert_eq!(month["months"][0]["state"], "open");
     month["cover"].clone()
 }
 
@@ -166,12 +159,12 @@ fn two_single_cards_behind_on_one_day_are_both_named() {
     a_card(&w, "Cedar Card", "XXXX6628", "2026-11-01", "2026-11-17");
     assert_eq!(
         november_says(&w),
-        "Harbour Card and Cedar Card up to 17 November"
+        "Statements of Harbour Card and Cedar Card go up to 17 November"
     );
     a_card(&w, "Quill Card", "XXXX2041", "2026-11-01", "2026-11-17");
     assert_eq!(
         november_says(&w),
-        "Harbour Card up to 17 November, 2 more behind"
+        "Harbour Card's statements go up to 17 November, 2 more behind"
     );
 }
 
@@ -182,23 +175,23 @@ fn cards_behind_on_different_days_name_the_furthest_and_count_the_rest() {
     a_card(&w, "Harbour Card", "XXXX5310", "2026-11-01", "2026-11-17");
     assert_eq!(
         november_says(&w),
-        "Harbour Card up to 17 November, 1 more behind"
+        "Harbour Card's statements go up to 17 November, 1 more behind"
     );
     a_card(&w, "Quill Card", "XXXX2041", "2026-11-01", "2026-11-20");
     assert_eq!(
         november_says(&w),
-        "Harbour Card up to 17 November, 2 more behind"
+        "Harbour Card's statements go up to 17 November, 2 more behind"
     );
     // Two share the earliest day, then three.
     a_card(&w, "Northway Card", "XXXX7004", "2026-11-01", "2026-11-17");
     assert_eq!(
         november_says(&w),
-        "Harbour Card and Northway Card up to 17 November, 2 more behind"
+        "Statements of Harbour Card and Northway Card go up to 17 November, 2 more behind"
     );
     a_card(&w, "Lumen Card", "XXXX9012", "2026-11-01", "2026-11-17");
     assert_eq!(
         november_says(&w),
-        "Harbour Card up to 17 November, 4 more behind"
+        "Harbour Card's statements go up to 17 November, 4 more behind"
     );
 }
 
@@ -217,7 +210,7 @@ fn a_bill_counts_once_however_many_cards_it_lists() {
     one_bill(&w, "nov.pdf", &four[..2], "2026-11-01", "2026-11-28");
     assert_eq!(
         november_says(&w),
-        "Harbour Card up to 17 November, 1 more behind"
+        "Harbour Card's statements go up to 17 November, 1 more behind"
     );
 }
 
@@ -231,7 +224,7 @@ fn a_bill_of_three_cards_or_more_is_counted_by_its_newest() {
     // A bill of several is not named beside another.
     assert_eq!(
         november_says(&w),
-        "3 cards on one bill up to 17 November, 1 more behind"
+        "Statements of 3 cards on one bill go up to 17 November, 1 more behind"
     );
 }
 
@@ -241,7 +234,10 @@ fn a_bill_goes_by_the_cards_on_the_newest() {
     let three = [HARBOUR, TRAVEL, ("Cedar Card", "XXXX2041")];
     one_bill(&w, "oct.pdf", &three, "2026-10-01", "2026-10-31");
     one_bill(&w, "nov.pdf", &[TRAVEL], "2026-11-01", "2026-11-17");
-    assert_eq!(november_says(&w), "Travel Card up to 17 November");
+    assert_eq!(
+        november_says(&w),
+        "Travel Card's statements go up to 17 November"
+    );
 }
 
 /// November, with two cards that shared one bill in October.
@@ -264,7 +260,10 @@ fn a_card_not_used_is_only_as_far_as_the_shared_bill() {
     let w = a_shared_bill_in_october();
     let half = ("2026-11-01", "2026-11-17");
     w.add("bill.pdf", &answer(vec![billed(MAIN, half, (0, 0), &[])]));
-    assert_eq!(november_says(&w), "Harbour Card 5310 up to 17 November");
+    assert_eq!(
+        november_says(&w),
+        "Harbour Card 5310's statements go up to 17 November"
+    );
 }
 
 /// Adds one bill that lists these cards.
@@ -294,7 +293,7 @@ fn a_bill_of_two_cards_names_both() {
     );
     assert_eq!(
         november_says(&w),
-        "Harbour Card and Travel Card up to 17 November"
+        "Statements of Harbour Card and Travel Card go up to 17 November"
     );
 }
 
@@ -304,7 +303,10 @@ fn a_card_that_left_its_bill_is_only_as_far_as_its_own() {
     w.add("bill.pdf", &answer(vec![billed(MAIN, NOV, (0, 0), &[])]));
     let own = ("2026-11-05", "2026-11-17");
     w.add("own.pdf", &answer(vec![billed(SECOND, own, (0, 0), &[])]));
-    assert_eq!(november_says(&w), "Harbour Card 6628 up to 17 November");
+    assert_eq!(
+        november_says(&w),
+        "Harbour Card 6628's statements go up to 17 November"
+    );
 }
 
 #[test]
@@ -313,7 +315,10 @@ fn the_bills_of_a_card_that_left_do_not_cover_those_that_stayed() {
     let half = ("2026-11-01", "2026-11-17");
     w.add("bill.pdf", &answer(vec![billed(MAIN, half, (0, 0), &[])]));
     w.add("own.pdf", &answer(vec![billed(SECOND, NOV, (0, 0), &[])]));
-    assert_eq!(november_says(&w), "Harbour Card 5310 up to 17 November");
+    assert_eq!(
+        november_says(&w),
+        "Harbour Card 5310's statements go up to 17 November"
+    );
 }
 
 #[test]
@@ -323,7 +328,10 @@ fn a_card_long_silent_is_not_behind() {
     a_card(&w, "Cedar Card", "XXXX6628", "2026-09-01", "2026-09-30");
     assert_eq!(november_says(&w), Value::Null);
     a_card(&w, "Harbour Card", "XXXX5310", "2026-09-01", "2026-10-01");
-    assert_eq!(november_says(&w), "Harbour Card up to 1 October");
+    assert_eq!(
+        november_says(&w),
+        "Harbour Card's statements go up to 1 October"
+    );
 }
 
 #[test]
@@ -356,22 +364,22 @@ fn an_account_long_silent_holds_no_month_up() {
             &[("2026-11-03", "POS 412345/ZORBA TRADERS", -5, "")],
         ),
     );
-    assert_eq!(w.month("2026-07")["state"], "open");
+    assert_eq!(w.month("2026-07")["months"][0]["state"], "open");
     // Its statements ended more than 60 days before the newest: it holds nothing up.
-    assert_eq!(w.month("2026-08")["state"], "open");
-    assert_eq!(w.month("2026-09")["state"], "open");
-    let gap = w.holdings()["accounts"].clone();
-    assert_eq!(gap[1]["name"], "Northway Bank");
-    assert_eq!(gap[1]["to"], "2026-07-31");
+    assert_eq!(w.month("2026-08")["months"][0]["state"], "open");
+    assert_eq!(w.month("2026-09")["months"][0]["state"], "open");
+    let old = w.query("balances", json!({}))["old"][0]["accounts"][0].clone();
+    assert_eq!(old["name"], "Northway Bank");
+    assert_eq!(old["to"], "2026-07-31");
 }
 
 #[test]
-fn holdings_say_what_is_missing() {
+fn an_account_says_what_is_missing() {
     let w = World::new();
     w.first("jan.pdf", &harbour("2026-01-01", "2026-02-28", &[]));
     w.add("apr.pdf", &harbour("2026-04-01", "2026-04-30", &[]));
-    let account = w.holdings()["accounts"][0].clone();
-    assert_eq!(account["from"], "2026-04-01");
+    let account = w.query("balances", json!({}))["bank"][0]["accounts"][0].clone();
+    assert_eq!(account["from"], "2026-01-01");
     assert_eq!(account["gap"], "Nothing for March 2026");
 }
 
@@ -408,7 +416,7 @@ fn the_list_is_filtered_searched_and_paged_by_whole_days() {
     }
     assert_eq!(w.list(json!({"direction": "in"}))["count"], 1);
     assert_eq!(w.list(json!({"direction": "out"}))["count"], 181);
-    assert_eq!(w.list(json!({"month": "2026-10"}))["count"], 0);
+    assert_eq!(w.list(json!({"to": "2026-10-31"}))["count"], 0);
     assert_eq!(w.list(json!({"category": "unsorted"}))["count"], 181);
     let payee = w.row("ZORBA")["face"]["id"].clone();
     assert_eq!(w.list(json!({"payee": payee}))["count"], 180);
@@ -601,40 +609,20 @@ fn a_loan_account_counts_nowhere() {
         )]),
     );
     let month = w.month("2026-11");
-    assert_eq!((&month["spent"], &month["moneyIn"]), (&json!(0), &json!(0)));
-    assert_eq!(month["beside"][0]["category"], "loans");
+    let total = &month["total"];
     assert_eq!(
-        month["beside"][0]["amount"], 400_000,
+        (&total["spent"], &total["moneyIn"]),
+        (&json!(400_000), &json!(0))
+    );
+    assert_eq!(month["categories"][0]["category"], "loans");
+    assert_eq!(
+        month["categories"][0]["amount"], 400_000,
         "what left the bank for the loan"
     );
     assert_eq!(w.row("Northway Loan")["way"], "loan");
     assert_eq!(w.row("Northway Loan")["category"], Value::Null);
     let one = w.query("transaction", json!({"id": w.row("LENDER")["id"]}));
     assert_eq!(one["account"], "Harbour Bank, ending 7788");
-}
-
-#[test]
-fn a_month_says_how_many_monthly_payments_were_seen() {
-    let w = half_a_year();
-    let month = w.month("2026-11");
-    assert_eq!(
-        (&month["monthlySeen"], &month["monthlyOf"]),
-        (&json!(2), &json!(2))
-    );
-    // December has nothing yet: both are still to come.
-    w.add(
-        "dec.pdf",
-        &harbour(
-            "2026-12-01",
-            "2026-12-10",
-            &[("2026-12-03", "POS 412345/ZORBA LANDLORD", -20_000, "1")],
-        ),
-    );
-    let month = w.month("2026-12");
-    assert_eq!(
-        (&month["monthlySeen"], &month["monthlyOf"]),
-        (&json!(1), &json!(2))
-    );
 }
 
 #[test]
@@ -662,5 +650,18 @@ fn the_categories_are_marked_as_designed_and_in_order() {
             "other grey dots",
             "unsorted grey question",
         ]
+    );
+}
+
+#[test]
+fn a_gap_of_one_day_or_of_another_year_says_its_year() {
+    let w = World::new();
+    w.first("a.pdf", &harbour("2025-10-01", "2025-10-31", &[]));
+    w.add("b.pdf", &harbour("2025-11-10", "2026-10-30", &[]));
+    w.add("c.pdf", &harbour("2026-11-01", "2026-11-30", &[]));
+    let account = w.query("balances", json!({}))["bank"][0]["accounts"][0].clone();
+    assert_eq!(
+        account["gap"],
+        "Nothing for 1 November 2025 to 9 November 2025, 31 October 2026"
     );
 }
