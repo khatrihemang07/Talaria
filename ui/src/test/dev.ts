@@ -58,14 +58,14 @@ const engine = fakeEngine({
           mail: {
             allowed: true,
             arrived: asked.has('arrived'),
-            ...(asked.get('mail') === 'looking' ? { busy: 'finding' as const } : {}),
+            ...(asked.get('mail') === 'looking' ? { searching: 'whole' as const } : {}),
             ...(asked.get('mail') === 'none' ? { found: 'none' as const } : {}),
             ...(['some', 'trouble', 'fetching'].includes(asked.get('mail')!)
               ? { found: 'some' as const }
               : {}),
             ...(asked.get('mail') === 'many' ? { found: 'many' as const } : {}),
             ...(asked.get('mail') === 'trouble' ? { trouble: 'Sign in to Google again.' } : {}),
-            ...(asked.get('mail') === 'fetching' ? { busy: 'fetching' as const } : {}),
+            ...(asked.get('mail') === 'fetching' ? { checking: true } : {}),
           },
         }
       : {}),

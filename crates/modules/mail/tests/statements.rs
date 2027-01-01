@@ -160,6 +160,31 @@ struct Search {
     /// Mails to a page of what is found.
     page: AtomicUsize,
     queries: Mutex<Vec<String>>,
+    /// Requests to be kept waiting, each once.
+    holds: Mutex<Vec<Hold>>,
+}
+
+/// One such: a piece of the request, and the fake's ends of a `Held`.
+struct Hold {
+    piece: String,
+    arrived: mpsc::Sender<()>,
+    release: mpsc::Receiver<()>,
+}
+
+/// A request that Google keeps waiting until it is let go.
+struct Held {
+    arrived: mpsc::Receiver<()>,
+    release: mpsc::Sender<()>,
+}
+
+impl Held {
+    fn arrived(&self) {
+        self.arrived.recv_timeout(Duration::from_secs(20)).unwrap();
+    }
+
+    fn release(&self) {
+        self.release.send(()).unwrap();
+    }
 }
 
 struct Rig {
@@ -176,6 +201,7 @@ fn searching(world: &mut World) -> Arc<Search> {
     let search = Arc::new(Search {
         page: AtomicUsize::new(100),
         queries: Mutex::default(),
+        holds: Mutex::default(),
     });
     let (google, kept) = (world.google.clone(), search.clone());
     let behind = world.url.clone();
@@ -185,11 +211,23 @@ fn searching(world: &mut World) -> Arc<Search> {
         .build()
         .new_agent();
     world.url = serve(move |method, path, query, body| {
+        let line = format!("{method} {path}?{query}");
+        let held = {
+            let mut holds = kept.holds.lock().unwrap();
+            let at = holds.iter().position(|h| line.contains(h.piece.as_str()));
+            at.map(|at| holds.remove(at))
+        };
+        if let Some(Hold {
+            arrived, release, ..
+        }) = held
+        {
+            let _ = arrived.send(());
+            let _ = release.recv_timeout(Duration::from_mins(1));
+        }
         let q = value_of(query, "q");
         if method == "GET" && path == "/gmail/v1/users/me/messages" && !q.is_empty() {
             kept.queries.lock().unwrap().push(q.clone());
             let mut google = google.lock().unwrap();
-            let line = format!("{method} {path}?{query}");
             google.log.push(line.clone());
             if let Some((piece, more)) = &google.slow
                 && format!("{method} {path}").contains(piece.as_str())
@@ -332,6 +370,12 @@ impl Rig {
     }
 
     fn ask(&self, input: Value) -> Result<Value, AppError> {
+        let answered = self.asking(input)?;
+        answered.recv_timeout(Duration::from_secs(70)).unwrap()
+    }
+
+    /// Asks and does not wait for the answer.
+    fn asking(&self, input: Value) -> Result<mpsc::Receiver<Result<Value, AppError>>, AppError> {
         let ctx = self.money.lock().unwrap().clone().unwrap();
         let (done, answered) = mpsc::channel();
         ctx.offers().ask(
@@ -341,7 +385,27 @@ impl Rig {
             Duration::from_mins(1),
             move |result| done.send(result).unwrap(),
         )?;
-        answered.recv_timeout(Duration::from_secs(70)).unwrap()
+        Ok(answered)
+    }
+
+    fn hold(&self, piece: &str) -> Held {
+        let (arrived, seen) = mpsc::channel();
+        let (release, released) = mpsc::channel();
+        let mut holds = self.search.holds.lock().unwrap();
+        holds.push(Hold {
+            piece: piece.into(),
+            arrived,
+            release: released,
+        });
+        Held {
+            arrived: seen,
+            release,
+        }
+    }
+
+    /// Mails whose headers alone were asked for: what only a search for senders does.
+    fn headed(&self) -> usize {
+        self.world.google().count("format=metadata")
     }
 
     fn senders(&self) -> Vec<Value> {
@@ -495,6 +559,7 @@ fn no_more_than_600_mails_are_looked_at_newest_first() {
     let before = rig.world.google().count("format=metadata");
     let answer = rig.ask(json!({"ask": "senders"})).unwrap();
     assert_eq!(answer["partial"], true, "five were not looked at");
+    assert_eq!(answer["late"], false, "cut by number, not by time");
     let senders = &answer["senders"];
     assert_eq!(senders[0]["mails"], 600);
     assert_eq!(senders[0]["without_file"], 0);
@@ -1199,6 +1264,7 @@ fn out_of_time_it_answers_with_what_it_has_looked_at() {
     ));
     let answer = rig.ask(json!({"ask": "senders"})).unwrap();
     assert_eq!(answer["partial"], true, "time ran out");
+    assert_eq!(answer["late"], true);
     let senders = &answer["senders"];
     let looked = senders[0]["mails"].as_u64().unwrap();
     assert!((1..20).contains(&looked), "{looked}");
@@ -1215,6 +1281,102 @@ fn out_of_time_it_answers_with_what_it_has_looked_at() {
     ));
     let error = rig.ask(json!({"ask": "senders"})).unwrap_err();
     assert_eq!(error.code, ErrorCode::Io);
+}
+
+/// They share Gmail's allowance, so the search would leave a check no room.
+#[test]
+fn a_search_steps_aside_while_mails_are_asked_for_and_then_goes_on() {
+    let rig = Rig::connected(vec![
+        statement("b1", BANK, 1),
+        statement("b2", BANK, 30),
+        statement("c1", CARD, 2),
+    ]);
+    let undisturbed = rig.ask(json!({"ask": "senders"})).unwrap();
+    let before = rig.headed();
+
+    // The search is under way, at its first mail, when mails are asked for.
+    let first = rig.hold("messages/b1?format=metadata");
+    let search = rig.asking(json!({"ask": "senders"})).unwrap();
+    first.arrived();
+    let read = rig.hold("messages/b2?format=full");
+    let mails = rig
+        .asking(json!({"ask": "mails", "senders": [BANK]}))
+        .unwrap();
+    read.arrived();
+    first.release();
+
+    // Nothing shows that it waits but that nothing happens.
+    assert!(search.recv_timeout(Duration::from_millis(500)).is_err());
+    assert_eq!(rig.headed() - before, 1, "no mail after the one under way");
+
+    read.release();
+    let mails = mails.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(
+        ids(mails.unwrap()["mails"].as_array().unwrap()),
+        ["b2", "b1"]
+    );
+    let answer = search.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(answer.unwrap(), undisturbed);
+    assert_eq!(rig.headed() - before, 3);
+}
+
+#[test]
+fn a_search_goes_on_when_the_mails_ask_it_waited_for_fails() {
+    let rig = Rig::connected(vec![statement("b1", BANK, 1), statement("b2", BANK, 30)]);
+    let undisturbed = rig.ask(json!({"ask": "senders"})).unwrap();
+
+    let first = rig.hold("messages/b1?format=metadata");
+    let search = rig.asking(json!({"ask": "senders"})).unwrap();
+    first.arrived();
+    let read = rig.hold("messages/b2?format=full");
+    let mails = rig
+        .asking(json!({"ask": "mails", "senders": [BANK]}))
+        .unwrap();
+    read.arrived();
+    first.release();
+    assert!(search.recv_timeout(Duration::from_millis(500)).is_err());
+
+    rig.world.google().failures.push_back((
+        "messages/b2?format=full".into(),
+        403,
+        "accessNotConfigured".into(),
+    ));
+    read.release();
+    let mails = mails.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(mails.unwrap_err().code, ErrorCode::Io);
+    let answer = search.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(answer.unwrap(), undisturbed);
+}
+
+#[test]
+fn a_search_whose_time_runs_out_while_it_waits_says_late() {
+    let mut rig = Rig::new(vec![statement("b1", BANK, 1), statement("b2", BANK, 30)]);
+    // The first look may then take four seconds.
+    rig.world.pace.minute = Duration::from_millis(500);
+    rig.start(false);
+    rig.world.connect();
+    rig.world.ready();
+
+    let first = rig.hold("messages/b1?format=metadata");
+    let search = rig.asking(json!({"ask": "senders"})).unwrap();
+    first.arrived();
+    let read = rig.hold("messages/b2?format=full");
+    let mails = rig
+        .asking(json!({"ask": "mails", "senders": [BANK]}))
+        .unwrap();
+    read.arrived();
+    first.release();
+
+    // The mails ask is still held: only its time ends the search.
+    let answer = search.recv_timeout(Duration::from_secs(20)).unwrap();
+    let answer = answer.unwrap();
+    assert_eq!(answer["late"], true);
+    assert_eq!(answer["partial"], true);
+    read.release();
+    mails
+        .recv_timeout(Duration::from_secs(20))
+        .unwrap()
+        .unwrap();
 }
 
 #[cfg(feature = "invented")]

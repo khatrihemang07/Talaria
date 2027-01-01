@@ -179,11 +179,12 @@ impl Module for Money {
         Ok(())
     }
 
-    fn check_setting(&self, key: &str, _value: &SettingValue) -> Result<(), AppError> {
-        // Turned on or off: the thread that asks Mail sees it at once.
+    fn check_setting(&self, key: &str, value: &SettingValue) -> Result<(), AppError> {
+        // Turned on or off: the threads that ask Mail see it at once.
         if key == from_mail::SETTING
             && let Some(run) = &self.run
         {
+            from_mail::link(run, *value == SettingValue::Bool(true));
             run.post_wake();
         }
         Ok(())

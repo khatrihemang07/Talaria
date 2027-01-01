@@ -1800,10 +1800,25 @@ body.is-phone .tx-detail section.tx-sec {
   align-items: flex-start;
   gap: 8px;
 }
-.tx-mailstate .spin {
+.tx-mailstate .spin,
+.tx-searched .spin {
   display: inline-block;
   vertical-align: -2px;
   margin-right: 6px;
+}
+/* A search, under the row that asks for it: the button stays where it is. */
+.tx-searched {
+  /* One line where it fits, as how it ended is: nothing moves when it ends. */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding-bottom: 8px;
+  /* Brought into view, it keeps clear of the edge. */
+  scroll-margin-bottom: calc(16px + var(--safe-bottom));
+}
+body.is-phone .sbody .group > .tx-searched {
+  padding-bottom: 12px;
 }
 body.is-phone .group > .tx-mend {
   margin-left: 14px;

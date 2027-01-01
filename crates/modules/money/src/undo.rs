@@ -12,7 +12,7 @@ use crate::model::{Before, Category, State};
 use crate::passwords::{self, Password};
 use crate::run::{Run, about};
 use crate::store::Store;
-use crate::types::{MoneyBack, MoneyMailBusy, MoneySenderState};
+use crate::types::{MoneyBack, MoneySenderState};
 
 /// One thing the user chose, before and after a change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -395,7 +395,7 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         }
         // One that is on again is looked at: what it wants may be more than before.
         if let Some(address) = sender {
-            inner.post.now(MoneyMailBusy::Fetching);
+            inner.post.ask_check();
             inner.post.look(address);
         }
         Ok((detail, statement))

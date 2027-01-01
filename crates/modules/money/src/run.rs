@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -19,7 +19,7 @@ use talaria_core::{AppError, Asker, ModuleContext, Note};
 use crate::book::Book;
 use crate::count;
 use crate::derive::Readings;
-use crate::from_mail::Post;
+use crate::from_mail::{Kind, Post};
 use crate::ids::Id;
 use crate::intake::Halves;
 use crate::mask::mask;
@@ -89,8 +89,11 @@ pub(crate) struct Run {
     inner: Mutex<Option<Inner>>,
     bell: Condvar,
     pub stopped: AtomicBool,
-    /// Set, and the bell rung, to end the Mail thread's sleep.
-    pub posted: Mutex<bool>,
+    /// Set, and the bell rung, to end the sleep of a thread that asks Mail: one for each, as
+    /// its kind is numbered.
+    pub posted: Mutex<[bool; 2]>,
+    /// How often the link to Mail was turned on or off.
+    pub turned: AtomicU64,
     pub post_bell: Condvar,
     pub halves: Halves,
     /// Ends when the queue's thread has.
@@ -286,7 +289,8 @@ impl Run {
             inner: Mutex::new(Some(inner)),
             bell: Condvar::new(),
             stopped: AtomicBool::new(false),
-            posted: Mutex::new(false),
+            posted: Mutex::new([false; 2]),
+            turned: AtomicU64::new(0),
             post_bell: Condvar::new(),
             halves: Halves::default(),
             gone: Mutex::new(Some(gone)),
@@ -300,20 +304,28 @@ impl Run {
                 queue.work();
             })
             .map_err(|e| AppError::io("Transactions could not start reading.", e))?;
-        let mail = run.clone();
+        // Both hold a sender: `stop` hears once both are gone.
         let (fetching, fetched) = mpsc::channel::<()>();
-        thread::Builder::new()
-            .name("talaria-money-mail".into())
-            .spawn(move || {
-                let _alive = fetching;
-                // A fault with one mail must not end the fetching.
-                while catch_unwind(AssertUnwindSafe(|| mail.fetch_mail())).is_err()
-                    && !mail.stopped.load(Ordering::Relaxed)
-                {
-                    thread::sleep(Duration::from_secs(5));
-                }
-            })
-            .map_err(|e| AppError::io("Transactions could not start fetching.", e))?;
+        for (name, kind) in [
+            ("talaria-money-mail", Kind::Checks),
+            ("talaria-money-search", Kind::Searches),
+        ] {
+            let mail = run.clone();
+            let alive = fetching.clone();
+            thread::Builder::new()
+                .name(name.into())
+                .spawn(move || {
+                    let _alive = alive;
+                    // A fault with one mail must not end the fetching.
+                    while catch_unwind(AssertUnwindSafe(|| mail.fetch_mail(kind))).is_err()
+                        && !mail.stopped.load(Ordering::Relaxed)
+                    {
+                        thread::sleep(Duration::from_secs(5));
+                    }
+                })
+                .map_err(|e| AppError::io("Transactions could not start fetching.", e))?;
+        }
+        drop(fetching);
         *lock(&run.fetched) = Some(fetched);
         run.record(pending);
         Ok(run)
@@ -341,7 +353,13 @@ impl Run {
     }
 
     pub fn post_wake(&self) {
-        *lock(&self.posted) = true;
+        *lock(&self.posted) = [true; 2];
+        self.post_bell.notify_all();
+    }
+
+    /// Wakes one of the two threads that ask Mail.
+    pub fn post_wake_one(&self, kind: Kind) {
+        lock(&self.posted)[kind as usize] = true;
         self.post_bell.notify_all();
     }
 

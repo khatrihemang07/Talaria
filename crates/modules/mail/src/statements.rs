@@ -508,13 +508,22 @@ struct Look<'a> {
     late: Cell<bool>,
     /// A search found more than were to be listed.
     cut: Cell<bool>,
+    /// It asks nothing while mails or a file are asked for: both share Gmail's allowance, and a
+    /// search taking a little at a time would leave no room for a whole mail.
+    steps_aside: bool,
 }
 
 impl<'a> Look<'a> {
     fn new(run: &'a Run, minutes: u32) -> Self {
         let by = Instant::now() + run.setup.pace.minute * minutes;
         let (late, cut) = (Cell::new(false), Cell::new(false));
-        Self { run, by, late, cut }
+        Self {
+            run,
+            by,
+            late,
+            cut,
+            steps_aside: false,
+        }
     }
 
     /// Asks the mailbox once there is room for `units`; `None` when time is up.
@@ -528,7 +537,11 @@ impl<'a> Look<'a> {
             if self.run.stopped() {
                 return Err(AppError::validation("Mail is turned off."));
             }
-            let wait = self.run.service.room_for(units);
+            let wait = if self.steps_aside && self.run.checking() {
+                Duration::from_millis(100)
+            } else {
+                self.run.service.room_for(units)
+            };
             if Instant::now() + wait >= self.by {
                 self.late.set(true);
                 return Ok(None);
@@ -667,7 +680,8 @@ struct Correspondent {
     newest: i64,
 }
 
-fn senders(look: &Look, since: i64) -> Result<Value, AppError> {
+fn senders(mut look: Look, since: i64) -> Result<Value, AppError> {
+    look.steps_aside = true;
     let mut wanted = Wanted {
         since,
         files: true,
@@ -759,8 +773,9 @@ fn senders(look: &Look, since: i64) -> Result<Value, AppError> {
     }
     let sent = |s: &Correspondent| (s.mails - s.without_file, s.mails);
     senders.sort_by(|a, b| sent(b).cmp(&sent(a)).then(a.address.cmp(&b.address)));
-    let partial = capped || look.cut.get() || look.late.get();
-    Ok(json!({ "senders": senders, "partial": partial }))
+    let late = look.late.get();
+    let partial = capped || look.cut.get() || late;
+    Ok(json!({ "senders": senders, "partial": partial, "late": late }))
 }
 
 fn mails(look: &Look, asked: &[String], since: i64, skip: &[String]) -> Result<Value, AppError> {
@@ -941,12 +956,18 @@ pub(crate) fn offer(run: &Arc<Run>, to: &str, input: Value) -> Result<OfferWork,
     let asked: Asked = talaria_core::api::read(input)?;
     let (run, to) = (run.clone(), to.to_owned());
     Ok(Box::new(move || match asked {
-        Asked::Senders { since } => senders(&Look::new(&run, FIRST), since).map(answer),
+        Asked::Senders { since } => senders(Look::new(&run, FIRST), since).map(answer),
         Asked::Mails {
             senders,
             since,
             skip,
-        } => mails(&Look::new(&run, NEXT), &senders, since, &skip).map(answer),
-        Asked::File { id, part, senders } => file(run, to, &id, &part, &senders),
+        } => {
+            let _check = run.check();
+            mails(&Look::new(&run, NEXT), &senders, since, &skip).map(answer)
+        }
+        Asked::File { id, part, senders } => {
+            let _check = run.check();
+            file(run.clone(), to, &id, &part, &senders)
+        }
     }))
 }

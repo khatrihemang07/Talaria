@@ -13,6 +13,7 @@ const MOST_PASSED: usize = 500;
 /// Base64 of the 20 MB a file may be, and a little over.
 pub(crate) const MOST_DATA: usize = 28_000_000;
 
+#[allow(clippy::struct_field_names)] // As the contract names them.
 #[derive(Default, Deserialize)]
 pub(crate) struct Senders {
     #[serde(default)]
@@ -20,6 +21,9 @@ pub(crate) struct Senders {
     /// Not every mail was looked at, for time or their number.
     #[serde(default)]
     pub partial: bool,
+    /// It ran out of time.
+    #[serde(default)]
+    pub late: bool,
 }
 
 #[derive(Deserialize)]

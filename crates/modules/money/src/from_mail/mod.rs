@@ -6,15 +6,17 @@ mod fetch;
 mod kept;
 mod queue;
 
+use std::sync::atomic::Ordering;
+
 use talaria_core::{AppError, Change};
 
 pub(crate) use answers::File;
-pub(crate) use queue::{Job, Post};
+pub(crate) use queue::{Job, Kind, Post};
 
 use crate::model::Sender;
 use crate::run::Run;
 use crate::store::Store;
-use crate::types::{MoneyMail, MoneyMailBusy, MoneySender, MoneySenderInput, MoneySenderState};
+use crate::types::{MoneyMail, MoneySender, MoneySenderInput, MoneySenderState};
 use crate::undo::Step;
 
 /// What Mail calls its offer.
@@ -77,36 +79,53 @@ pub(crate) fn mail(run: &Run) -> Result<MoneyMail, AppError> {
             (rank(a), files(b), &a.address).cmp(&(rank(b), files(a), &b.address))
         });
         let post = &inner.post;
+        let now = (run.setup.clock.now)();
+        let searched = inner.store.meta(fetch::SEARCHED)?;
         let last = inner.store.meta("mail_last")?;
         Ok(MoneyMail {
-            run: post.run((run.setup.clock.now)()).filter(|_| allowed),
+            run: post.run(now).filter(|_| allowed),
             last: last.and_then(|last| serde_json::from_str(&last).ok()),
             allowed,
             trouble: post
                 .unready
                 .clone()
-                .or_else(|| post.failed.clone())
+                .or_else(|| post.failed().cloned())
                 .filter(|_| allowed),
-            busy: post.busy.filter(|_| allowed),
+            checking: allowed && post.checking,
+            search: post.shown_search(now).filter(|_| allowed),
+            searched: searched.and_then(|s| serde_json::from_str(&s).ok()),
             checked: inner.store.meta("mail_checked")?,
             senders,
         })
     })
 }
 
+/// The link is about to be turned on or off. What was asked for before is nobody's from now,
+/// also where it is turned on again before a thread has seen that it was off.
+pub(crate) fn link(run: &Run, on: bool) {
+    if on == allowed(run) {
+        return;
+    }
+    let _ = run.with(|inner| {
+        run.turned.fetch_add(1, Ordering::SeqCst);
+        if on {
+            inner.post = Post::default();
+            inner.store.set_meta("mail_on", "0")?;
+        }
+        Ok(())
+    });
+}
+
 /// Looks for senders again, or for what is new. Quiet: what comes of it is recorded then.
 pub(crate) fn ask_again(run: &Run, job: Job) -> Result<(), AppError> {
     must_be_allowed(run)?;
     run.with(|inner| {
-        inner.post.now(if matches!(job, Job::Find { .. }) {
-            MoneyMailBusy::Finding
-        } else {
-            MoneyMailBusy::Fetching
-        });
         if job == Job::All {
+            inner.post.ask_check();
             fetch::look_for_news(inner)?;
+            inner.post.ask_newcomers();
         } else {
-            inner.post.add(job);
+            inner.post.ask_find(run.now(), (run.setup.clock.now)());
         }
         Ok(())
     })?;
@@ -188,7 +207,7 @@ pub(crate) fn sender(run: &Run, input: MoneySenderInput) -> Result<Change, AppEr
             store.token(n)
         })?;
         if input.on {
-            inner.post.now(MoneyMailBusy::Fetching);
+            inner.post.ask_check();
             inner.post.look(before.address.clone());
         }
         Ok(Change {

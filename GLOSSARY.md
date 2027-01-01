@@ -196,6 +196,14 @@ _Avoid_: Import, export, feed
 An address Mail found that sends statements, which the user turns on or off. Only a sender that is on has its statements fetched.
 _Avoid_: Source, bank (a bank can have several addresses)
 
+**Check**:
+Looking at the senders that are on for new statements. Talaria does it by itself, and when asked.
+_Avoid_: Sync, refresh, search (which means a sender search)
+
+**Sender search**:
+Looking through mail for addresses that send statements, all of it or only the latest. It fetches nothing.
+_Avoid_: Check, scan
+
 **Bank account**:
 A savings account, card or loan of the user's that statements are about. The screens say account where nothing else could be meant.
 _Avoid_: Account on its own in documents (which means an AI sign-in), wallet

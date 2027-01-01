@@ -9,7 +9,7 @@ use std::fs;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -166,6 +166,17 @@ pub(crate) struct Run {
     rung: Mutex<u64>,
     bell: Condvar,
     stopped: AtomicBool,
+    /// Asks of Transactions' for mails or a file that are at work.
+    checks: AtomicUsize,
+}
+
+/// One such ask, counted until dropped.
+pub(crate) struct Checking(Arc<Run>);
+
+impl Drop for Checking {
+    fn drop(&mut self) {
+        self.0.checks.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -248,6 +259,7 @@ impl Run {
             heads: Arc::default(),
             bell: Condvar::new(),
             stopped: AtomicBool::new(false),
+            checks: AtomicUsize::new(0),
         });
         if damaged {
             run.note(
@@ -390,6 +402,15 @@ impl Run {
     fn ring(&self) {
         *lock(&self.rung) += 1;
         self.bell.notify_all();
+    }
+
+    pub fn check(self: &Arc<Self>) -> Checking {
+        self.checks.fetch_add(1, Ordering::SeqCst);
+        Checking(self.clone())
+    }
+
+    pub fn checking(&self) -> bool {
+        self.checks.load(Ordering::SeqCst) > 0
     }
 
     pub fn stopped(&self) -> bool {
