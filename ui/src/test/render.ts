@@ -17,7 +17,8 @@ export async function renderApp(
   const view = render(App, { client: createClient(engine.transport), registry: screens });
   await screen.findByRole('heading', {
     level: 1,
-    name: /December|Talaria/,
+    // Home is titled with a date. With nothing saved it is this device's, whatever the month.
+    name: /December|Talaria|day \d{1,2} [A-Z][a-z]+/,
   });
   await screen.findByRole('button', { name: 'Search and commands' });
   await new Promise((r) => setTimeout(r, 0));
