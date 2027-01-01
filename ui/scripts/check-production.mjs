@@ -24,7 +24,7 @@ const REAL = {
   mail: 'What should it say?',
   apply: 'Nothing is opened until you start it.',
   resume: 'Say what to change',
-  money: 'Placing them covers all their payments',
+  money: 'Largest first. Stop any time: what you placed stays.',
 };
 
 execFileSync('pnpm', ['exec', 'vite', 'build'], { cwd: ui, stdio: 'inherit' });
