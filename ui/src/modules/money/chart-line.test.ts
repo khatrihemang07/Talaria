@@ -196,6 +196,33 @@ describe('the chart of a balance', () => {
       }
   });
 
+  it('never puts a value nearer to the dot of another than to its own', () => {
+    for (const zoom of [1, 1.5, 2])
+      for (const peak of ['2026-10-01', '2026-11-01', '2026-11-20']) {
+        const course = [
+          point('2026-01-01', 476_000_00),
+          point('2026-02-01', 253_000_00),
+          point('2026-09-28', 550_000_00),
+          point(peak, 740_000_00),
+          point('2026-11-28', 585_000_00),
+          { ...point('2026-12-26', 597_000_00), estimated: true },
+        ];
+        const of2 = { from: '2026-01-01', to: '2026-12-31', owed: false, today: '2026-12-26' };
+        const drawn = balanceDrawn(
+          course,
+          { ...of2, zero: true, tall: 240 },
+          { width: 328, zoom, phone: true },
+        );
+        // The last value's dot comes first, and the highest's is the one on top.
+        const own = drawn.marks[0]!;
+        const top = drawn.marks.reduce((a, b) => (b.y < a.y ? b : a));
+        for (const t of drawn.texts.filter((t) => t.text.endsWith('₹5.97L'))) {
+          const under = top.x > t.x && top.x < t.x + t.text.length * 7.4 * zoom;
+          if (under) expect(Math.abs(t.y - top.y)).toBeGreaterThan(Math.abs(t.y - own.y));
+        }
+      }
+  });
+
   it('shows one point as a mark, and none as nothing', () => {
     expect(balanceDrawn([point('2026-06-30', 100)], of, size).marks.length).toBeGreaterThan(0);
     const none = balanceDrawn([], of, size);

@@ -399,6 +399,7 @@ export function balanceDrawn(
     known.find((p) => p.amount === min),
     known[0],
   ];
+  const dots = wanted.flatMap((p) => (p ? [at(p)] : []));
   const taken: { x: number; y: number; w: number }[] = [];
   const written = new Set<string>();
   for (const point of wanted) {
@@ -420,6 +421,14 @@ export function balanceDrawn(
         // Two values one over the other need a line of room between them to be told apart.
         !taken.some(
           (t) => Math.abs(t.y - h) < 28 * zoom && left < t.x + t.w + 8 && t.x < left + w + 8,
+        ) &&
+        // Nearer to the dot of another value it would be read as that one's.
+        !dots.some(
+          (d) =>
+            d.p.amount !== point.amount &&
+            d.x > left - 6 &&
+            d.x < left + w + 6 &&
+            Math.abs(d.y - h + 4 * zoom) < Math.abs(spot.y - h + 4 * zoom) + 4,
         ),
     );
     // Where the line does not run through it, if there is such a place.
