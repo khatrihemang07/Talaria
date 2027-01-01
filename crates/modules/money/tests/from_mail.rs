@@ -1218,6 +1218,49 @@ fn mails_passed_over_are_not_read_again_and_are_no_end() {
     );
 }
 
+fn tell(giver: &Giver) {
+    let ctx = giver.ctx.lock().unwrap();
+    ctx.as_ref().unwrap().offers().news("statements");
+}
+
+/// What was asked after the first `from` asks, each as its sort.
+fn sorts(giver: &Giver, from: usize) -> Vec<String> {
+    let given = giver.given.lock().unwrap();
+    let sort = |a: &Value| a["ask"].as_str().unwrap().to_string();
+    given.asked[from..].iter().map(sort).collect()
+}
+
+fn asks(giver: &Giver) -> usize {
+    giver.given.lock().unwrap().asked.len()
+}
+
+#[test]
+fn senders_that_are_on_are_looked_at_before_new_ones_are_searched_for() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    // Mail's word, "Check now", the six hours and a start.
+    let mut w = w;
+    for way in ["news", "check", "hours", "start"] {
+        let before = asks(&giver);
+        match way {
+            "news" => tell(&giver),
+            "check" => drop(w.act("mail_check", Value::Null)),
+            "hours" => w.later.store(6 * 3600 + 60, Ordering::SeqCst),
+            _ => w.restart(),
+        }
+        w.until("both", || asks(&giver) >= before + 2);
+        quiet(&w);
+        assert_eq!(
+            sorts(&giver, before),
+            ["mails", "senders"],
+            "{way} {:?}",
+            &giver.given.lock().unwrap().asked[before..]
+        );
+    }
+}
+
 #[test]
 fn what_is_asked_of_it_says_nothing_more_than_the_page_shows() {
     let (w, _giver) = world();

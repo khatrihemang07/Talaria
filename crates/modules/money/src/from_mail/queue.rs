@@ -61,7 +61,16 @@ impl Post {
             *then_fetch |= self.jobs.contains(&Job::Find { then_fetch: true });
         }
         self.jobs.retain(|j| !j.about_the_same(&job));
-        self.jobs.push_back(job);
+        match job {
+            // It only asks which senders are on, so it waits for nothing.
+            Job::All => self.jobs.push_front(job),
+            Job::Newcomers => self.jobs.push_back(job),
+            // The search for new senders is long: everything else is done before it.
+            _ => {
+                let at = self.jobs.iter().position(|j| *j == Job::Newcomers);
+                self.jobs.insert(at.unwrap_or(self.jobs.len()), job);
+            }
+        }
     }
 
     /// Looks at one sender anew.

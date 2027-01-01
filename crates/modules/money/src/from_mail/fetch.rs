@@ -83,9 +83,10 @@ fn checked(store: &mut Store, run: &Run) -> Result<(), AppError> {
     store.set_meta("mail_checked_at", &(run.setup.clock.now)().to_string())
 }
 
-/// Asks for new senders, where all have been searched for once, and then looks at those that
-/// are on.
+/// Looks at the senders that are on and then, where all have been searched for once, for new
+/// ones.
 pub(super) fn look_for_news(inner: &mut Inner) -> Result<(), AppError> {
+    inner.post.add(Job::All);
     if !inner.post.finding() && inner.store.meta("mail_found")?.is_some() {
         // Data from before new senders were looked for, or whose searches were all partial.
         if inner.store.meta(SOUGHT)?.is_none()
@@ -96,7 +97,6 @@ pub(super) fn look_for_news(inner: &mut Inner) -> Result<(), AppError> {
         }
         inner.post.add(Job::Newcomers);
     }
-    inner.post.add(Job::All);
     Ok(())
 }
 
