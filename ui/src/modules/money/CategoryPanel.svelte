@@ -18,6 +18,7 @@
     payees,
     transactions,
     removed,
+    moved,
     host,
   }: {
     id: string;
@@ -26,6 +27,8 @@
     transactions: number;
     /** Run once it is gone. */
     removed: () => void;
+    /** Run once it stands elsewhere: under `parent`, or on its own. */
+    moved: (parent: string | null) => void;
     host: PanelHost;
   } = $props();
 
@@ -54,6 +57,24 @@
     await tick();
     box?.querySelector<HTMLElement>('[data-first]')?.focus();
   }
+  // A phone's Back closes one level: the places to move to, or the colours.
+  $effect(() => {
+    const back =
+      step === 'to'
+        ? 'remove'
+        : step === 'look' || (step === 'remove' && start === 'menu')
+          ? 'menu'
+          : null;
+    host.backStep(
+      back
+        ? () => {
+            void show(back);
+            return true;
+          }
+        : null,
+    );
+    return () => host.backStep(null);
+  });
   const save = (patch: Partial<MoneyCategory>) =>
     host.act('category_save', { ...mine!, ...patch, new: false });
   /** Under another, whose colour it then has; or a category of its own. */
@@ -61,7 +82,9 @@
     const patch = parent
       ? { parent: parent.id, colour: parent.colour, counts: parent.counts }
       : { parent: null };
-    if (await save(patch)) host.close();
+    if (!(await save(patch))) return;
+    host.close();
+    moved(parent?.id ?? null);
   }
   async function remove() {
     if (!(await host.act('category_remove', { id, to }))) return;
@@ -78,16 +101,16 @@
         {#if subs}Its {plural(subs, 'subcategory', 'subcategories')} {subs === 1 ? 'goes' : 'go'} with it. Their{:else}Its{/if}
         {plural(payees, 'payee')} and {plural(transactions, 'payment')} need a new place.
       </p>
-      <button type="button" class="act2" aria-haspopup="true" onclick={() => show('to')}>
+      <button type="button" class="tx-moveto" aria-haspopup="true" onclick={() => show('to')}>
         <span>Move them to</span><b>{toName}<Icon name="down" /></b>
       </button>
       <button type="button" class="btn danger" data-first disabled={host.off} onclick={remove}>Remove {mine.name}</button>
       <button type="button" class="btn" onclick={() => host.close()}>Cancel</button>
     {:else if step === 'to'}
       <h2>Move them to</h2>
-      <div class="list2">
+      <div class="tx-targets">
         {#each targets as c (c.id)}
-          <button type="button" class="tx-hit" class:under={c.parent} aria-pressed={c.id === to} data-first={c.id === to || undefined} onclick={() => { chosen = c.id; void show('remove'); }}>
+          <button type="button" class="tx-hit" class:tx-inner={c.parent} aria-pressed={c.id === to} data-first={c.id === to || undefined} onclick={() => { chosen = c.id; void show('remove'); }}>
             <Tile {categories} id={c.id} small /><span><b>{c.name}</b></span>{#if c.id === to}<Icon name="check" />{/if}
           </button>
         {/each}
@@ -102,7 +125,7 @@
     {:else}
       <h2>{mine.name}</h2>
       {#if above}<p class="sub">Move it, with its {plural(payees, 'payee')}</p>{:else}<p class="sub">Move it into another category, as a subcategory of it</p>{/if}
-      <div class="list2">
+      <div class="tx-targets">
         {#if above}
           <button type="button" class="tx-hit" data-first disabled={host.off} onclick={() => show('look')}><Tile {categories} {id} small /><span><b>Colour and icon</b></span></button>
           <button type="button" class="tx-hit" disabled={host.off} onclick={() => move(null)}><Icon name="up" /><span><b>Make it a category of its own</b></span></button>

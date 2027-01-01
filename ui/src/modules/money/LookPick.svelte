@@ -23,7 +23,8 @@
   {/each}
 </div>
 <div class="iconpick" role="group" aria-label="Icon">
-  {#each Object.entries(ICON_NAMES) as [value, look] (value)}
+  <!-- The question mark is Not sorted's. -->
+  {#each Object.entries(ICON_NAMES).filter(([value]) => value !== 'question') as [value, look] (value)}
     <button type="button" class="ibtn" aria-label="{look.label} icon" title={look.label} aria-pressed={category.icon === value} {disabled} onclick={() => change({ icon: value as MoneyIcon })}><Icon name={look.icon} /></button>
   {/each}
 </div>

@@ -6,7 +6,8 @@
 }
 .tx-cats-over .rows {
   display: grid;
-  grid-template-columns: 30px minmax(0, 150px) minmax(0, 1fr) auto 16px;
+  /* The tile's column is as wide as the tile, which is larger on a phone. */
+  grid-template-columns: auto minmax(0, 150px) minmax(0, 1fr) auto 16px;
   column-gap: 12px;
 }
 .tx-crow {
@@ -19,10 +20,10 @@
   border-top: 1px solid var(--line);
   text-align: left;
 }
-.tx-crow.on {
+.tx-crow.tx-open {
   background: var(--sel);
 }
-.tx-crow .cn {
+.tx-crow .tx-cn {
   font-weight: 600;
   line-height: 1.25;
   overflow-wrap: anywhere;
@@ -34,7 +35,7 @@
   height: 16px;
   color: var(--text2);
 }
-.tx-crow .ca,
+.tx-crow .tx-ca,
 .tx-shd .tx-amt,
 .tx-pline .tx-amt {
   text-align: right;
@@ -114,7 +115,7 @@
 }
 @container (max-width: 480px) {
   .tx-cats-over .rows {
-    grid-template-columns: 30px minmax(0, 1fr) auto 16px;
+    grid-template-columns: auto minmax(0, 1fr) auto 16px;
     column-gap: 10px;
   }
   .tx-cats-over .tx-cbar {
@@ -136,7 +137,7 @@
 :root[data-large] .tx-cats-over :is(.tx-tile, .tx-cbar, .tx-face) {
   display: none;
 }
-:root[data-large] .tx-crow :is(.cn, .ca) {
+:root[data-large] .tx-crow :is(.tx-cn, .tx-ca) {
   grid-column: 1;
   text-align: left;
 }
@@ -203,14 +204,14 @@
   width: 14px;
   height: 14px;
 }
-.tx-cat.other {
+.tx-cat.tx-more {
   background: var(--chip);
 }
 .tx-cat[aria-pressed="true"] {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 .tx-cat:disabled,
-.tx-branch .top:disabled {
+.tx-branch .tx-top:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -314,7 +315,7 @@ body:not(.is-phone) .dialog.menu:has(.tx-tree) {
   padding: 2px;
 }
 .tx-used,
-.tx-branch .kids,
+.tx-branch .tx-kids,
 .tx-inside {
   display: flex;
   flex-wrap: wrap;
@@ -331,28 +332,25 @@ body:not(.is-phone) .dialog.menu:has(.tx-tree) {
   border-top: 1px solid var(--line);
   align-items: start;
 }
-/* Outlined, so that the category itself is plainly something to press. */
-.tx-branch .top {
+.tx-branch .tx-top {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 32px;
-  padding: 2px 8px 2px 4px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   text-align: left;
 }
-.tx-branch .top b {
+.tx-branch .tx-top b {
   flex: 1;
   min-width: 0;
   font-weight: 650;
   font-size: max(12px, calc(14px * var(--ts)));
   overflow-wrap: anywhere;
 }
-.tx-branch .top[aria-pressed="true"] {
+.tx-branch .tx-top[aria-pressed="true"] {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
-.tx-branch .top svg:last-child:not(:first-child) {
+.tx-branch .tx-top > svg:last-child {
   width: 14px;
   height: 14px;
 }
@@ -360,7 +358,7 @@ body.is-phone .tx-branch,
 :root[data-large] .tx-branch {
   grid-template-columns: minmax(0, 1fr);
 }
-body.is-phone .tx-branch .top {
+body.is-phone .tx-branch .tx-top {
   min-height: 44px;
 }
 .tx-hit {
@@ -373,11 +371,11 @@ body.is-phone .tx-branch .top {
   border-radius: 8px;
   text-align: left;
 }
-.tx-hit.first,
+.tx-hit.tx-first,
 .tx-hit[aria-pressed="true"] {
   background: var(--sel);
 }
-.tx-hit.under {
+.tx-hit.tx-inner {
   padding-left: 30px;
 }
 .tx-hit > svg {
@@ -437,13 +435,15 @@ body.is-phone .dialog.modal:has(.tx-sort) {
   min-height: 0;
   padding: 0 20px;
 }
+/* The room at the sides is for focus rings, which the containment would cut. */
 .tx-srow {
-  padding: 10px 0;
+  margin-inline: -3px;
+  padding: 10px 3px;
   border-top: 1px solid var(--line);
   content-visibility: auto;
   contain-intrinsic-size: auto 96px;
 }
-.tx-srow .sh {
+.tx-srow .tx-sline {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -462,29 +462,29 @@ body.is-phone .dialog.modal:has(.tx-sort) {
   color: var(--text2);
   font-size: max(12px, calc(12.5px * var(--ts)));
 }
-.tx-srow .sugg,
-.tx-srow .placed {
+.tx-srow .tx-sugg,
+.tx-srow .tx-placed {
   padding: 8px 0 0 42px;
 }
-.tx-srow .sugg {
+.tx-srow .tx-sugg {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.tx-srow .placed {
+.tx-srow .tx-placed {
   display: flex;
   align-items: center;
   gap: 8px;
   color: var(--ok);
   font-size: var(--fs2);
 }
-.tx-srow .placed svg {
+.tx-srow .tx-placed svg {
   flex: none;
   width: 16px;
   height: 16px;
 }
-.tx-srow .placed .link {
-  margin-left: auto;
+.tx-srow .tx-placed .link {
+  margin: 0 0 0 auto;
   min-height: 32px;
   font-weight: 650;
 }
@@ -512,10 +512,10 @@ body.is-phone .tx-stools .tx-search {
 body.is-phone .tx-stools .seg {
   align-self: flex-start;
 }
-body.is-phone .tx-srow :is(.sugg, .placed) {
+body.is-phone .tx-srow :is(.tx-sugg, .tx-placed) {
   padding-left: 0;
 }
-body.is-phone .tx-srow .placed .link {
+body.is-phone .tx-srow .tx-placed .link {
   min-height: 44px;
 }
 body.is-phone .tx-sortfoot {
@@ -529,10 +529,10 @@ body.is-phone .tx-sortfoot .btn {
 :root[data-large] .tx-srow .tx-face {
   display: none;
 }
-:root[data-large] .tx-srow .sh {
+:root[data-large] .tx-srow .tx-sline {
   flex-wrap: wrap;
 }
-:root[data-large] .tx-srow :is(.sugg, .placed) {
+:root[data-large] .tx-srow :is(.tx-sugg, .tx-placed) {
   flex-wrap: wrap;
   padding-left: 0;
 }
@@ -550,7 +550,7 @@ body.is-phone .tx-sortfoot .btn {
   align-items: flex-start;
   padding: 24px 16px;
 }
-.tx-over .shade {
+.tx-over .tx-shade {
   position: absolute;
   inset: 0;
   background: var(--scrim);
@@ -592,10 +592,13 @@ body.is-phone .tx-overbox {
   flex: none;
 }
 /* Only the places scroll, so that removing stays in view. */
-.tx-catpanel > .list2 {
+.tx-catpanel > .tx-targets {
   flex: 0 1 auto;
   min-height: 96px;
   overflow: auto;
+  /* Room for the focus ring of what is at its edge. */
+  margin: -3px;
+  padding: 3px;
 }
 .tx-catpanel .nav.danger {
   color: var(--danger);
@@ -607,7 +610,7 @@ body.is-phone .tx-overbox {
   min-height: 44px;
   white-space: normal;
 }
-.tx-catpanel .act2 {
+.tx-catpanel .tx-moveto {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -616,12 +619,12 @@ body.is-phone .tx-overbox {
   border-block: 1px solid var(--line);
   text-align: left;
 }
-.tx-catpanel .act2 b {
+.tx-catpanel .tx-moveto b {
   display: flex;
   gap: 6px;
   align-items: center;
 }
-.tx-catpanel .act2 svg {
+.tx-catpanel .tx-moveto svg {
   width: 16px;
   height: 16px;
 }
@@ -632,17 +635,34 @@ body.is-phone .tx-overbox {
   .tx-pline:hover,
   .tx-all:hover,
   .tx-hit:hover,
-  .tx-branch .top:hover,
-  .tx-cats .fold:hover {
+  .tx-branch .tx-top:hover,
+  .tx-cats .tx-unfold:hover {
     background: var(--hover);
   }
-  .tx-crow.on:hover {
+  .tx-crow.tx-open:hover {
     background: var(--sel);
   }
   .tx-cat:hover {
     background: color-mix(in srgb, var(--c, var(--cat-grey)) 26%, var(--card));
   }
-  .tx-shd.own:hover {
+  .tx-shd.tx-own:hover {
     background: none;
+  }
+}
+
+/* The filter's subcategories under their category: more exact than a menu's own rows. */
+.menu .tx-choices .nav.under {
+  padding-left: 34px;
+}
+
+/* A pill is a press of 44 where a finger does it, however low it is drawn. */
+@media (max-width: 1100px) {
+  button.tx-pill {
+    position: relative;
+  }
+  button.tx-pill::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc(50% - 22px)) 0;
   }
 }

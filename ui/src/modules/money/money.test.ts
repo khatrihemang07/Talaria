@@ -185,7 +185,7 @@ describe('the category picker', () => {
     expect(text(box())).toContain('A category alone is enough');
     const used = within(box()).getByRole('group', { name: 'Most used' });
     expect(within(used).getAllByRole('button').length).toBeGreaterThan(0);
-    expect(box().querySelectorAll('.tx-branch .top').length).toBeGreaterThan(5);
+    expect(box().querySelectorAll('.tx-branch .tx-top').length).toBeGreaterThan(5);
     const search = within(box()).getByRole('searchbox', { name: 'Search categories' });
     await waitFor(() => expect(document.activeElement).toBe(search));
   });
@@ -988,14 +988,17 @@ describe('settings', () => {
         colour: 'orange',
       }),
     );
-    await app.user.click(within(panel()).getByRole('button', { name: 'Subcategories of Family' }));
+    // Where it now stands is open, with the keyboard on it.
+    await waitFor(() => expect(document.activeElement).toBe(dots()));
     await app.user.click(dots());
     await app.user.click(
       within(move()).getByRole('button', { name: 'Make it a category of its own' }),
     );
     await waitFor(() => expect(acts(app, 'category_save').at(-1)).toMatchObject({ parent: null }));
     await waitFor(() =>
-      expect(within(panel()).getByRole('button', { name: 'Edit Reading' })).toBeTruthy(),
+      expect(document.activeElement).toBe(
+        within(panel()).getByRole('button', { name: 'Edit Reading' }),
+      ),
     );
   });
 
@@ -1250,6 +1253,33 @@ const back = async () => {
   await new Promise((r) => setTimeout(r, 0));
 };
 const first = (name: RegExp) => within(rowsList()).getAllByRole('button', { name })[0]!;
+
+describe('removing a category on a phone', () => {
+  it('goes back one level at a time, and offers no question mark', async () => {
+    const app = await open({ device: android }, 390);
+    await app.user.click(screen.getByRole('button', { name: 'Statements and categories' }));
+    const panel = () => dialog('Settings');
+    await app.user.click(
+      await waitFor(() => within(panel()).getByRole('button', { name: /^Categories/ })),
+    );
+    await app.user.click(
+      await waitFor(() => within(panel()).getByRole('button', { name: 'Edit Shopping' })),
+    );
+    expect(within(panel()).queryByRole('button', { name: 'Question icon' })).toBeNull();
+    await app.user.click(within(panel()).getByRole('button', { name: 'Remove category' }));
+    const sheet = () => dialog('Remove Shopping');
+    await app.user.click(within(sheet()).getByRole('button', { name: /^Move them to/ }));
+    await back();
+    await waitFor(() =>
+      expect(within(sheet()).getByRole('button', { name: 'Remove Shopping' })).toBeTruthy(),
+    );
+    await back();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Remove Shopping' })).toBeNull(),
+    );
+    expect(panel()).toBeTruthy();
+  });
+});
 
 describe('a note saved after its sheet has gone', () => {
   it('still reaches Transactions, with no complaint', async () => {

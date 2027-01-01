@@ -1441,8 +1441,10 @@ body.is-phone .tx-off summary {
   gap: 10px;
   min-height: 54px;
 }
-.tx-cats .fold {
-  width: 28px;
+/* Drawn as narrow as the mock has it, pressed over 44: the rest reaches into the gaps. */
+.tx-cats .tx-unfold {
+  width: 44px;
+  margin-inline: -8px;
   min-height: 44px;
   flex: none;
   display: grid;
@@ -1450,40 +1452,43 @@ body.is-phone .tx-off summary {
   border-radius: 8px;
   color: var(--text2);
 }
-.tx-cats .nm {
+.tx-cats .tx-nm {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.tx-cats .nm b {
+.tx-cats .tx-nm b {
   display: block;
   font-weight: 600;
 }
-.tx-cats .nm small,
-.tx-cats .kid small {
+.tx-cats .tx-nm small,
+.tx-cats .tx-kid small {
   display: block;
   color: var(--text2);
   font-size: max(12px, calc(12.5px * var(--ts)));
 }
-.tx-cats .kids {
+.tx-cats .tx-kids {
   padding: 0 0 10px 76px;
 }
-.tx-cats .kid {
+.tx-cats .tx-kid {
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 46px;
   border-top: 1px solid var(--line);
 }
-.tx-cats .kid small {
+.tx-cats .tx-kid .field {
+  text-overflow: ellipsis;
+}
+.tx-cats .tx-kid small {
   white-space: nowrap;
 }
-.tx-cats .addkid {
+.tx-cats .tx-addkid {
   display: flex;
   gap: 8px;
   padding-top: 8px;
 }
-.tx-cats .addkid .field {
+.tx-cats .tx-addkid .field {
   flex: 1;
   min-width: 0;
 }
@@ -1492,10 +1497,10 @@ body.is-phone .tx-off summary {
   max-width: none;
 }
 :root[data-large] .tx-cats .catrow,
-:root[data-large] .tx-cats .addkid {
+:root[data-large] .tx-cats .tx-addkid {
   flex-wrap: wrap;
 }
-:root[data-large] .tx-cats .nm {
+:root[data-large] .tx-cats .tx-nm {
   order: -1;
   flex: 1 1 100%;
 }

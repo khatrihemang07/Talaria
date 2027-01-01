@@ -88,6 +88,22 @@
       list?.querySelector<HTMLElement>(`[data-cat="${next}"]`)?.focus();
     };
   }
+  /** The button it was moved with has gone: its new place takes the keyboard, once it is read. */
+  let sought = $state<{ id: string; parent: string | null } | null>(null);
+  function moved(id: string, parent: string | null) {
+    folded = parent;
+    editing = null;
+    sought = { id, parent };
+  }
+  $effect(() => {
+    const want = sought;
+    const now = want && categories.find((c) => c.category.id === want.id)?.category;
+    if (!want || !now || (now.parent ?? null) !== want.parent) return;
+    void tick().then(() => {
+      list?.querySelector<HTMLElement>(`[data-cat="${want.id}"]`)?.focus();
+      sought = null;
+    });
+  });
   function panel(use: MoneyCategoryUse, start: 'menu' | 'remove') {
     const { id, name } = use.category;
     host.panel({
@@ -100,6 +116,7 @@
         payees: use.payees,
         transactions: use.transactions,
         removed: gone(id),
+        moved: (parent: string | null) => moved(id, parent),
       },
     });
   }
@@ -113,25 +130,25 @@
     {@const subs = under(c.id)}
     <div class="catbox">
       <div class="catrow">
-        <button type="button" class="fold" aria-label="Subcategories of {c.name}" aria-expanded={folded === c.id} onclick={() => unfold(c.id)}>
+        <button type="button" class="tx-unfold" aria-label="Subcategories of {c.name}" aria-expanded={folded === c.id} onclick={() => unfold(c.id)}>
           <Icon name={folded === c.id ? 'down' : 'chevron'} />
         </button>
         <button type="button" class="tilebtn" data-cat={c.id} aria-label="Edit {c.name}" aria-expanded={editing === c.id} onclick={() => edit(c.id)}>
           <span class="tx-tile" style:--c={colourOf(c.colour)} aria-hidden="true"><Icon name={ICON_NAMES[c.icon].icon} /></span>
         </button>
-        <span class="nm"><b>{c.name}</b><small>{subs.length ? plural(subs.length, 'subcategory', 'subcategories') : 'No subcategories'}</small></span>
+        <span class="tx-nm"><b>{c.name}</b><small>{subs.length ? plural(subs.length, 'subcategory', 'subcategories') : 'No subcategories'}</small></span>
         <Switch label="Count {c.name} as spent" checked={c.counts} disabled={host.off} onchange={(counts) => save(c, { counts })} />
       </div>
       {#if folded === c.id}
-        <div class="kids">
+        <div class="tx-kids">
           {#each subs as s (s.category.id)}
-            <div class="kid">
+            <div class="tx-kid">
               <input class="field bare" aria-label="Name of {s.category.name}" value={s.category.name} maxlength="30" readonly={host.off} onchange={(e) => rename(e.currentTarget, s.category)} onkeydown={enter} />
               <small>{plural(s.payees, 'payee')}</small>
               <button type="button" class="ibtn" data-cat={s.category.id} aria-label="Move or remove {s.category.name}" aria-haspopup="dialog" onclick={() => panel(s, 'menu')}><Icon name="more" /></button>
             </div>
           {/each}
-          <form class="addkid" onsubmit={(e) => addSub(e, c)}>
+          <form class="tx-addkid" onsubmit={(e) => addSub(e, c)}>
             <input class="field" aria-label="New subcategory of {c.name}" placeholder="New in {c.name}" maxlength="30" bind:value={addedSub} />
             <button type="submit" class="btn" disabled={host.off}>Add</button>
           </form>
