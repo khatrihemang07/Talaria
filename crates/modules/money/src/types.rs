@@ -800,6 +800,11 @@ pub(crate) struct MoneyMail {
     pub trouble: Option<String>,
     /// Looking for senders, or fetching.
     pub busy: Option<MoneyMailBusy>,
+    /// How far the senders that are on have been looked at, while they are; or for how long
+    /// senders have been searched for.
+    pub run: Option<MoneyMailRun>,
+    /// How the last finished round of looking at them went.
+    pub last: Option<MoneyMailLast>,
     /// When it last looked, `2026-12-27T21:00`.
     pub checked: Option<String>,
     /// Those that arrived first, then on, then those to decide about, then those turned off; the
@@ -807,11 +812,33 @@ pub(crate) struct MoneyMail {
     pub senders: Vec<MoneySender>,
 }
 
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyMailRun {
+    /// Which sender is being looked at, from 1. This and `of` are 0 for a search.
+    pub at: u32,
+    pub of: u32,
+    /// When it started, as `checked` is written.
+    pub started: String,
+    /// How long it has gone on. A round's leaves out what it stood still.
+    pub seconds: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyMailLast {
+    pub seconds: u32,
+    /// New statements it brought.
+    pub statements: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum MoneyMailBusy {
     Finding,
     Fetching,
+    /// Only the search for new senders is left.
+    Newcomers,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -850,6 +877,8 @@ pub(crate) struct MoneySender {
     pub to: Option<String>,
     /// The newest one's subject, with long numbers masked.
     pub subject: String,
+    /// The day of the newest mail whose statement file was fetched; before any was, `to`.
+    pub latest: Option<String>,
     /// Of the mails, how many have no file, only words or a link.
     pub without_file: u32,
     /// Files fetched, and those still to fetch.

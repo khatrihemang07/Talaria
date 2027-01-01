@@ -20,7 +20,14 @@ pub(super) fn since(sender: &Sender, now: i64) -> i64 {
 }
 
 /// One file of a mail has been kept, or is of no use. With its last, the mail is looked at.
-pub(super) fn had(store: &mut Store, address: &str, id: &str, new: bool) -> Result<(), AppError> {
+/// `day` is the mail's, where the file was fetched.
+pub(super) fn had(
+    store: &mut Store,
+    address: &str,
+    id: &str,
+    new: bool,
+    day: Option<String>,
+) -> Result<(), AppError> {
     let Some(mut mail) = store.data.wanted.get(id).cloned() else {
         return Ok(());
     };
@@ -36,9 +43,14 @@ pub(super) fn had(store: &mut Store, address: &str, id: &str, new: bool) -> Resu
     } else {
         store.put_wanted(mail)?;
     }
-    if new && let Some(mut sender) = store.data.senders.get(address).cloned() {
-        sender.fetched = sender.fetched.saturating_add(1);
-        sender.brought = sender.brought.saturating_add(1);
+    if (new || day.is_some())
+        && let Some(mut sender) = store.data.senders.get(address).cloned()
+    {
+        if new {
+            sender.fetched = sender.fetched.saturating_add(1);
+            sender.brought = sender.brought.saturating_add(1);
+        }
+        sender.latest = sender.latest.max(day);
         store.put_sender(sender)?;
     }
     Ok(())
@@ -147,6 +159,7 @@ fn as_found(before: Option<Sender>, f: answers::Sender) -> Sender {
         fetched: 0,
         brought: 0,
         arrived: false,
+        latest: None,
     });
     sender.name = f.name;
     sender.mails = f.mails;

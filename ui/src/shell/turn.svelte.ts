@@ -1,10 +1,16 @@
 /** The pages either side of the open item, shown only while a finger turns to them. */
 import { flushSync } from 'svelte';
 import { haptic } from './host';
-import type { ModalController } from './modal-controller.svelte';
 import type { Pager } from './sheet';
 
 const SETTLE = 220;
+
+/** What is turned through: the item dialog's queue, or a module window's own group. */
+export type Turned = {
+  readonly queue: { readonly keys: readonly string[]; readonly at: number } | null | undefined;
+  turning: boolean;
+  step(by: number): unknown;
+};
 
 export class PageTurner implements Pager {
   beside = $state.raw<{ by: 1 | -1; key: string }[]>([]);
@@ -12,7 +18,7 @@ export class PageTurner implements Pager {
   track = $state<HTMLElement>();
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private modal: ModalController) {}
+  constructor(private modal: Turned) {}
 
   #key(by: 1 | -1): string | undefined {
     const queue = this.modal.queue;

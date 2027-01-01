@@ -167,8 +167,11 @@ export type ScreenItem = {
   run(action: Action): void;
 };
 
-/** A panel is also told how to leave. */
-export type PanelHost = ScreenHost & { close(): void };
+/** A panel is also told how to leave, and may have pages a finger turns on a phone. */
+export type PanelHost = ScreenHost & {
+  close(): void;
+  pages(pager: import('../../shell/sheet').Pager | undefined): void;
+};
 
 export type Problem = { field: string | null; message: string };
 

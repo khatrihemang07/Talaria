@@ -54,6 +54,8 @@ pub(crate) fn mail(run: &Run) -> Result<MoneyMail, AppError> {
                 from: s.from.clone(),
                 to: s.to.clone(),
                 subject: s.subject.clone(),
+                // The search may have seen a newer one than any that was fetched.
+                latest: s.latest.clone().max(s.to.clone()),
                 without_file: s.without_file,
                 fetched: s.fetched,
                 left: data
@@ -75,7 +77,10 @@ pub(crate) fn mail(run: &Run) -> Result<MoneyMail, AppError> {
             (rank(a), files(b), &a.address).cmp(&(rank(b), files(a), &b.address))
         });
         let post = &inner.post;
+        let last = inner.store.meta("mail_last")?;
         Ok(MoneyMail {
+            run: post.run((run.setup.clock.now)()).filter(|_| allowed),
+            last: last.and_then(|last| serde_json::from_str(&last).ok()),
             allowed,
             trouble: post
                 .unready

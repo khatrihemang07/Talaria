@@ -119,6 +119,21 @@ describe('Who is this? with the Mac away', () => {
   });
 });
 
+describe('statements coming from Mail', () => {
+  it('stops saying so where the Mac does not answer', async () => {
+    const app = await open('Overview', {
+      modules: ['mail', 'money'],
+      money: { mail: { allowed: true, found: 'some', busy: 'fetching' } },
+      device: companion,
+    });
+    const said = () => screen.queryByText('Getting statements from Mail');
+    await waitFor(() => expect(said()).toBeTruthy());
+    app.engine.drop();
+    app.engine.changed();
+    await waitFor(() => expect(said()).toBeNull());
+  });
+});
+
 describe('a category with large words', () => {
   it('stands apart from the next by more than its own lines do', () => {
     expect(rule(':root[data-large] .tx-crow + .tx-crow')).toMatch(/border-top/);

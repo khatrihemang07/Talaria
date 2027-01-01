@@ -47,6 +47,8 @@ struct Given {
     stubborn: BTreeSet<&'static str>,
     /// Only asks of this sort fail.
     broken_ask: Option<&'static str>,
+    /// Asks for mails find nothing of what was asked about.
+    missing: bool,
     /// Mails that can never be offered: named as passed over.
     never: BTreeSet<&'static str>,
     /// Not every sender could be looked for.
@@ -60,6 +62,8 @@ struct Giver {
     hold: Arc<AtomicBool>,
     /// The same of asks for mails.
     hold_mails: Arc<AtomicBool>,
+    /// And of asks for senders.
+    hold_senders: Arc<AtomicBool>,
     ctx: Arc<Mutex<Option<ModuleContext>>>,
 }
 
@@ -111,6 +115,9 @@ impl Giver {
             .unwrap_or_default();
         Ok(match input["ask"].as_str() {
             Some("senders") => json!({ "senders": given.senders, "partial": given.partial }),
+            Some("mails") if given.missing => {
+                return Err(AppError::not_found("That sender is not in Mail."));
+            }
             Some("mails") => {
                 let since = input["since"].as_i64().unwrap_or_default();
                 let skip: Vec<String> =
@@ -216,6 +223,7 @@ impl Module for Giver {
             let held = || match input["ask"].as_str() {
                 Some("file") => giver.hold.load(Ordering::SeqCst),
                 Some("mails") => giver.hold_mails.load(Ordering::SeqCst),
+                Some("senders") => giver.hold_senders.load(Ordering::SeqCst),
                 _ => false,
             };
             while held() && Instant::now() < end {
@@ -387,6 +395,13 @@ fn a_sender_turned_on_has_its_statements_fetched_oldest_first_and_counted() {
         (&sender["fetched"], &sender["left"]),
         (&json!(2), &json!(0))
     );
+    // Step times are kept in a file, which a run from the Finder would else lose.
+    let steps = std::fs::read_to_string(w.data().join("mail-steps.log")).unwrap();
+    assert!(steps.contains("checked 1 senders in"), "{steps}");
+    assert!(steps.contains(" ms"), "{steps}");
+    for private in [BANK, "Northway", "northway", ".pdf", "older"] {
+        assert!(!steps.contains(private), "{private}: {steps}");
+    }
 }
 
 #[test]
@@ -1216,6 +1231,386 @@ fn mails_passed_over_are_not_read_again_and_are_no_end() {
         json!(["forged"]),
         "asked again at once, without it"
     );
+}
+
+fn tell(giver: &Giver) {
+    let ctx = giver.ctx.lock().unwrap();
+    ctx.as_ref().unwrap().offers().news("statements");
+}
+
+/// What was asked after the first `from` asks, each as its sort.
+fn sorts(giver: &Giver, from: usize) -> Vec<String> {
+    let shared = giver.given.lock().unwrap();
+    let sort = |a: &Value| a["ask"].as_str().unwrap().to_string();
+    shared.asked[from..].iter().map(sort).collect()
+}
+
+fn asks(giver: &Giver) -> usize {
+    giver.given.lock().unwrap().asked.len()
+}
+
+#[test]
+fn senders_that_are_on_are_looked_at_before_new_ones_are_searched_for() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    // Mail's word, "Check now", the six hours and a start.
+    let mut w = w;
+    for way in ["news", "check", "hours", "start"] {
+        let before = asks(&giver);
+        match way {
+            "news" => tell(&giver),
+            "check" => drop(w.act("mail_check", Value::Null)),
+            "hours" => w.later.store(6 * 3600 + 60, Ordering::SeqCst),
+            _ => w.restart(),
+        }
+        w.until("both", || {
+            sorts(&giver, before).contains(&"senders".to_string())
+        });
+        quiet(&w);
+        // Once each; but an answer that a start was too slow to wait for is asked for again.
+        let mut asked = sorts(&giver, before);
+        asked.dedup();
+        assert_eq!(asked, ["mails", "senders"], "{way}");
+    }
+}
+
+#[test]
+fn it_says_that_new_senders_are_being_searched_for() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    tell(&giver);
+    w.until("said", || mail(&w)["busy"] == "newcomers");
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    w.until("over", || mail(&w)["busy"].is_null());
+}
+
+#[test]
+fn a_search_for_new_senders_gives_way_to_a_look_and_is_made_again() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    tell(&giver);
+    w.until("the search", || giver.asked("senders").len() == 2);
+    giver.mail("a", 1, &[("northway-nov.pdf", &statement("2026-11", "1"))]);
+    tell(&giver);
+    w.until("the statement, with the search not over", || {
+        from_mail(&w) == 1
+    });
+    w.until("asked again", || giver.asked("senders").len() == 3);
+    assert_eq!(mail(&w)["busy"], "newcomers");
+    giver
+        .given
+        .lock()
+        .unwrap()
+        .senders
+        .push(sender(ADDED, "Quayside", 1));
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    w.until("the new sender", || listed(&w).len() == 2);
+    quiet_senders(&w);
+}
+
+#[test]
+fn a_search_for_new_senders_does_not_give_way_for_ever() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    tell(&giver);
+    w.until("the search", || giver.asked("senders").len() == 2);
+    for nth in [3, 4] {
+        tell(&giver);
+        w.until("asked again", || giver.asked("senders").len() == nth);
+    }
+    let looks = giver.asked("mails").len();
+    tell(&giver);
+    thread::sleep(Duration::from_millis(700));
+    assert_eq!(giver.asked("mails").len(), looks, "it is let finish");
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    w.until("then the look", || giver.asked("mails").len() > looks);
+    quiet(&w);
+    assert_eq!(giver.asked("senders").len(), 4, "and it completes");
+    // Having finished, it gives way again.
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    tell(&giver);
+    w.until("another search", || giver.asked("senders").len() == 5);
+    tell(&giver);
+    w.until("it gives way", || giver.asked("senders").len() == 6);
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    quiet_senders(&w);
+}
+
+#[test]
+fn a_search_for_senders_says_how_long_it_has_gone_on() {
+    let (w, giver) = world();
+    let run = |seconds: u32, started: &str| json!({"at": 0, "of": 0, "started": started, "seconds": seconds});
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    allow(&w, true);
+    w.until("the search", || giver.asked("senders").len() == 1);
+    assert_eq!(mail(&w)["busy"], "finding");
+    assert_eq!(mail(&w)["run"], run(0, "2026-12-26T10:20"));
+    w.later.store(40, Ordering::SeqCst);
+    assert_eq!(mail(&w)["run"], run(40, "2026-12-26T10:20"));
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    quiet_senders(&w);
+    assert_eq!(mail(&w)["run"], Value::Null);
+    // The same of the search for new ones only.
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    tell(&giver);
+    w.until("the next search", || giver.asked("senders").len() == 2);
+    w.later.store(70, Ordering::SeqCst);
+    assert_eq!(mail(&w)["busy"], "newcomers");
+    assert_eq!(mail(&w)["run"], run(30, "2026-12-26T10:20"));
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    quiet_senders(&w);
+    assert_eq!(mail(&w)["run"], Value::Null);
+}
+
+/// Two senders that are on, `CARDS` looked at before `BANK`.
+fn two_on(w: &World, giver: &Giver) {
+    let mut senders = giver.given.lock().unwrap().senders.clone();
+    senders.push(sender(CARDS, "Harbour Card", 1));
+    giver.given.lock().unwrap().senders = senders;
+    found(w);
+    for address in [CARDS, BANK] {
+        w.act(
+            "mail_sender",
+            json!({"address": address, "on": true, "back": "all"}),
+        );
+    }
+    w.until("both looked at", || {
+        giver.asked("mails").len() == 2 && mail(w)["busy"].is_null()
+    });
+}
+
+/// Whose mails were asked for after the first `from` asks for mails.
+fn looked_at(giver: &Giver, from: usize) -> Vec<String> {
+    let asked = giver.asked("mails");
+    let who = |a: &Value| a["senders"][0].as_str().unwrap().to_string();
+    asked[from..].iter().map(who).collect()
+}
+
+#[test]
+fn asked_again_while_looking_it_does_not_start_over() {
+    let (w, giver) = world();
+    two_on(&w, &giver);
+    giver.hold_mails.store(true, Ordering::SeqCst);
+    w.act("mail_check", Value::Null);
+    w.until("the first", || giver.asked("mails").len() == 3);
+    w.act("mail_check", Value::Null);
+    giver.hold_mails.store(false, Ordering::SeqCst);
+    w.until("over", || mail(&w)["busy"].is_null());
+    // The one being asked about is asked once more, as its answer may be old.
+    assert_eq!(looked_at(&giver, 2), [CARDS, CARDS, BANK]);
+}
+
+#[test]
+fn news_while_looking_goes_on_with_the_one_at_hand_and_then_the_others_again() {
+    let (w, giver) = world();
+    giver.mail("a", 30, &[("northway-oct.pdf", &statement("2026-10", "1"))]);
+    giver.hold.store(true, Ordering::SeqCst);
+    let mut senders = giver.given.lock().unwrap().senders.clone();
+    senders.push(sender(CARDS, "Harbour Card", 1));
+    giver.given.lock().unwrap().senders = senders;
+    found(&w);
+    for address in [CARDS, BANK] {
+        w.act(
+            "mail_sender",
+            json!({"address": address, "on": true, "back": "all"}),
+        );
+    }
+    w.until("the bank's file", || giver.asked("file").len() == 1);
+    // One for each: the one looked at already, and the one at hand.
+    giver.mail_from(
+        CARDS,
+        "card",
+        1,
+        &[("northway-card.pdf", &statement("2026-11", "2"))],
+    );
+    giver.mail("b", 1, &[("northway-nov.pdf", &statement("2026-11", "3"))]);
+    tell(&giver);
+    giver.hold.store(false, Ordering::SeqCst);
+    w.until("all three", || from_mail(&w) == 3);
+    assert_eq!(looked_at(&giver, 2), [BANK, CARDS]);
+    let files: Vec<Value> = giver
+        .asked("file")
+        .iter()
+        .map(|f| f["id"].clone())
+        .collect();
+    assert_eq!(files, ["a", "b", "card"]);
+}
+
+#[test]
+fn a_look_that_failed_is_tried_again_before_new_senders_are_searched_for() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.given.lock().unwrap().broken_ask = Some("mails");
+    let before = asks(&giver);
+    tell(&giver);
+    w.until("the failure", || !mail(&w)["trouble"].is_null());
+    giver.given.lock().unwrap().broken_ask = None;
+    w.later.store(40, Ordering::SeqCst);
+    w.until("both", || {
+        sorts(&giver, before).contains(&"senders".to_string())
+    });
+    assert_eq!(sorts(&giver, before), ["mails", "mails", "senders"]);
+}
+
+#[test]
+fn it_says_which_sender_is_looked_at_and_how_the_last_look_went() {
+    let (w, giver) = world();
+    two_on(&w, &giver);
+    assert_eq!(mail(&w)["run"], Value::Null);
+    giver.mail("a", 30, &[("northway-nov.pdf", &statement("2026-11", "1"))]);
+    giver.hold_mails.store(true, Ordering::SeqCst);
+    giver.hold.store(true, Ordering::SeqCst);
+    w.act("mail_check", Value::Null);
+    w.until("the first", || giver.asked("mails").len() == 3);
+    let run = |at: u32, seconds: u32| {
+        json!({"at": at, "of": 2, "started": "2026-12-26T10:20",
+        "seconds": seconds})
+    };
+    assert_eq!(mail(&w)["run"], run(1, 0));
+    w.later.store(10, Ordering::SeqCst);
+    giver.hold_mails.store(false, Ordering::SeqCst);
+    w.until("the file", || giver.asked("file").len() == 1);
+    assert_eq!(mail(&w)["run"], run(2, 10));
+    w.later.store(30, Ordering::SeqCst);
+    giver.hold.store(false, Ordering::SeqCst);
+    quiet_senders(&w);
+    let last = json!({"seconds": 30, "statements": 1});
+    assert_eq!((&mail(&w)["run"], &mail(&w)["last"]), (&Value::Null, &last));
+    let mut w = w;
+    giver.given.lock().unwrap().unready = Some("Sign in to Google again.".into());
+    w.restart();
+    assert_eq!(mail(&w)["last"], last, "kept");
+}
+
+/// How long the last round is said to have taken, once nothing is under way.
+fn took(w: &World) -> Value {
+    quiet_senders(w);
+    mail(w)["last"]["seconds"].clone()
+}
+
+#[test]
+fn the_time_of_a_look_leaves_out_the_pause_after_a_failure() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.given.lock().unwrap().broken_ask = Some("mails");
+    w.act("mail_check", Value::Null);
+    w.until("the failure", || !mail(&w)["trouble"].is_null());
+    giver.given.lock().unwrap().broken_ask = None;
+    w.later.store(1000, Ordering::SeqCst);
+    w.until("tried again", || giver.asked("mails").len() == 3);
+    assert_eq!(took(&w), 0);
+}
+
+#[test]
+fn the_time_of_a_look_leaves_out_while_mail_cannot_give() {
+    let (w, giver) = world();
+    found(&w);
+    giver.given.lock().unwrap().unready = Some("Sign in to Google again.".into());
+    turn(&w, true, "all");
+    w.until("the reason", || !mail(&w)["trouble"].is_null());
+    w.later.store(1000, Ordering::SeqCst);
+    giver.given.lock().unwrap().unready = None;
+    w.until("looked at", || giver.asked("mails").len() == 1);
+    w.until("over", || !mail(&w)["last"].is_null());
+    assert_eq!(took(&w), 0);
+}
+
+#[test]
+fn the_time_of_a_look_leaves_out_while_the_reader_cannot_be_set_up() {
+    let (mut w, giver) = world();
+    let contents: Vec<String> = (0..5)
+        .map(|n| statement("2026-10", &n.to_string()))
+        .collect();
+    for (n, id) in ["a", "b", "c", "d", "e"].into_iter().enumerate() {
+        giver.mail(
+            id,
+            40 - i64::try_from(n).unwrap(),
+            &[("northway.pdf", &contents[n])],
+        );
+    }
+    found(&w);
+    w.reader.broken.store(true, Ordering::SeqCst);
+    w.restart();
+    w.until("the failure", || {
+        w.overview()["reader"]["state"] == "failed"
+    });
+    turn(&w, true, "all");
+    w.until("three to wait", || mail(&w)["senders"][0]["fetched"] == 3);
+    // The step after it, which finds the reader full, is taken at once.
+    thread::sleep(Duration::from_millis(300));
+    w.later.store(1000, Ordering::SeqCst);
+    w.reader.broken.store(false, Ordering::SeqCst);
+    w.act("set_up_again", Value::Null);
+    quiet(&w);
+    assert_eq!(took(&w), 0);
+}
+
+#[test]
+fn a_round_in_which_nothing_could_be_looked_at_is_not_told_as_the_last() {
+    let (w, giver) = world();
+    found(&w);
+    giver.mail("a", 30, &[("northway-nov.pdf", &statement("2026-11", "1"))]);
+    turn(&w, true, "all");
+    quiet(&w);
+    let before = (mail(&w)["last"].clone(), mail(&w)["checked"].clone());
+    assert_eq!(before.0["statements"], 1);
+    giver.given.lock().unwrap().missing = true;
+    w.later.store(600, Ordering::SeqCst);
+    w.act("mail_check", Value::Null);
+    w.until("the failure", || !mail(&w)["trouble"].is_null());
+    w.until("the search after it", || giver.asked("senders").len() == 2);
+    quiet_senders(&w);
+    assert_eq!(
+        (mail(&w)["last"].clone(), mail(&w)["checked"].clone()),
+        before
+    );
+}
+
+#[test]
+fn each_sender_says_the_day_of_the_newest_statement_mail_fetched() {
+    let (w, giver) = world();
+    giver.mail("a", 20, &[("northway-nov.pdf", &statement("2026-11", "1"))]);
+    giver.mail("b", 10, &[("northway-dec.pdf", &statement("2026-12", "2"))]);
+    // Gone from the mailbox: its statement was not fetched.
+    giver.mail("c", 1, &[("northway-x.pdf", &statement("2026-12", "3"))]);
+    giver.given.lock().unwrap().gone.insert("c");
+    found(&w);
+    let latest = || mail(&w)["senders"][0]["latest"].clone();
+    assert_eq!(latest(), "2026-12-02", "the day of the newest mail of all");
+    turn(&w, true, "all");
+    quiet(&w);
+    assert_eq!(latest(), "2026-12-16");
+}
+
+#[test]
+fn the_day_of_the_newest_statement_mail_never_goes_back() {
+    let (w, giver) = world();
+    // Older than the newest the search saw, which was on 2 December.
+    giver.mail(
+        "a",
+        100,
+        &[("northway-sep.pdf", &statement("2026-09", "1"))],
+    );
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    assert_eq!(from_mail(&w), 1);
+    assert_eq!(mail(&w)["senders"][0]["latest"], "2026-12-02");
 }
 
 #[test]

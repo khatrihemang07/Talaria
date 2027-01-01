@@ -192,6 +192,10 @@ _Avoid_: Weakness, missing keyword
 A file from a bank, card company or lender that lists transactions over a period. It counts at once when its figures add up and its accounts are known.
 _Avoid_: Import, export, feed
 
+**Sender**:
+An address Mail found that sends statements, which the user turns on or off. Only a sender that is on has its statements fetched.
+_Avoid_: Source, bank (a bank can have several addresses)
+
 **Bank account**:
 A savings account, card or loan of the user's that statements are about. The screens say account where nothing else could be meant.
 _Avoid_: Account on its own in documents (which means an AI sign-in), wallet

@@ -259,11 +259,25 @@ export type MoneyMail = {
 	allowed: boolean,
 	trouble: string | null,
 	busy: MoneyMailBusy | null,
+	run: MoneyMailRun | null,
+	last: MoneyMailLast | null,
 	checked: string | null,
 	senders: MoneySender[],
 };
 
-export type MoneyMailBusy = "finding" | "fetching";
+export type MoneyMailBusy = "finding" | "fetching" | "newcomers";
+
+export type MoneyMailLast = {
+	seconds: number,
+	statements: number,
+};
+
+export type MoneyMailRun = {
+	at: number,
+	of: number,
+	started: string,
+	seconds: number,
+};
 
 export type MoneyMonth = {
 	month: string,
@@ -468,6 +482,7 @@ export type MoneySender = {
 	from: string | null,
 	to: string | null,
 	subject: string,
+	latest: string | null,
 	withoutFile: number,
 	fetched: number,
 	left: number,
@@ -622,4 +637,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "09d7afb0357b";
+export const CONTRACT = "6d5d4cc4b35e";

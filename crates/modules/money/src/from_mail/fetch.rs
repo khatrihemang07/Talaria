@@ -2,6 +2,8 @@
 //! time. No lock is held while Mail is asked, and what is still to do is in the database, so
 //! that quitting at any moment loses and doubles nothing.
 
+use std::fs::{self, OpenOptions};
+use std::io::Write as _;
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -14,13 +16,13 @@ use talaria_core::{AppError, ErrorCode, Note};
 
 use super::answers::{self, Handed, Mails, Senders};
 use super::kept::{had, keep_mails, keep_newcomers, keep_senders, since};
-use super::queue::{Job, Look, Post};
+use super::queue::{Job, Look, Post, Round, seconds};
 use super::{FROM, OFFER};
 use crate::intake;
 use crate::model::{Sender, State, Wanted};
 use crate::run::{Inner, Run};
 use crate::store::Store;
-use crate::types::{MoneyMailBusy, MoneyReaderState, MoneySenderState};
+use crate::types::{MoneyMailBusy, MoneyMailLast, MoneyReaderState, MoneySenderState};
 
 const EVERY: i64 = 6 * 60 * 60;
 /// A look for new senders starts this long before the last one.
@@ -83,9 +85,64 @@ fn checked(store: &mut Store, run: &Run) -> Result<(), AppError> {
     store.set_meta("mail_checked_at", &(run.setup.clock.now)().to_string())
 }
 
-/// Asks for new senders, where all have been searched for once, and then looks at those that
-/// are on.
+/// Keeps how far the round of looks has come, and how it went once none is left.
+fn tally(run: &Run, inner: &mut Inner) -> Result<(), AppError> {
+    let now = (run.setup.clock.now)();
+    let waiting: Vec<String> = inner.post.waiting_looks().cloned().collect();
+    if !waiting.is_empty() {
+        let round = inner
+            .post
+            .round
+            .get_or_insert_with(|| Round::new(run.now()));
+        round.senders.extend(waiting);
+    } else if !inner.post.jobs.contains(&Job::All)
+        && let Some(round) = inner.post.round.take()
+        // One of which every look failed says nothing, as `checked` then does not either.
+        && round.over
+    {
+        let last = MoneyMailLast {
+            seconds: round.worked(now),
+            statements: round.statements,
+        };
+        log(
+            run,
+            &format!(
+                "checked {} senders in {} s, {} new statements",
+                round.senders.len(),
+                last.seconds,
+                last.statements
+            ),
+        );
+        if let Ok(last) = serde_json::to_string(&last) {
+            inner.store.set_meta("mail_last", &last)?;
+        }
+    }
+    Ok(())
+}
+
+/// The file of step times in the module's folder, and how large it grows before it starts anew,
+/// with the one before kept beside it.
+const STEPS: &str = "mail-steps.log";
+const STEPS_FULL: u64 = 128 * 1024;
+
+/// How long the steps take, for the log. Durations and counts only: never an address, a subject
+/// or a file's name. Kept in a file too: what a Mac app writes to its console is lost.
+fn log(run: &Run, line: &str) {
+    eprintln!("money mail: {line}");
+    let path = run.dir.join(STEPS);
+    if fs::metadata(&path).is_ok_and(|m| m.len() >= STEPS_FULL) {
+        let _ = fs::rename(&path, path.with_extension("log.1"));
+    }
+    // A time that cannot be kept stops nothing.
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{} {line}", run.now());
+    }
+}
+
+/// Looks at the senders that are on and then, where all have been searched for once, for new
+/// ones.
 pub(super) fn look_for_news(inner: &mut Inner) -> Result<(), AppError> {
+    inner.post.add(Job::All);
     if !inner.post.finding() && inner.store.meta("mail_found")?.is_some() {
         // Data from before new senders were looked for, or whose searches were all partial.
         if inner.store.meta(SOUGHT)?.is_none()
@@ -96,7 +153,6 @@ pub(super) fn look_for_news(inner: &mut Inner) -> Result<(), AppError> {
         }
         inner.post.add(Job::Newcomers);
     }
-    inner.post.add(Job::All);
     Ok(())
 }
 
@@ -122,6 +178,7 @@ fn next(run: &Run, inner: &mut Inner, allowed: bool) -> Result<Option<Job>, AppE
         look_for_news(inner)?;
     }
     inner.post.begun = true;
+    tally(run, inner)?;
     if now < inner.post.paused_until {
         return Ok(None);
     }
@@ -183,12 +240,14 @@ impl Run {
         if job.is_some() || looked_around.is_none_or(|at| at.elapsed() >= LOOK_AROUND) {
             *looked_around = Some(Instant::now());
             let unready = offers.unavailable(FROM, OFFER);
+            let now = (self.setup.clock.now)();
             let (ready, changed) = self
                 .with(|inner| {
                     let changed = inner.post.unready != unready;
                     inner.post.unready.clone_from(&unready);
                     if unready.is_some() {
                         inner.post.busy = None;
+                        inner.post.stall(now);
                     }
                     Ok((unready.is_none(), changed))
                 })
@@ -227,9 +286,9 @@ impl Run {
                 }
             }
             for address in on {
-                inner.post.look(address);
+                inner.post.look_again(address);
             }
-            Ok(())
+            tally(self, inner)
         });
         done.is_ok()
     }
@@ -242,6 +301,13 @@ impl Run {
         limit: Duration,
         wanted: impl Fn(&Inner) -> bool,
     ) -> Option<Result<Value, AppError>> {
+        let step = match input["ask"].as_str() {
+            Some("senders") if input["since"].is_null() => "finding senders",
+            Some("senders") => "searching for new senders",
+            Some("mails") => "listing a sender's mails",
+            _ => "fetching a file",
+        };
+        let began = Instant::now();
         let (sent, answered) = mpsc::channel();
         let asked = self
             .ctx
@@ -254,7 +320,20 @@ impl Run {
         }
         loop {
             match answered.recv_timeout(Duration::from_millis(100)) {
-                Ok(answer) => return Some(answer),
+                Ok(answer) => {
+                    let how = match &answer {
+                        Err(_) => ", failed".into(),
+                        Ok(value) => ["senders", "mails"]
+                            .iter()
+                            .find_map(|k| Some(format!(", {} {k}", value[k].as_array()?.len())))
+                            .unwrap_or_default(),
+                    };
+                    log(
+                        self,
+                        &format!("{step} took {} ms{how}", began.elapsed().as_millis()),
+                    );
+                    return Some(answer);
+                }
                 Err(RecvTimeoutError::Disconnected) => return None,
                 Err(RecvTimeoutError::Timeout) => {
                     let still = !self.stopped.load(Ordering::Relaxed)
@@ -266,6 +345,25 @@ impl Run {
                 }
             }
         }
+    }
+
+    /// Asks for senders, and keeps since when, to say how long it has gone on.
+    fn search(
+        &self,
+        input: Value,
+        wanted: impl Fn(&Inner) -> bool,
+    ) -> Option<Result<Value, AppError>> {
+        let began = (self.now(), (self.setup.clock.now)());
+        let _ = self.with(|inner| {
+            inner.post.search = Some(began);
+            Ok(())
+        });
+        let answer = self.ask(input, SEARCH_LIMIT, wanted);
+        let _ = self.with(|inner| {
+            inner.post.search = None;
+            Ok(())
+        });
+        answer
     }
 
     /// The answer as what it should be. A fault of Mail as a whole pauses, longer each time;
@@ -319,6 +417,7 @@ impl Run {
             }
             post.failed = Some(error.message.clone());
             post.busy = None;
+            post.stall(now);
             // A list that cannot be had at all is left for the next look, and so is the search
             // for new senders, which would else keep that look from coming.
             if *job == Job::Newcomers || (its_own && mail.is_none()) {
@@ -345,7 +444,24 @@ impl Run {
 
     /// Takes the job off once it is done.
     fn over(&self, inner: &mut Inner, job: &Job) -> Result<(), AppError> {
+        if let Job::Look(look) = job
+            && let Some(began) = look.began
+        {
+            let sender = inner.store.data.senders.get(&look.address);
+            log(
+                self,
+                &format!(
+                    "a sender's look took {} s, {} new statements",
+                    seconds(began, (self.setup.clock.now)()),
+                    sender.map_or(0, |s| s.brought)
+                ),
+            );
+        }
+        if let Some(round) = &mut inner.post.round {
+            round.over = true;
+        }
         inner.post.done(job);
+        tally(self, inner)?;
         if inner.post.jobs.is_empty() {
             inner.post.busy = None;
         }
@@ -355,7 +471,7 @@ impl Run {
     fn find(&self, job: &Job) -> bool {
         self.busy(MoneyMailBusy::Finding);
         let wanted = |inner: &Inner| inner.post.finding();
-        let Some(answer) = self.ask(json!({"ask": "senders"}), SEARCH_LIMIT, wanted) else {
+        let Some(answer) = self.search(json!({"ask": "senders"}), wanted) else {
             return true;
         };
         let Some(found) = self.understood::<Senders>(answer, job, None) else {
@@ -382,9 +498,9 @@ impl Run {
         true
     }
 
-    /// Looks for senders among the latest mails only, and quietly: nothing is under way that
-    /// the user asked for.
+    /// Looks for senders among the latest mails only.
     fn newcomers(&self) -> bool {
+        self.busy(MoneyMailBusy::Newcomers);
         let job = Job::Newcomers;
         let now = (self.setup.clock.now)();
         let since = self.with(|inner| {
@@ -394,9 +510,13 @@ impl Run {
         let Ok(since) = since else {
             return false;
         };
-        let wanted = |inner: &Inner| inner.post.jobs.contains(&Job::Newcomers);
+        let wanted = |inner: &Inner| inner.post.waits_for_newcomers();
         let input = json!({"ask": "senders", "since": since});
-        let Some(answer) = self.ask(input, SEARCH_LIMIT, wanted) else {
+        let Some(answer) = self.search(input, wanted) else {
+            let _ = self.with(|inner| {
+                inner.post.gave_way();
+                Ok(())
+            });
             return true;
         };
         let Some(found) = self.understood::<Senders>(answer, &job, None) else {
@@ -427,6 +547,9 @@ impl Run {
         let address = look.address.as_str();
         let now = (self.setup.clock.now)();
         let next = self.with(|inner| {
+            inner.post.change(&job, |look| {
+                look.began.get_or_insert(now);
+            });
             let data = &inner.store.data;
             let sender = data.senders.get(address);
             let Some(sender) = sender.filter(|s| s.state == MoneySenderState::On) else {
@@ -442,6 +565,7 @@ impl Run {
                 let mut skip: Vec<&String> =
                     looked.map(|l| l.0).chain(wanted.map(|w| &w.id)).collect();
                 skip.sort();
+                inner.post.work(now);
                 return Ok(Next::List(json!({"ask": "mails", "senders": [address],
                     "since": since(sender, now), "skip": skip})));
             }
@@ -458,7 +582,8 @@ impl Run {
                 return Ok(Next::Done);
             };
             // Nothing is being taken from the queue: it does not say that it goes on.
-            if inner.reader.state == MoneyReaderState::Failed {
+            let failed = inner.reader.state == MoneyReaderState::Failed;
+            if failed {
                 inner.post.busy = None;
             }
             let waiting = data
@@ -466,6 +591,11 @@ impl Run {
                 .values()
                 .filter(|s| s.state == State::Waiting && !inner.stuck.contains_key(&s.id))
                 .count();
+            if failed && waiting >= FEW {
+                inner.post.stall(now);
+            } else {
+                inner.post.work(now);
+            }
             Ok(if waiting < FEW {
                 Next::File(mail.clone())
             } else {
@@ -568,13 +698,26 @@ impl Run {
             if inner.waiting().next().is_none() && inner.reading.is_none() {
                 inner.done = 0;
             }
-            inner.store.atomic(|store| {
-                let new = match &staged {
-                    Some(whole) => intake::keep_fetched(self, store, name, whole)?,
-                    None => false,
-                };
-                had(store, address, &mail.id, new)
-            })
+            inner
+                .store
+                .atomic(|store| {
+                    let new = match &staged {
+                        Some(whole) => intake::keep_fetched(self, store, name, whole)?,
+                        None => false,
+                    };
+                    let day = staged.as_ref().and_then(|_| {
+                        (self.setup.clock.local)(mail.at)
+                            .get(..10)
+                            .map(String::from)
+                    });
+                    had(store, address, &mail.id, new, day)?;
+                    Ok(new)
+                })
+                .map(|new| {
+                    if let Some(round) = inner.post.round.as_mut().filter(|_| new) {
+                        round.statements = round.statements.saturating_add(1);
+                    }
+                })
         });
         self.wake();
         self.ctx.changed();

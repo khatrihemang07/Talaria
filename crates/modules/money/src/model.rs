@@ -219,6 +219,9 @@ pub(crate) struct Sender {
     /// Found by a later look for new senders, not by the search for all of them.
     #[serde(default)]
     pub arrived: bool,
+    /// The day of the newest mail whose statement file was fetched.
+    #[serde(default)]
+    pub latest: Option<String>,
 }
 record!(Sender, "sender", address);
 
