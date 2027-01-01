@@ -800,7 +800,8 @@ pub(crate) struct MoneyMail {
     pub trouble: Option<String>,
     /// Looking for senders, or fetching.
     pub busy: Option<MoneyMailBusy>,
-    /// How far the senders that are on have been looked at, while they are.
+    /// How far the senders that are on have been looked at, while they are; or for how long
+    /// senders have been searched for.
     pub run: Option<MoneyMailRun>,
     /// How the last finished round of looking at them went.
     pub last: Option<MoneyMailLast>,
@@ -814,12 +815,12 @@ pub(crate) struct MoneyMail {
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyMailRun {
-    /// Which sender is being looked at, from 1.
+    /// Which sender is being looked at, from 1. This and `of` are 0 for a search.
     pub at: u32,
     pub of: u32,
-    /// When the round started, as `checked` is written.
+    /// When it started, as `checked` is written.
     pub started: String,
-    /// How long it has gone on.
+    /// How long it has gone on. A round's leaves out what it stood still.
     pub seconds: u32,
 }
 

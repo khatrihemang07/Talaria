@@ -96,6 +96,8 @@ pub(crate) struct Post {
     pub(super) paused_until: i64,
     pub busy: Option<MoneyMailBusy>,
     pub round: Option<Round>,
+    /// When the search for senders that Mail is at was asked for, as said and in seconds.
+    pub(super) search: Option<(String, i64)>,
     /// How often the search for new senders was dropped since one last ended.
     gave_way: u32,
 }
@@ -149,8 +151,22 @@ impl Post {
             .any(|j| matches!(j, Job::Look(l) if l.address == address))
     }
 
-    /// How far the round has come. One looked at again counts as not done.
+    /// What goes on and for how long: a search for senders, or the round of looks.
     pub(super) fn run(&self, now: i64) -> Option<MoneyMailRun> {
+        if self.busy? == MoneyMailBusy::Fetching {
+            return self.round_run(now);
+        }
+        let (started, began) = self.search.as_ref()?;
+        Some(MoneyMailRun {
+            at: 0,
+            of: 0,
+            started: started.clone(),
+            seconds: seconds(*began, now),
+        })
+    }
+
+    /// How far the round has come. One looked at again counts as not done.
+    fn round_run(&self, now: i64) -> Option<MoneyMailRun> {
         let round = self.round.as_ref()?;
         let waiting: BTreeSet<&String> = self.waiting_looks().collect();
         if waiting.is_empty() {

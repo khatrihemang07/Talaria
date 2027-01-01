@@ -1293,7 +1293,9 @@ fn a_search_for_new_senders_gives_way_to_a_look_and_is_made_again() {
     w.until("the search", || giver.asked("senders").len() == 2);
     giver.mail("a", 1, &[("northway-nov.pdf", &statement("2026-11", "1"))]);
     tell(&giver);
-    w.until("the statement, with the search not over", || from_mail(&w) == 1);
+    w.until("the statement, with the search not over", || {
+        from_mail(&w) == 1
+    });
     w.until("asked again", || giver.asked("senders").len() == 3);
     assert_eq!(mail(&w)["busy"], "newcomers");
     giver
@@ -1336,6 +1338,32 @@ fn a_search_for_new_senders_does_not_give_way_for_ever() {
     w.until("it gives way", || giver.asked("senders").len() == 6);
     giver.hold_senders.store(false, Ordering::SeqCst);
     quiet_senders(&w);
+}
+
+#[test]
+fn a_search_for_senders_says_how_long_it_has_gone_on() {
+    let (w, giver) = world();
+    let run = |seconds: u32, started: &str| json!({"at": 0, "of": 0, "started": started, "seconds": seconds});
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    allow(&w, true);
+    w.until("the search", || giver.asked("senders").len() == 1);
+    assert_eq!(mail(&w)["busy"], "finding");
+    assert_eq!(mail(&w)["run"], run(0, "2026-12-26T10:20"));
+    w.later.store(40, Ordering::SeqCst);
+    assert_eq!(mail(&w)["run"], run(40, "2026-12-26T10:20"));
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    quiet_senders(&w);
+    assert_eq!(mail(&w)["run"], Value::Null);
+    // The same of the search for new ones only.
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    tell(&giver);
+    w.until("the next search", || giver.asked("senders").len() == 2);
+    w.later.store(70, Ordering::SeqCst);
+    assert_eq!(mail(&w)["busy"], "newcomers");
+    assert_eq!(mail(&w)["run"], run(30, "2026-12-26T10:20"));
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    quiet_senders(&w);
+    assert_eq!(mail(&w)["run"], Value::Null);
 }
 
 /// Two senders that are on, `CARDS` looked at before `BANK`.
@@ -1540,7 +1568,10 @@ fn a_round_in_which_nothing_could_be_looked_at_is_not_told_as_the_last() {
     w.until("the failure", || !mail(&w)["trouble"].is_null());
     w.until("the search after it", || giver.asked("senders").len() == 2);
     quiet_senders(&w);
-    assert_eq!((mail(&w)["last"].clone(), mail(&w)["checked"].clone()), before);
+    assert_eq!(
+        (mail(&w)["last"].clone(), mail(&w)["checked"].clone()),
+        before
+    );
 }
 
 #[test]
@@ -1563,7 +1594,11 @@ fn each_sender_says_the_day_of_the_newest_statement_mail_fetched() {
 fn the_day_of_the_newest_statement_mail_never_goes_back() {
     let (w, giver) = world();
     // Older than the newest the search saw, which was on 2 December.
-    giver.mail("a", 100, &[("northway-sep.pdf", &statement("2026-09", "1"))]);
+    giver.mail(
+        "a",
+        100,
+        &[("northway-sep.pdf", &statement("2026-09", "1"))],
+    );
     found(&w);
     turn(&w, true, "all");
     quiet(&w);

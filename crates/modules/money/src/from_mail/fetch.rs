@@ -329,6 +329,25 @@ impl Run {
         }
     }
 
+    /// Asks for senders, and keeps since when, to say how long it has gone on.
+    fn search(
+        &self,
+        input: Value,
+        wanted: impl Fn(&Inner) -> bool,
+    ) -> Option<Result<Value, AppError>> {
+        let began = (self.now(), (self.setup.clock.now)());
+        let _ = self.with(|inner| {
+            inner.post.search = Some(began);
+            Ok(())
+        });
+        let answer = self.ask(input, SEARCH_LIMIT, wanted);
+        let _ = self.with(|inner| {
+            inner.post.search = None;
+            Ok(())
+        });
+        answer
+    }
+
     /// The answer as what it should be. A fault of Mail as a whole pauses, longer each time;
     /// one of the single thing asked for does not. Either way the job goes behind the others,
     /// and where it was for a file of `mail`, that counts as a try.
@@ -431,7 +450,7 @@ impl Run {
     fn find(&self, job: &Job) -> bool {
         self.busy(MoneyMailBusy::Finding);
         let wanted = |inner: &Inner| inner.post.finding();
-        let Some(answer) = self.ask(json!({"ask": "senders"}), SEARCH_LIMIT, wanted) else {
+        let Some(answer) = self.search(json!({"ask": "senders"}), wanted) else {
             return true;
         };
         let Some(found) = self.understood::<Senders>(answer, job, None) else {
@@ -472,7 +491,7 @@ impl Run {
         };
         let wanted = |inner: &Inner| inner.post.waits_for_newcomers();
         let input = json!({"ask": "senders", "since": since});
-        let Some(answer) = self.ask(input, SEARCH_LIMIT, wanted) else {
+        let Some(answer) = self.search(input, wanted) else {
             let _ = self.with(|inner| {
                 inner.post.gave_way();
                 Ok(())

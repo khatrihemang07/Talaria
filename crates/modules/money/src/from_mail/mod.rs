@@ -77,10 +77,9 @@ pub(crate) fn mail(run: &Run) -> Result<MoneyMail, AppError> {
             (rank(a), files(b), &a.address).cmp(&(rank(b), files(a), &b.address))
         });
         let post = &inner.post;
-        let fetching = allowed && post.busy == Some(MoneyMailBusy::Fetching);
         let last = inner.store.meta("mail_last")?;
         Ok(MoneyMail {
-            run: post.run((run.setup.clock.now)()).filter(|_| fetching),
+            run: post.run((run.setup.clock.now)()).filter(|_| allowed),
             last: last.and_then(|last| serde_json::from_str(&last).ok()),
             allowed,
             trouble: post
