@@ -80,6 +80,45 @@ describe('a guessed category', () => {
     expect(acts(app)).toEqual([{ id: 'prent', category: 'home' }]);
   });
 
+  const pill = () =>
+    document.activeElement?.matches('button.tx-pill[aria-label^="Category:"]') ?? false;
+
+  it('leaves the keyboard on the category once kept, on a payment and on a payee', async () => {
+    const app = await open({ guesses: { market: 'groceries', rent: 'home' } });
+    const every = await screen.findByRole('region', { name: 'What repeats' });
+    await app.user.click(within(every).getByRole('button', { name: /^Maple Residency/ }));
+    const keep = await screen.findByRole('button', { name: /^Keep .* for Maple Residency$/ });
+    keep.focus();
+    await app.user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('group', { name: "AI's guess" })).toBeNull());
+    await waitFor(() => expect(pill()).toBe(true));
+    cleanup();
+
+    const again = await open();
+    const rows = await list(again);
+    await again.user.click(within(rows).getAllByRole('button', { name: /^Corner Market/ })[0]!);
+    (await screen.findByRole('button', { name: 'Keep Groceries for Corner Market' })).focus();
+    await again.user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('group', { name: "AI's guess" })).toBeNull());
+    await waitFor(() => expect(pill()).toBe(true));
+  });
+
+  it('leaves the keyboard on the category once changed for all payments', async () => {
+    const app = await open();
+    const rows = await list(app);
+    await app.user.click(within(rows).getAllByRole('button', { name: /^Corner Market/ })[0]!);
+    await app.user.click(
+      await screen.findByRole('button', { name: 'Change the category of Corner Market' }),
+    );
+    const picker = await screen.findByRole('dialog', { name: 'Category for Corner Market' });
+    await app.user.click(within(picker).getAllByRole('button', { name: 'Eating out' })[0]!);
+    await app.user.click(
+      await within(picker).findByRole('button', { name: 'All payments to Corner Market' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('group', { name: "AI's guess" })).toBeNull());
+    await waitFor(() => expect(pill()).toBe(true));
+  });
+
   it('of a large payee is confirmed in the sorting window', async () => {
     const app = await open();
     expect((await sortLine()).textContent).toContain('2 guessed by AI');
