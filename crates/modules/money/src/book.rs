@@ -23,6 +23,7 @@ mod bills;
 pub(crate) mod groups;
 mod months;
 mod payments;
+mod running;
 mod series;
 
 use balances::Balances;
@@ -44,7 +45,7 @@ pub(crate) struct Item {
     pub printed: Vec<(u64, String)>,
     pub month: i32,
     pub line: Line,
-    /// What the account held or owed right after it, where a statement printed that.
+    /// What the account held or owed right after it.
     pub balance: Option<MoneyDayBalance>,
     /// Printed in the shape of a reversal, on a savings account.
     pub reversal: bool,
@@ -224,7 +225,8 @@ fn held(data: &Data) -> (Vec<Held>, Vec<Item>) {
     (all, items)
 }
 
-/// The balance printed right after a transaction. Card bills print none for each payment.
+/// The balance printed right after a transaction. Card bills print none for each payment, so
+/// theirs is worked out with the rest.
 fn after(data: &Data, id: u64, kind: MoneyAccountKind) -> Option<MoneyDayBalance> {
     if kind == MoneyAccountKind::Card {
         return None;
@@ -410,10 +412,19 @@ impl Book {
             balances: Balances::default(),
             items,
         };
-        book.balances = Balances::new(data, &book);
+        book.work_out_balances(data);
         book.states = book.month_states();
         book.monthly = monthly::find(&book);
         book
+    }
+
+    /// What was held and owed, and on each transaction the balance after it.
+    fn work_out_balances(&mut self, data: &Data) {
+        let (balances, after) = Balances::new(data, self);
+        self.balances = balances;
+        for item in &mut self.items {
+            item.balance = after.get(&item.id).cloned();
+        }
     }
 
     pub fn item(&self, id: u64) -> Option<&Item> {

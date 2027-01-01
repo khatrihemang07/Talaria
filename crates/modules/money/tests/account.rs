@@ -226,12 +226,12 @@ fn the_lowest_close_of_each_month_newest_first() {
     // November closed at ₹2,67,000 after the bill on the 20th; the 1st was ₹3,00,000.
     assert_eq!(
         lowest[0],
-        json!({"month": "2026-11", "day": "2026-11-20", "amount": 26_700_000})
+        json!({"month": "2026-11", "day": "2026-11-20", "amount": 26_700_000, "estimated": false})
     );
     // June opened with ₹1,00,000 and was lowest once the rent had gone.
     assert_eq!(
         lowest[5],
-        json!({"month": "2026-06", "day": "2026-06-03", "amount": 13_000_000})
+        json!({"month": "2026-06", "day": "2026-06-03", "amount": 13_000_000, "estimated": false})
     );
 }
 

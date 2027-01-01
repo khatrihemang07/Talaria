@@ -1007,8 +1007,7 @@ pub(crate) struct MoneyBalances {
     /// Some of `net` is estimated.
     pub estimated: bool,
     /// `net` less `owed`, and so without loans. None where `net` is, or where no card is listed.
-    #[specta(type = Option<Number>)]
-    pub after_cards: Option<i64>,
+    pub after_cards: Option<MoneyDayBalance>,
     #[specta(type = Number)]
     pub held: i64,
     /// On the cards listed. Not in net.
@@ -1254,6 +1253,8 @@ pub(crate) struct MoneyCourse {
     /// nothing is known, and once its statements stopped more than 60 days before, so that the banks of any day add up to `net`.
     #[specta(type = Vec<Option<Number>>)]
     pub amounts: Vec<Option<i64>>,
+    /// Of each of `amounts`, whether it is estimated. As many as those.
+    pub estimated: Vec<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -1266,12 +1267,11 @@ pub(crate) struct MoneyPoint {
     pub amount: Option<i64>,
     /// An account is unknown, and so not in it: of Net balance, a bank account.
     pub incomplete: bool,
-    /// Some of it is estimated.
+    /// Some of `amount` is estimated. What `after_cards` takes off says so itself.
     pub estimated: bool,
     /// Of Net balance only: the amount less what was owed on cards that day. None elsewhere, and
     /// where no card was known.
-    #[specta(type = Option<Number>)]
-    pub after_cards: Option<i64>,
+    pub after_cards: Option<MoneyDayBalance>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -1416,6 +1416,8 @@ pub(crate) struct MoneyLowest {
     pub day: String,
     #[specta(type = Number)]
     pub amount: i64,
+    /// The amount is estimated.
+    pub estimated: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]

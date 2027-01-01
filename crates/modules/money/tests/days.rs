@@ -175,7 +175,7 @@ fn a_day_of_one_account_shows_its_closing_balance() {
     assert_eq!(balances(&list)[0], balance(920_000, false, false));
     let card = account(&w, "Harbour Card");
     let list = w.list(json!({"account": card, "from": "2026-11-01"}));
-    assert_eq!(balances(&list), [balance(35_000, true, true)]);
+    assert_eq!(balances(&list), [balance(35_000, true, false)]);
     // Hidden where rows may be missing from the day, or of more than one account.
     for input in [
         json!({"account": bank, "direction": "out"}),
@@ -221,7 +221,7 @@ fn a_payment_says_the_balance_printed_after_it() {
         w.query("transaction", json!({ "id": id }))["after"].clone()
     };
     assert_eq!(after("ZORBA"), balance(950_000, false, false));
-    assert_eq!(after("MARLIN"), Value::Null, "a card prints none");
+    assert_eq!(after("MARLIN"), balance(35_000, true, false), "its bill");
     let loan = section(
         "Northway",
         "loan",
@@ -275,8 +275,10 @@ fn payment(w: &World, name: &str) -> Value {
     w.query("transaction", json!({ "id": id }))
 }
 
-fn net(day: &str, amount: i64, incomplete: bool) -> Value {
-    json!({"day": day, "amount": amount, "incomplete": incomplete})
+/// With no card listed that day.
+fn net(day: &str, amount: i64, estimated: bool) -> Value {
+    json!({"day": day, "amount": amount, "incomplete": false,
+        "estimated": estimated, "afterCards": null})
 }
 
 #[test]
@@ -294,7 +296,7 @@ fn a_payment_says_its_accounts_balance_and_the_net_balance_of_its_day() {
         payment(&w, "QUILL")["net"],
         net("2026-11-05", 5_750_000, false)
     );
-    // Northway's statements end before the 25th.
+    // Northway's statements end before the 25th, so its part is estimated.
     assert_eq!(
         payment(&w, "ZORBA")["net"],
         net("2026-11-25", 5_740_000, true)
@@ -353,8 +355,10 @@ fn a_card_payment_has_net_balance_alone_and_none_where_it_is_not_known() {
     let w = accounts();
     let paid = payment(&w, "MARLIN");
     assert_eq!(paid["accountName"], "Harbour Card");
-    assert_eq!(paid["after"], Value::Null);
-    assert_eq!(paid["net"], net("2026-11-05", 950_000, false));
+    assert_eq!(paid["after"], balance(35_000, true, false));
+    let mut expected = net("2026-11-05", 950_000, false);
+    expected["afterCards"] = balance(915_000, false, false);
+    assert_eq!(paid["net"], expected);
     // Before any bank statement, nothing is known.
     let card = section(
         "Harbour Card",

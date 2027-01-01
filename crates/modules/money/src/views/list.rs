@@ -446,7 +446,12 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
             }),
             cards_paid: cards_paid(&book, item),
             after: item.balance.clone(),
-            after_with: Vec::new(),
+            after_with: book
+                .balances
+                .shared_after(item.id)
+                .iter()
+                .map(|&card| book.account_name(card))
+                .collect(),
             told: MoneyTold::Statement,
             net: days(&item.date).and_then(|day| net(&book, day)),
             transfer,

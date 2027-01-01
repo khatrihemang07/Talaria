@@ -30,6 +30,14 @@ impl Spans {
         }
     }
 
+    pub fn first(&self) -> Option<i64> {
+        self.0.first().map(|s| s.0)
+    }
+
+    pub fn last(&self) -> Option<i64> {
+        self.0.last().map(|s| s.1)
+    }
+
     /// The last day up to `day` that is covered. None before the first.
     pub fn known(&self, day: i64) -> Option<i64> {
         let span = self.0.iter().rev().find(|s| s.0 <= day)?;
@@ -139,28 +147,51 @@ impl Series {
             (!forced, to, rows, file)
         };
         let mut running = opening;
-        let mut worked_out = forced || printed_opening.is_none();
+        let from_opening = forced || printed_opening.is_none();
         if first_row != Some(from) {
-            self.put(from, running, worked_out, rank(from));
+            self.put(from, running, from_opening, rank(from));
         }
+        // Whether a printed amount stands behind, and the days since that none has borne out.
+        let mut anchored = printed_opening.is_some();
+        let mut open = Vec::new();
         for (date, day) in &by_day {
             running = running.saturating_add(day.net);
-            if day.printed.iter().any(|p| p.0 == running) {
-                worked_out = forced;
-            } else if let Some(close) = day.close().filter(|_| !day.unprinted) {
+            let met = day.printed.iter().any(|p| p.0 == running);
+            let close = day.close().filter(|_| !met && !day.unprinted);
+            if let Some(close) = close {
                 running = close;
-                worked_out = forced;
-            } else {
-                worked_out = true;
+                open.clear();
             }
+            let worked_out = if met || close.is_some() {
+                if anchored {
+                    self.bear_out(&mut open, forced, rank);
+                }
+                open.clear();
+                anchored = true;
+                forced
+            } else {
+                open.push((*date, running));
+                true
+            };
             self.put(*date, running, worked_out, rank(*date));
         }
         if let Some(closing) = closing {
+            if anchored && closing == running {
+                self.bear_out(&mut open, forced, rank);
+            }
             self.put(to, closing, forced, rank(to));
         }
         self.spans.add(from, to);
         if self.first.is_none_or(|f| from < f.0) {
             self.first = Some((from, opening));
+        }
+    }
+
+    /// Days that the transactions lead to from one printed amount to the next are as good as
+    /// printed.
+    fn bear_out(&mut self, days: &mut Vec<(i64, i64)>, forced: bool, rank: impl Fn(i64) -> Rank) {
+        for (date, amount) in days.drain(..) {
+            self.put(date, amount, forced, rank(date));
         }
     }
 
@@ -182,8 +213,8 @@ impl Series {
         Some((known, *close.1))
     }
 
-    /// Whether nothing was there before the first statement.
-    pub fn opened_empty(&self) -> bool {
-        self.first.is_some_and(|f| f.1 == 0)
+    /// The first day covered, and what it opened with.
+    pub fn opening(&self) -> Option<(i64, i64)> {
+        self.first
     }
 }
