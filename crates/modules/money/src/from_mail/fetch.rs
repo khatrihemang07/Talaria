@@ -2,7 +2,6 @@
 //! time. No lock is held while Mail is asked, and what is still to do is in the database, so
 //! that quitting at any moment loses and doubles nothing.
 
-use std::collections::BTreeSet;
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -89,18 +88,18 @@ fn tally(run: &Run, inner: &mut Inner) -> Result<(), AppError> {
     let now = (run.setup.clock.now)();
     let waiting: Vec<String> = inner.post.waiting_looks().cloned().collect();
     if !waiting.is_empty() {
-        let round = inner.post.round.get_or_insert_with(|| Round {
-            started: run.now(),
-            at: now,
-            senders: BTreeSet::new(),
-            statements: 0,
-        });
+        let round = inner
+            .post
+            .round
+            .get_or_insert_with(|| Round::new(run.now()));
         round.senders.extend(waiting);
     } else if !inner.post.jobs.contains(&Job::All)
         && let Some(round) = inner.post.round.take()
+        // One of which every look failed says nothing, as `checked` then does not either.
+        && round.over
     {
         let last = MoneyMailLast {
-            seconds: seconds(round.at, now),
+            seconds: round.worked(now),
             statements: round.statements,
         };
         log(&format!(
@@ -223,12 +222,14 @@ impl Run {
         if job.is_some() || looked_around.is_none_or(|at| at.elapsed() >= LOOK_AROUND) {
             *looked_around = Some(Instant::now());
             let unready = offers.unavailable(FROM, OFFER);
+            let now = (self.setup.clock.now)();
             let (ready, changed) = self
                 .with(|inner| {
                     let changed = inner.post.unready != unready;
                     inner.post.unready.clone_from(&unready);
                     if unready.is_some() {
                         inner.post.busy = None;
+                        inner.post.stall(now);
                     }
                     Ok((unready.is_none(), changed))
                 })
@@ -379,6 +380,7 @@ impl Run {
             }
             post.failed = Some(error.message.clone());
             post.busy = None;
+            post.stall(now);
             // A list that cannot be had at all is left for the next look, and so is the search
             // for new senders, which would else keep that look from coming.
             if *job == Job::Newcomers || (its_own && mail.is_none()) {
@@ -414,6 +416,9 @@ impl Run {
                 seconds(began, (self.setup.clock.now)()),
                 sender.map_or(0, |s| s.brought)
             ));
+        }
+        if let Some(round) = &mut inner.post.round {
+            round.over = true;
         }
         inner.post.done(job);
         tally(self, inner)?;
@@ -520,6 +525,7 @@ impl Run {
                 let mut skip: Vec<&String> =
                     looked.map(|l| l.0).chain(wanted.map(|w| &w.id)).collect();
                 skip.sort();
+                inner.post.work(now);
                 return Ok(Next::List(json!({"ask": "mails", "senders": [address],
                     "since": since(sender, now), "skip": skip})));
             }
@@ -536,7 +542,8 @@ impl Run {
                 return Ok(Next::Done);
             };
             // Nothing is being taken from the queue: it does not say that it goes on.
-            if inner.reader.state == MoneyReaderState::Failed {
+            let failed = inner.reader.state == MoneyReaderState::Failed;
+            if failed {
                 inner.post.busy = None;
             }
             let waiting = data
@@ -544,6 +551,11 @@ impl Run {
                 .values()
                 .filter(|s| s.state == State::Waiting && !inner.stuck.contains_key(&s.id))
                 .count();
+            if failed && waiting >= FEW {
+                inner.post.stall(now);
+            } else {
+                inner.post.work(now);
+            }
             Ok(if waiting < FEW {
                 Next::File(mail.clone())
             } else {

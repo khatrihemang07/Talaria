@@ -45,10 +45,32 @@ pub(crate) struct Look {
 /// The looks at senders from the first that waits until none does.
 pub(crate) struct Round {
     pub started: String,
-    /// The same in seconds.
-    pub at: i64,
     pub senders: BTreeSet<String>,
     pub statements: u32,
+    /// A look of it ended other than by a failure.
+    pub over: bool,
+    /// The seconds spent at it, and from when it has gone on since: nothing while it stands
+    /// still, for a pause, Mail or the reader.
+    spent: u32,
+    since: Option<i64>,
+}
+
+impl Round {
+    pub fn new(started: String) -> Round {
+        Round {
+            started,
+            senders: BTreeSet::new(),
+            statements: 0,
+            over: false,
+            spent: 0,
+            since: None,
+        }
+    }
+
+    pub fn worked(&self, now: i64) -> u32 {
+        let since = self.since.map_or(0, |since| seconds(since, now));
+        self.spent.saturating_add(since)
+    }
 }
 
 impl Job {
@@ -146,8 +168,23 @@ impl Post {
             at: count(all.len() - waiting.len() + 1),
             of: count(all.len()),
             started: round.started.clone(),
-            seconds: seconds(round.at, now),
+            seconds: round.worked(now),
         })
+    }
+
+    /// The round goes on from now.
+    pub(super) fn work(&mut self, now: i64) {
+        if let Some(round) = &mut self.round {
+            round.since.get_or_insert(now);
+        }
+    }
+
+    /// The round stands still from now.
+    pub(super) fn stall(&mut self, now: i64) {
+        if let Some(round) = &mut self.round {
+            round.spent = round.worked(now);
+            round.since = None;
+        }
     }
 
     /// Whose looks wait or run.

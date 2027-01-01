@@ -47,6 +47,8 @@ struct Given {
     stubborn: BTreeSet<&'static str>,
     /// Only asks of this sort fail.
     broken_ask: Option<&'static str>,
+    /// Asks for mails find nothing of what was asked about.
+    missing: bool,
     /// Mails that can never be offered: named as passed over.
     never: BTreeSet<&'static str>,
     /// Not every sender could be looked for.
@@ -113,6 +115,9 @@ impl Giver {
             .unwrap_or_default();
         Ok(match input["ask"].as_str() {
             Some("senders") => json!({ "senders": given.senders, "partial": given.partial }),
+            Some("mails") if given.missing => {
+                return Err(AppError::not_found("That sender is not in Mail."));
+            }
             Some("mails") => {
                 let since = input["since"].as_i64().unwrap_or_default();
                 let skip: Vec<String> =
@@ -1453,6 +1458,88 @@ fn it_says_which_sender_is_looked_at_and_how_the_last_look_went() {
     giver.given.lock().unwrap().unready = Some("Sign in to Google again.".into());
     w.restart();
     assert_eq!(mail(&w)["last"], last, "kept");
+}
+
+/// How long the last round is said to have taken, once nothing is under way.
+fn took(w: &World) -> Value {
+    quiet_senders(w);
+    mail(w)["last"]["seconds"].clone()
+}
+
+#[test]
+fn the_time_of_a_look_leaves_out_the_pause_after_a_failure() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.given.lock().unwrap().broken_ask = Some("mails");
+    w.act("mail_check", Value::Null);
+    w.until("the failure", || !mail(&w)["trouble"].is_null());
+    giver.given.lock().unwrap().broken_ask = None;
+    w.later.store(1000, Ordering::SeqCst);
+    w.until("tried again", || giver.asked("mails").len() == 3);
+    assert_eq!(took(&w), 0);
+}
+
+#[test]
+fn the_time_of_a_look_leaves_out_while_mail_cannot_give() {
+    let (w, giver) = world();
+    found(&w);
+    giver.given.lock().unwrap().unready = Some("Sign in to Google again.".into());
+    turn(&w, true, "all");
+    w.until("the reason", || !mail(&w)["trouble"].is_null());
+    w.later.store(1000, Ordering::SeqCst);
+    giver.given.lock().unwrap().unready = None;
+    w.until("looked at", || giver.asked("mails").len() == 1);
+    w.until("over", || !mail(&w)["last"].is_null());
+    assert_eq!(took(&w), 0);
+}
+
+#[test]
+fn the_time_of_a_look_leaves_out_while_the_reader_cannot_be_set_up() {
+    let (mut w, giver) = world();
+    let contents: Vec<String> = (0..5)
+        .map(|n| statement("2026-10", &n.to_string()))
+        .collect();
+    for (n, id) in ["a", "b", "c", "d", "e"].into_iter().enumerate() {
+        giver.mail(
+            id,
+            40 - i64::try_from(n).unwrap(),
+            &[("northway.pdf", &contents[n])],
+        );
+    }
+    found(&w);
+    w.reader.broken.store(true, Ordering::SeqCst);
+    w.restart();
+    w.until("the failure", || {
+        w.overview()["reader"]["state"] == "failed"
+    });
+    turn(&w, true, "all");
+    w.until("three to wait", || giver.asked("file").len() == 3);
+    w.until("not busy", || mail(&w)["busy"].is_null());
+    w.later.store(1000, Ordering::SeqCst);
+    w.reader.broken.store(false, Ordering::SeqCst);
+    w.act("set_up_again", Value::Null);
+    quiet(&w);
+    assert_eq!(took(&w), 0);
+}
+
+#[test]
+fn a_round_in_which_nothing_could_be_looked_at_is_not_told_as_the_last() {
+    let (w, giver) = world();
+    found(&w);
+    giver.mail("a", 30, &[("northway-nov.pdf", &statement("2026-11", "1"))]);
+    turn(&w, true, "all");
+    quiet(&w);
+    let before = (mail(&w)["last"].clone(), mail(&w)["checked"].clone());
+    assert_eq!(before.0["statements"], 1);
+    giver.given.lock().unwrap().missing = true;
+    w.later.store(600, Ordering::SeqCst);
+    w.act("mail_check", Value::Null);
+    w.until("the failure", || !mail(&w)["trouble"].is_null());
+    w.until("the search after it", || giver.asked("senders").len() == 2);
+    quiet_senders(&w);
+    assert_eq!((mail(&w)["last"].clone(), mail(&w)["checked"].clone()), before);
 }
 
 #[test]
