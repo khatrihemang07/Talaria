@@ -3,7 +3,7 @@
   the search for more. While it is off there is only the switch.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import Switch from '../../lib/design/Switch.svelte';
   import Row from '../../settings/Row.svelte';
@@ -17,6 +17,7 @@
   import { reading } from './reading.svelte';
   import { see } from './seen.svelte';
   import Sender from './Sender.svelte';
+  import SenderWindow from './SenderWindow.svelte';
   import type { MoneyMail, MoneySender } from './types';
 
   let { host }: { host: ScreenHost } = $props();
@@ -62,6 +63,66 @@
     untrack(() => see(count));
   });
 
+  const rowOf = (address: string) =>
+    [...document.querySelectorAll<HTMLElement>('.tx-sender')].find(
+      (row) => row.dataset.address === address,
+    );
+
+  /** A sender just decided, whose row moves to another group once the answer is here. */
+  let wanted: { address: string; on: boolean; keyboard: boolean } | null = null;
+  /** The sender its window showed last. */
+  let viewed: string | null = null;
+
+  async function deciding(
+    address: string,
+    on: boolean,
+    keyboard: boolean,
+    send: () => Promise<boolean>,
+  ) {
+    viewed = null;
+    const mine = { address, on, keyboard };
+    wanted = mine;
+    if (!(await send()) && wanted === mine) wanted = null;
+  }
+
+  /** The keyboard goes with the row, unless it has since gone elsewhere. */
+  function follow({ address, keyboard }: { address: string; keyboard: boolean }) {
+    const at = document.activeElement;
+    if (at && at !== document.body && !at.matches('.dialog, .tx-sender *')) return;
+    const row = rowOf(address);
+    const fold = row?.closest('details');
+    if (fold && !fold.open) {
+      // A press of the mouse unfolds nothing.
+      if (!keyboard) return fold.querySelector('summary')?.focus({ preventScroll: true });
+      fold.open = true;
+    }
+    row?.querySelector<HTMLElement>('[role="switch"]')?.focus({ preventScroll: !keyboard });
+  }
+  $effect(() => {
+    const now = senders;
+    const moved = wanted;
+    if (!moved) return;
+    const sender = now.find((s) => s.address === moved.address);
+    if (!sender || (sender.state === 'on') !== moved.on) return;
+    wanted = null;
+    follow(moved);
+  });
+
+  // Closed after stepping, the window leaves the keyboard on the row of the sender it showed.
+  const windowed = $derived(
+    app.layers.some((l) => l.kind === 'panel' && l.spec.component === SenderWindow),
+  );
+  $effect(() => {
+    if (windowed || !viewed) return;
+    const row = rowOf(viewed);
+    viewed = null;
+    // After the dialog has given it back to what opened it.
+    void tick().then(() => row?.querySelector<HTMLElement>('.tx-open')?.focus());
+  });
+  const shown = (address: string) => {
+    viewed = address;
+  };
+
   const allow = (value: boolean) =>
     app.attempt(async () => {
       await app.client.call('module_setting_set', { id: 'money', key: MAIL_SETTING, value });
@@ -72,7 +133,7 @@
 {#snippet rows(list: MoneySender[])}
   {@const group = list.map((s) => s.address)}
   {#each list as sender (sender.address)}
-    <Sender {sender} {group} {host} />
+    <Sender {sender} {group} {host} {deciding} {shown} />
   {/each}
 {/snippet}
 
@@ -123,7 +184,8 @@
       {/if}
       <!-- While Mail cannot give, nothing can be checked or searched for. -->
       {#if approved.length && !why}
-        <button type="button" class="btn primary" disabled={host.off || checking} onclick={() => host.act('mail_check', null)}>Check now</button>
+        <!-- Under way it only says it is off: a button that is off drops the keyboard. -->
+        <button type="button" class="btn primary" disabled={host.off} aria-disabled={checking || undefined} onclick={() => checking || host.act('mail_check', null)}>Check now</button>
         <p class="sub">Checks your approved senders for new statements. The more that is new, the longer it takes.</p>
       {/if}
     </div>
@@ -152,7 +214,7 @@
           <b>Find new senders</b>
           <small>Searches all your mail. Takes a few minutes. Fetches no statements.</small>
         </div>
-        <button type="button" class="btn" aria-label="Find new senders" disabled={host.off || !!why || !!mail.busy} onclick={() => host.act('mail_find', null)}>Search</button>
+        <button type="button" class="btn" aria-label="Find new senders" disabled={host.off || !!why} aria-disabled={!!mail.busy || undefined} onclick={() => mail.busy || host.act('mail_find', null)}>Search</button>
       </div>
     </div>
   {/if}

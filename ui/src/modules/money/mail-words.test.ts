@@ -37,6 +37,11 @@ describe('what is under way', () => {
     expect(runSaid(with_({ busy: 'fetching', run: null }))).toBe('Looking for new statements');
   });
 
+  it('names no sender where there is none to count', () => {
+    const none = { ...run, at: 0, of: 0 };
+    expect(runSaid(with_({ busy: 'fetching', run: none }))).toBe('Looking for new statements');
+  });
+
   it('says a search for senders, alone or after a check', () => {
     const searching = 'Searching your mail for new senders';
     expect(runSaid(with_({ busy: 'finding' }))).toBe(searching);

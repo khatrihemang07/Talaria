@@ -16,32 +16,47 @@
     sender,
     group,
     host,
+    deciding,
+    shown,
   }: {
     sender: MoneySender;
     /** The addresses of its group, for stepping through them in the window. */
     group: string[];
     host: ScreenHost;
+    /** Sends a decision, and keeps the keyboard with the row it moves. */
+    deciding: (
+      address: string,
+      on: boolean,
+      keyboard: boolean,
+      send: () => Promise<boolean>,
+    ) => void;
+    /** Which sender the window shows. */
+    shown: (address: string) => void;
   } = $props();
   const on = $derived(sender.state === 'on');
 
+  /** A press from the keyboard counts no clicks. */
+  let keyboard = false;
   const decide = (use: boolean, back: MoneyBack) =>
-    host.act('mail_sender', { address: sender.address, on: use, back });
+    deciding(sender.address, use, keyboard, () =>
+      host.act('mail_sender', { address: sender.address, on: use, back }),
+    );
 
   function toggle(use: boolean, anchor: HTMLElement | null) {
-    if (!use) return void decide(false, sender.back);
+    if (!use) return decide(false, sender.back);
     const title = 'How far back?';
     const choose = (b: string) => decide(true, b as MoneyBack);
     const props = { title, options: BACK, value: '', choose };
     host.panel({ kind: 'menu', label: title, component: Choices, props }, anchor);
   }
   function open() {
-    const props = { address: sender.address, group };
+    const props = { address: sender.address, group, deciding, shown };
     host.panel({ kind: 'modal', label: sender.address, component: SenderWindow, props });
   }
   let row = $state<HTMLElement>();
 </script>
 
-<div class="set tx-sender" bind:this={row}>
+<div class="set tx-sender" data-address={sender.address} bind:this={row} onclickcapture={(e) => (keyboard = e.detail === 0)}>
   <button type="button" class="tx-open" aria-haspopup="dialog" onclick={open}>
     <span class="l">
       <b class="tx-break">{#each sender.address.split(/(?<=[@.])/) as part, i (i)}{#if i}<wbr />{/if}{part}{/each}</b>

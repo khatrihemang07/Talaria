@@ -1811,6 +1811,17 @@ body.is-phone .group > .tx-mend {
 body.is-phone .tx-mailstate {
   padding: 12px 0;
 }
+body.is-phone .tx-mailstate > .btn {
+  margin-left: 14px;
+  min-height: 44px;
+}
+/* Off while a run goes on, yet still holding the keyboard. */
+.btn[aria-disabled="true"],
+.btn.primary[aria-disabled="true"] {
+  background: var(--chip);
+  color: var(--text2);
+  cursor: default;
+}
 .tx-time {
   font-variant-numeric: tabular-nums;
 }

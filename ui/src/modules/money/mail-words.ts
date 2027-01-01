@@ -15,7 +15,7 @@ export function fetching(mail: MoneyMail): string {
 /** A search for new senders says so, alone (`newcomers`) or not. */
 export function runSaid(mail: MoneyMail): string {
   if (mail.busy !== 'fetching') return 'Searching your mail for new senders';
-  return mail.run ? `Checking sender ${mail.run.at} of ${mail.run.of}` : fetching(mail);
+  return mail.run?.of ? `Checking sender ${mail.run.at} of ${mail.run.of}` : fetching(mail);
 }
 
 /** `41 s`, or `2 min 30 s`. */

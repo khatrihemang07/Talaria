@@ -3,6 +3,7 @@
   import { tick } from 'svelte';
   import Dialog from './Dialog.svelte';
   import { screenHost } from './screen-host';
+  import type { Pager } from './sheet';
   import { type Layer, useApp } from './store.svelte';
   import Toasts from './Toasts.svelte';
 
@@ -10,10 +11,14 @@
   const app = useApp();
   const spec = $derived(layer.spec);
   const menu = $derived(spec.kind === 'menu');
+  let pager = $state.raw<Pager>();
   // Set on the host itself: a spread would read the getters once and lose what changes.
   const host = $derived(
     Object.assign(screenHost(app, layer.module), {
       close: () => app.close(layer),
+      pages: (next: Pager | undefined) => {
+        pager = next;
+      },
       // What Back does inside this dialog, not on the screen under it.
       backStep: (step: (() => boolean) | null) => {
         layer.stepBack = step ?? undefined;
@@ -42,7 +47,7 @@
   });
 </script>
 
-<Dialog {layer} kind={menu ? 'menu pop' : spec.kind === 'drawer' ? 'drawer' : `modal appdialog${spec.kind === 'wide' ? ' wide' : ''}`} label={spec.label} clear={menu && app.mode !== 'phone'} style={at} initial="[data-first]" bind:element>
+<Dialog {layer} kind={menu ? 'menu pop' : spec.kind === 'drawer' ? 'drawer' : `modal appdialog${spec.kind === 'wide' ? ' wide' : ''}`} label={spec.label} clear={menu && app.mode !== 'phone'} style={at} initial="[data-first]" {pager} bind:element>
   {@const Body = spec.component}
   <Body {...spec.props} {host} />
   {#if app.toastSheet === 'panel' && app.top?.id === layer.id}<Toasts inline />{/if}
