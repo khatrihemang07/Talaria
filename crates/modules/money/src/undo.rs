@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 use talaria_core::{AppError, Change};
 
+use crate::book::groups;
 use crate::count;
 use crate::from_mail;
 use crate::ids::Key;
@@ -201,6 +202,11 @@ fn revert_things(
                     ));
                 }
                 store.set_choice(key, before.as_deref())?;
+                if let Some(Key::Group(id)) = Key::read(key)
+                    && group_name_taken(store, id)
+                {
+                    return Err(refuse("Something else has that name now. Rename it first."));
+                }
             }
             Thing::Category { id, before } => {
                 if before.is_none() && store.data.choices.values().any(|v| v == id) {
@@ -235,6 +241,14 @@ fn revert_things(
         store.set_meta(&thing.name(), last.as_deref().unwrap_or(""))?;
     }
     Ok(())
+}
+
+/// Whether the name a group now has is another's.
+fn group_name_taken(store: &Store, id: &str) -> bool {
+    let all = groups::find(&store.data, store.data.accounts.keys().copied());
+    all.iter().filter(|g| g.id == id).any(|g| {
+        count::account_named(store, &g.name, None) || count::group_named(store, &g.name, Some(id))
+    })
 }
 
 /// Puts a sender back as it was before it was turned on or off.

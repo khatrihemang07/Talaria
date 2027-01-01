@@ -16,7 +16,7 @@ impl Book {
     }
 
     /// The accounts a month cannot be open without, if their statements have begun by then.
-    fn holding(&self, last: i64) -> Vec<&Account> {
+    pub fn holding(&self, last: i64) -> Vec<&Account> {
         let newest = self
             .accounts
             .iter()
@@ -88,29 +88,10 @@ impl Book {
             .collect()
     }
 
-    /// The months an average is made of: up to six open ones before, from three on.
-    pub fn usual_months(&self, month: i32) -> Option<Vec<i32>> {
-        if self.state(month) != MoneyMonthState::Open {
-            return None;
-        }
-        let mut before: Vec<i32> = self
-            .open_months()
-            .into_iter()
-            .filter(|m| *m < month)
-            .collect();
-        before.drain(..before.len().saturating_sub(6));
-        (before.len() >= 3).then_some(before)
-    }
-
     pub fn average(months: &[i32], of: impl Fn(i32) -> i64) -> i64 {
         let n = i64::try_from(months.len()).unwrap_or(1).max(1);
         let sum = total(months.iter().map(|m| of(*m)));
         sum.saturating_add(sum.signum() * n / 2) / n
-    }
-
-    pub fn usual(&self, month: i32) -> Option<i64> {
-        let months = self.usual_months(month)?;
-        Some(Self::average(&months, |m| self.spent(m)))
     }
 
     /// Which cards of an open month ending on `last` are behind. Cards that share a bill are

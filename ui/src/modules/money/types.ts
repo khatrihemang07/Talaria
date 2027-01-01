@@ -60,11 +60,12 @@ export type MoneyAnalysis = {
 	earlier: MoneySpan | null,
 	later: MoneySpan | null,
 	compared: MoneySpan | null,
+	comparedTo: string | null,
 	pace: MoneyPace | null,
 	cover: string | null,
 	months: MoneyFlow[],
 	total: MoneyFlow,
-	before: MoneyFlow | null,
+	change: MoneyChange | null,
 	choices: MoneyChoice[],
 	balance: MoneyPoint[],
 	net: MoneyPoint[],
@@ -166,6 +167,12 @@ export type MoneyCategoryUse = {
 	category: MoneyCategory,
 	payees: number,
 	transactions: number,
+};
+
+export type MoneyChange = {
+	moneyIn: number,
+	spent: number,
+	left: number,
 };
 
 export type MoneyCheck = {
@@ -705,4 +712,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "0199769159d1";
+export const CONTRACT = "155d6a7f06ed";

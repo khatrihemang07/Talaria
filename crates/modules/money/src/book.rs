@@ -13,18 +13,20 @@ use crate::reader::Direction;
 use crate::store::Data;
 use crate::text::{date_of, day_of, days, hex, month_number, total};
 use crate::types::{
-    MoneyAccountKind, MoneyCategory, MoneyColour, MoneyFace, MoneyIcon, MoneyInstalment, MoneyKind,
-    MoneyMonthState, MoneyRow, MoneyWay,
+    MoneyAccountKind, MoneyCategory, MoneyColour, MoneyDayBalance, MoneyFace, MoneyIcon,
+    MoneyInstalment, MoneyKind, MoneyMonthState, MoneyRow, MoneyWay,
 };
 use crate::{derive, monthly};
 
 pub(crate) mod balances;
 mod bills;
+pub(crate) mod groups;
 mod months;
 mod payments;
 mod series;
 
 use balances::Balances;
+use groups::Group;
 
 pub(crate) const UNSORTED: &str = "unsorted";
 /// ₹200: at most this, out, to a payee nobody placed, is small.
@@ -42,6 +44,8 @@ pub(crate) struct Item {
     pub printed: Vec<(u64, String)>,
     pub month: i32,
     pub line: Line,
+    /// What the account held or owed right after it, where a statement printed that.
+    pub balance: Option<MoneyDayBalance>,
     /// Printed in the shape of a reversal, on a savings account.
     pub reversal: bool,
 }
@@ -91,6 +95,7 @@ pub(crate) struct Book {
     /// Keys that now belong to another payee, to that payee's.
     pub joined: HashMap<String, String>,
     pub accounts: Vec<Account>,
+    pub groups: Vec<Group>,
     pub categories: Vec<MoneyCategory>,
     pub months: BTreeMap<i32, Sums>,
     states: BTreeMap<i32, MoneyMonthState>,
@@ -212,10 +217,34 @@ fn held(data: &Data) -> (Vec<Held>, Vec<Item>) {
                 moved: None,
                 waiting: None,
             },
+            balance: None,
             reversal: false,
         });
     }
     (all, items)
+}
+
+/// The balance printed right after a transaction. Card bills print none for each payment.
+fn after(data: &Data, id: u64, kind: MoneyAccountKind) -> Option<MoneyDayBalance> {
+    if kind == MoneyAccountKind::Card {
+        return None;
+    }
+    let printings = &data.transactions.get(&id)?.printings;
+    let balance = printings
+        .iter()
+        .filter(|p| p.live)
+        .find_map(|p| p.balance)?;
+    // A loan's is what is owed, printed with either sign.
+    let owed = kind == MoneyAccountKind::Loan;
+    Some(MoneyDayBalance {
+        amount: if owed {
+            balance.saturating_abs()
+        } else {
+            balance
+        },
+        owed,
+        worked_out: false,
+    })
 }
 
 fn choices(data: &Data) -> Choices {
@@ -236,7 +265,7 @@ fn choices(data: &Data) -> Choices {
             Some(Key::Name(id)) => drop(choices.names.insert(id.into(), value.clone())),
             Some(Key::Apart(n)) => choices.not_transfers.extend(number(n)),
             Some(Key::Moved(id)) => drop(choices.moved.insert(id.into(), value.clone())),
-            Some(Key::Note(_) | Key::Account(_)) | None => {}
+            Some(Key::Note(_) | Key::Account(_) | Key::Group(_)) | None => {}
         }
     }
     choices
@@ -337,6 +366,10 @@ impl Book {
                 item.line = line.clone();
             }
             item.reversal = derived.reversals.contains(&id);
+            item.balance = data
+                .accounts
+                .get(&item.account)
+                .and_then(|a| after(data, item.id, a.kind));
         }
         items.sort_by(|a, b| (&b.date, &b.time, b.id).cmp(&(&a.date, &a.time, a.id)));
         let at = items.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
@@ -368,6 +401,7 @@ impl Book {
             payees: derived.payees,
             handles,
             joined: derived.joined,
+            groups: groups::find(data, accounts.iter().map(|a| a.id)),
             accounts,
             categories: categories(data),
             months,
@@ -426,6 +460,22 @@ impl Book {
 
     pub fn account(&self, id: u64) -> Option<&Account> {
         self.accounts.iter().find(|a| a.id == id)
+    }
+
+    /// The accounts that an account's or a group's id stands for.
+    pub fn accounts_of(&self, id: &str) -> Option<Vec<u64>> {
+        match Id::account(id) {
+            Some(n) => self.account(n).map(|a| vec![a.id]),
+            None => self
+                .groups
+                .iter()
+                .find(|g| g.id == id)
+                .map(|g| g.accounts.clone()),
+        }
+    }
+
+    pub fn group_of(&self, account: u64) -> Option<&Group> {
+        self.groups.iter().find(|g| g.accounts.contains(&account))
     }
 
     pub fn account_name(&self, id: u64) -> String {
@@ -534,6 +584,8 @@ impl Book {
             amount: item.amount,
             category: item.line.category.clone(),
             account: self.account_name(item.account),
+            account_id: Id::Account(item.account).to_string(),
+            balance: item.balance.clone(),
             small: self.small(item),
             monthly: repeats
                 && item

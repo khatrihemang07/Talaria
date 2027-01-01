@@ -162,7 +162,7 @@ fn home_shows_the_approved_sample_day() {
     assert_eq!(figure(&home, "apply")["value"], "7");
     assert_eq!(figure(&home, "apply")["unit"], "applied this week");
     let money = figure(&home, "money");
-    assert_eq!(money["unit"], "spent in November");
+    assert_eq!(money["unit"], "spent in December so far");
     assert!(money["value"].as_str().unwrap().starts_with('₹'));
     assert_eq!(home["fresh"][0]["heading"], "Needs you");
     assert_eq!(
@@ -439,26 +439,37 @@ fn the_sandbox_has_the_designs_months_and_one_stop_of_each_kind() {
         each(&o["stops"], "kind"),
         ["password", "account", "figures"]
     );
+    // Banks, then cards, then loans, each by name.
     assert_eq!(
         each(&o["accounts"], "name"),
         [
-            "Northway Bank",
             "Harbour Bank",
+            "Northway Bank",
+            "Cedar Card",
             "Harbour Card",
-            "Northway Loan",
+            "Harbour Platinum Card",
+            "Harbour Rewards Card",
             "Harbour Travel Card",
-            "Cedar Card"
+            "Northway Loan"
         ]
     );
-    assert_eq!(o["month"]["month"], "2026-11");
-    assert_eq!(o["month"]["cover"], Value::Null);
-    let states = each(&o["columns"], "state");
+    assert_eq!(each(&o["groups"], "name"), ["Harbour Credit Cards"]);
+    let of = |from: &str, to: &str| {
+        let input = json!({"kind": "custom", "span": {"from": from, "to": to}});
+        query(&engine, "money", "analysis", input)
+    };
+    assert_eq!(of("2026-11-01", "2026-11-30")["cover"], Value::Null);
+    let year = of("2026-01-01", "2026-12-26");
+    let states = each(&year["months"], "state");
     assert_eq!(states[..11], ["open"; 11]);
     assert_eq!(states[11], "partly");
-    let december = query(&engine, "money", "overview", json!({"month": "2026-12"}));
-    assert_eq!(december["month"]["cover"], "Cards up to 18 December");
-    let november = o["month"]["transactions"].as_u64().unwrap();
-    assert!((80..=110).contains(&november), "{november}");
+    let december = query(&engine, "money", "analysis", json!({}));
+    assert_eq!(december["cover"], "Cards up to 18 December");
+    let span = json!({"from": "2026-11-01", "to": "2026-11-30"});
+    let november = query(&engine, "money", "transactions", span)["count"]
+        .as_u64()
+        .unwrap();
+    assert!((80..=115).contains(&november), "{november}");
 }
 
 #[test]

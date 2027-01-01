@@ -38,8 +38,8 @@ fn bank(lines: &[Line]) -> String {
 fn november(w: &World) -> (i64, i64) {
     let month = w.month("2026-11");
     (
-        month["spent"].as_i64().unwrap() / 100,
-        month["moneyIn"].as_i64().unwrap() / 100,
+        month["total"]["spent"].as_i64().unwrap() / 100,
+        month["total"]["moneyIn"].as_i64().unwrap() / 100,
     )
 }
 
@@ -206,8 +206,12 @@ fn what_leaves_for_an_own_loan_counts_under_loans_and_its_account_nowhere() {
             &[("2026-11-05", "EMI RECEIVED", 4000, "2")],
         )]),
     );
-    assert_eq!(november(&w), (0, 0));
-    assert_eq!(w.month("2026-11")["beside"][0]["amount"], 400_000);
+    assert_eq!(november(&w), (4000, 0));
+    let loans = w.month("2026-11")["categories"][0].clone();
+    assert_eq!(
+        (&loans["category"], &loans["amount"]),
+        (&json!("loans"), &json!(400_000))
+    );
     let rows = w.rows();
     let ways: Vec<&str> = rows.iter().map(|r| r["way"].as_str().unwrap()).collect();
     assert!(ways.contains(&"out") && ways.contains(&"loan"), "{ways:?}");
@@ -469,7 +473,7 @@ fn over_a_plans_life_what_is_spent_is_the_instalments_once() {
         ("2026-10", 309_000),
         ("2026-11", 308_000),
     ] {
-        assert_eq!(w.month(month)["spent"], paise, "{month}");
+        assert_eq!(w.month(month)["total"]["spent"], paise, "{month}");
     }
     let rows = w.rows();
     let last = &rows[0];

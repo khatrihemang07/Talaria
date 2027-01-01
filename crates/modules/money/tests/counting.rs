@@ -56,10 +56,9 @@ fn the_first_statement_stops_for_its_account_and_then_counts() {
     w.accept();
     assert_eq!(w.stops(), Vec::<Value>::new());
     let month = w.month("2026-11");
-    assert_eq!(month["spent"], 165_000);
-    assert_eq!(month["moneyIn"], 9_000_000);
-    assert_eq!(month["state"], "open");
-    assert_eq!(month["transactions"], 3);
+    assert_eq!(month["total"]["spent"], 165_000);
+    assert_eq!(month["total"]["moneyIn"], 9_000_000);
+    assert_eq!(month["months"][0]["state"], "open");
     assert_eq!(w.rows().len(), 3);
 }
 
@@ -156,11 +155,11 @@ fn two_look_alikes_on_one_statement_stay_two() {
         ("2026-11-03", "POS 412345/ZORBA TRADERS", -50, ""),
     ];
     w.first("a.pdf", &harbour("2026-11-01", "2026-11-15", &twice));
-    assert_eq!(w.month("2026-11")["spent"], 10_000);
+    assert_eq!(w.month("2026-11")["total"]["spent"], 10_000);
     // The same two again, with a third: one is new.
     let thrice = [twice[0], twice[0], twice[0]];
     w.add("b.pdf", &harbour("2026-11-01", "2026-11-20", &thrice));
-    assert_eq!(w.month("2026-11")["spent"], 15_000);
+    assert_eq!(w.month("2026-11")["total"]["spent"], 15_000);
 }
 
 /// A payment on a bank holiday, under its own day in one file and the next working day in another.
@@ -184,7 +183,7 @@ fn a_payment_moved_over_holidays_counts_once_where_more_than_the_balance_says_so
         let w = World::new();
         w.first("a.pdf", &first);
         w.add("b.pdf", &second);
-        w.month("2026-11")["spent"].as_i64().unwrap()
+        w.month("2026-11")["total"]["spent"].as_i64().unwrap()
     };
     let (sat, mon, fri) = ("2026-11-07", "2026-11-09", "2026-11-13");
     let known = "111111111111";
@@ -247,7 +246,7 @@ fn a_different_reference_is_a_different_payment_however_alike() {
             )],
         ),
     );
-    assert_eq!(w.month("2026-11")["spent"], 10_000);
+    assert_eq!(w.month("2026-11")["total"]["spent"], 10_000);
 }
 
 #[test]

@@ -111,13 +111,36 @@ fn balances_show_a_shared_bill_a_loan_an_old_card_and_a_gap() {
     assert_eq!(b["unknown"], json!([]));
     assert_eq!(b["behind"], json!([]));
     assert_eq!(b["cards"].as_array().unwrap().len(), 1);
+    let cards = &b["cards"][0];
+    let members = |key: &str| -> Vec<&str> {
+        let all = cards[key].as_array().unwrap().iter();
+        all.map(|a| a["name"].as_str().unwrap()).collect()
+    };
+    assert_eq!(cards["name"], "Harbour Credit Cards");
     assert_eq!(
-        names(&b["cards"][0]),
+        members("accounts"),
+        [
+            "Harbour Card",
+            "Harbour Rewards Card",
+            "Harbour Travel Card"
+        ]
+    );
+    assert_eq!(members("older"), ["Harbour Platinum Card"]);
+    for account in cards["accounts"].as_array().unwrap() {
+        assert_eq!(account["gap"], Value::Null, "{account}");
+    }
+    assert_eq!(cards["lines"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        names(&cards["lines"][0]),
         ["Harbour Card", "Harbour Travel Card"]
     );
-    assert_eq!(names(&b["old"][0]), ["Cedar Card"]);
+    // November's own rows: ₹1,800 and ₹450.
+    assert_eq!(cards["lines"][1]["balance"]["amount"], 225_000);
+    let shared = cards["lines"][0]["balance"]["amount"].as_i64().unwrap();
+    assert_eq!(cards["balance"]["amount"], shared + 225_000);
+    assert_eq!(b["old"][0]["name"], "Cedar Card");
     assert_eq!(b["old"][0]["balance"]["amount"], 64_000);
-    assert_eq!(names(&b["loans"][0]), ["Northway Loan"]);
+    assert_eq!(b["loans"][0]["name"], "Northway Loan");
     assert_eq!(b["loans"][0]["balance"]["amount"], 133_415_000);
     for day in (1..=11).map(|m| format!("2026-{m:02}-28")) {
         for line in on(&day)["bank"].as_array().unwrap() {
@@ -211,22 +234,23 @@ fn a_file_of_card_bills_brings_a_payment_waiting_for_the_cards() {
             .filter(|r| !r["waiting"].is_null())
             .collect()
     };
-    let december = || ask(&engine, "overview", json!({"month": "2026-12"}))["month"].clone();
+    let december = || ask(&engine, "analysis", json!({}));
     // The amount of the line that has this account.
     let held = |group: &str, name: &str, day: &str| -> i64 {
         let balances = ask(&engine, "balances", json!({ "day": day }));
-        let lines = balances[group].as_array().unwrap();
+        let rows = balances[group].as_array().unwrap().iter();
+        let mut lines = rows.flat_map(|r| r["lines"].as_array().unwrap());
         let has = |line: &&Value| {
             let accounts = line["accounts"].as_array().unwrap();
             accounts.iter().any(|a| a["name"] == name)
         };
-        lines.iter().find(has).unwrap()["balance"]["amount"]
+        lines.find(has).unwrap()["balance"]["amount"]
             .as_i64()
             .unwrap()
     };
     assert_eq!(waiting(), Vec::<Value>::new());
     assert_eq!(december()["cover"], "Cards up to 18 December");
-    let spent = december()["spent"].clone();
+    let spent = december()["total"]["spent"].clone();
     let owed = held("cards", "Harbour Card", "2026-12-18");
     let bank = held("bank", "Harbour Bank", "2026-11-30");
 
@@ -255,7 +279,7 @@ fn a_file_of_card_bills_brings_a_payment_waiting_for_the_cards() {
             ("Harbour Travel Card", "2026-12-18", 200_000),
         ]
     );
-    assert_eq!(december()["spent"], spent);
+    assert_eq!(december()["total"]["spent"], spent);
     assert_eq!(held("cards", "Harbour Card", "2026-12-19"), owed - 500_000);
     // Less what the locked statement's first half of December holds, and the payment.
     let after = bank - 716_400 - 900_000;

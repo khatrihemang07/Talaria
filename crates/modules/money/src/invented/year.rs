@@ -13,6 +13,10 @@ pub(super) enum Acct {
     Travel,
     /// A card no longer used.
     Old,
+    /// A third Harbour card, on a bill of its own.
+    Rewards,
+    /// A Harbour card that has been silent since February.
+    Platinum,
 }
 
 impl Acct {
@@ -25,6 +29,8 @@ impl Acct {
             Self::NewCard => ("Northway", "credit_card", "4000XXXXXXXX4417"),
             Self::Travel => ("Harbour", "credit_card", "4000XXXXXXXX6628"),
             Self::Old => ("Cedar", "credit_card", "4000XXXXXXXX3309"),
+            Self::Rewards => ("Harbour", "credit_card", "4000XXXXXXXX1177"),
+            Self::Platinum => ("Harbour", "credit_card", "4000XXXXXXXX0842"),
         };
         json!({"issuer": issuer, "kind": kind, "mask": mask})
     }
@@ -38,6 +44,8 @@ impl Acct {
             Self::NewCard => "4417",
             Self::Travel => "6628",
             Self::Old => "3309",
+            Self::Rewards => "1177",
+            Self::Platinum => "0842",
         }
     }
 
@@ -50,6 +58,8 @@ impl Acct {
             Self::NewCard => "Northway Card",
             Self::Travel => "Harbour Travel Card",
             Self::Old => "Cedar Card",
+            Self::Rewards => "Harbour Rewards Card",
+            Self::Platinum => "Harbour Platinum Card",
         }
     }
 }

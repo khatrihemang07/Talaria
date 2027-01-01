@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::bills::{Bills, OneBill};
+use super::bills::{BillPaid, Bills, OneBill};
 use super::series::Series;
 use super::{Account, Book, payments};
 use crate::derive::STALE_DAYS;
@@ -23,6 +23,8 @@ pub(crate) struct Amount {
 /// Everything on one day.
 #[derive(Default)]
 pub(crate) struct OnDay {
+    /// The day it is all of.
+    pub day: i64,
     pub bank: Vec<Amount>,
     pub cards: Vec<Amount>,
     pub loans: Vec<Amount>,
@@ -130,7 +132,7 @@ impl Balances {
     }
 
     /// Whether an account with nothing known on `day` had stopped long before it.
-    fn silent(&self, account: &Account, day: i64) -> bool {
+    pub fn silent(&self, account: &Account, day: i64) -> bool {
         let reference = self.newest.map_or(day, |n| n.min(day));
         account
             .covered
@@ -148,6 +150,11 @@ impl Balances {
         let ids = [id];
         let amount = on.of(&ids).next().filter(|a| a.as_of.is_none())?;
         Some(amount.balance.clone())
+    }
+
+    /// Every bill that lists any of `cards`, oldest first.
+    pub fn bills_of(&self, cards: &[u64]) -> Vec<BillPaid> {
+        self.cards.of(cards)
     }
 
     /// The cards on one bill with this one, at any time, and itself.
@@ -169,7 +176,10 @@ impl Balances {
     }
 
     pub fn on(&self, day: i64, accounts: &[Account]) -> OnDay {
-        let mut all = OnDay::default();
+        let mut all = OnDay {
+            day,
+            ..OnDay::default()
+        };
         let reference = self.newest.map_or(day, |n| n.min(day));
         let mut held: BTreeSet<u64> = BTreeSet::new();
         for (cards, owed) in self.cards.on(day) {

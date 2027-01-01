@@ -215,14 +215,29 @@ impl Store {
             [format!("{mark:016x}")],
         )
         .map_err(failed)?;
-        Ok((
-            Self {
-                db,
-                data,
-                changed: true,
-            },
-            aside,
-        ))
+        let mut store = Self {
+            db,
+            data,
+            changed: true,
+        };
+        store.atomic(Self::count_loans_and_investments)?;
+        Ok((store, aside))
+    }
+
+    /// Loans and investments did not count as spent at first. A database from then is turned
+    /// once, and never again, so that what the user chooses later stays.
+    fn count_loans_and_investments(&mut self) -> Result<(), AppError> {
+        const DONE: &str = "all_counted";
+        if self.meta(DONE)?.is_some() {
+            return Ok(());
+        }
+        for id in ["loans", "investments"] {
+            if let Some(mut category) = self.data.categories.get(id).cloned() {
+                category.counts = true;
+                self.set_category(id, Some(category))?;
+            }
+        }
+        self.set_meta(DONE, "1")
     }
 
     /// All of `work` is kept, or none of it, also where it panics.

@@ -91,10 +91,6 @@ fn days_that_cannot_be_are_refused() {
             json!({"from": "2026-11-02", "to": "2026-11-01"}),
             "The first day is after the last.",
         ),
-        (
-            json!({"month": "2026-11", "from": "2026-11-01"}),
-            "Choose a month or days, not both.",
-        ),
     ] {
         let refused = w
             .call(
@@ -175,7 +171,7 @@ fn a_day_of_one_account_shows_its_closing_balance() {
             balance(950_000, false, false)
         ]
     );
-    let list = w.list(json!({"account": bank, "month": "2026-11", "search": "  "}));
+    let list = w.list(json!({"account": bank, "to": "2026-11-30", "search": "  "}));
     assert_eq!(balances(&list)[0], balance(920_000, false, false));
     let card = account(&w, "Harbour Card");
     let list = w.list(json!({"account": card, "from": "2026-11-01"}));
@@ -324,7 +320,6 @@ fn a_day_of_all_accounts_closes_with_net_balance() {
     for input in [
         json!({}),
         json!({"search": " "}),
-        json!({"month": "2026-11"}),
         json!({"from": "2026-11-01", "to": "2026-11-30"}),
     ] {
         let list = w.list(input.clone());
@@ -373,7 +368,7 @@ fn a_card_payment_has_net_balance_alone_and_none_where_it_is_not_known() {
         "oct.pdf",
         &answer(vec![printed(card, Some(0), Some(100), &[])]),
     );
-    let early = w.list(json!({"month": "2026-10"}));
+    let early = w.list(json!({"to": "2026-10-31"}));
     assert_eq!(nets(&early), [Value::Null]);
     let id = early["days"][0]["rows"][0]["id"].clone();
     assert_eq!(

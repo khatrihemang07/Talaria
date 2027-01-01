@@ -65,6 +65,8 @@ pub(crate) enum Key<'a> {
     Moved(&'a str),
     /// An account's name.
     Account(u64),
+    /// A group's name, by its id.
+    Group(&'a str),
 }
 
 impl fmt::Display for Key<'_> {
@@ -77,6 +79,7 @@ impl fmt::Display for Key<'_> {
             Self::Apart(n) => write!(f, "apart:{n}"),
             Self::Moved(category) => write!(f, "moved:{category}"),
             Self::Account(n) => write!(f, "account:{n}"),
+            Self::Group(id) => write!(f, "group:{id}"),
         }
     }
 }
@@ -93,6 +96,7 @@ impl<'a> Key<'a> {
             "apart" => Self::Apart(number()?),
             "moved" => Self::Moved(rest),
             "account" => Self::Account(number()?),
+            "group" => Self::Group(rest),
             _ => return None,
         })
     }

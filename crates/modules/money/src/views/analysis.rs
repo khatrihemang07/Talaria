@@ -1,36 +1,38 @@
-//! What changes over a period: money in, out and left over by month, the balance at each
-//! month's end, categories against the period before, and who was paid the most.
+//! What changes over a period: money in, spent and left over by month, how one month goes
+//! against a usual one, the balance over time, categories, and who was paid the most.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use talaria_core::AppError;
 
 use crate::book::balances::OnDay;
-use crate::book::{Book, Item};
+use crate::book::{Book, Item, noted};
 use crate::derive::Way;
 use crate::ids::Id;
+use crate::monthly::ordinal;
 use crate::run::Run;
-use crate::text::{date_of, day_of, days, month_days, month_number, month_of, total};
-use crate::types::{
-    MoneyAccountKind, MoneyAnalysis, MoneyAnalysisInput, MoneyChoice, MoneyCompared, MoneyCourse,
-    MoneyFlow, MoneyMonthState, MoneyPaid, MoneyPeriodKind, MoneyPoint, MoneySpan,
+use crate::text::{
+    date_of, day_of, days, month_days, month_name, month_number, month_of, rupees, total,
 };
-use crate::views::balances::day_input;
+use crate::types::{
+    MoneyAccountKind, MoneyAnalysis, MoneyAnalysisInput, MoneyChange, MoneyChoice, MoneyCompared,
+    MoneyCourse, MoneyFlow, MoneyMonthState, MoneyPace, MoneyPaid, MoneyPart, MoneyPeriodKind,
+    MoneyPoint, MoneyRow, MoneySpan,
+};
+use crate::views::balances::{counted, day_input};
 
 /// Ten years and a few days.
 const LONGEST: i64 = 3660;
 const PAYEES: usize = 10;
 /// A span of no more days than this has a balance for each; a longer one, one a week.
 const DAILY: i64 = 92;
-const INVESTMENTS: &str = "investments";
-/// April, counting from January as none.
-const APRIL: i32 = 3;
+const LARGEST: usize = 5;
 
 /// First and last day, both included.
 #[derive(Clone, Copy)]
-struct Days {
-    from: i64,
-    to: i64,
+pub(crate) struct Days {
+    pub from: i64,
+    pub to: i64,
 }
 
 fn month(day: i64) -> i32 {
@@ -52,30 +54,7 @@ impl Days {
             .then(|| last - first + 1)
     }
 
-    /// The same length of time just before.
-    fn before(self) -> Self {
-        if let Some(n) = self.whole() {
-            let first = month(self.from);
-            return Self::months(first - n, first - 1);
-        }
-        Self {
-            from: self.from - (self.to - self.from + 1),
-            to: self.from - 1,
-        }
-    }
-
-    fn after(self) -> Self {
-        if let Some(n) = self.whole() {
-            let last = month(self.to);
-            return Self::months(last + 1, last + n);
-        }
-        Self {
-            from: self.to + 1,
-            to: self.to + (self.to - self.from + 1),
-        }
-    }
-
-    fn span(self) -> MoneySpan {
+    pub fn span(self) -> MoneySpan {
         MoneySpan {
             from: date_of(self.from),
             to: date_of(self.to),
@@ -83,7 +62,7 @@ impl Days {
     }
 
     /// The part of each of its months, oldest first.
-    fn slices(self) -> impl Iterator<Item = (i32, Self)> {
+    pub fn slices(self) -> impl Iterator<Item = (i32, Self)> {
         (month(self.from)..=month(self.to)).map(move |m| {
             let (first, last) = month_days(m);
             let slice = Self {
@@ -95,83 +74,171 @@ impl Days {
     }
 }
 
-/// The April the financial year of a month began with.
-fn year_start(month: i32) -> i32 {
-    month - (month - APRIL).rem_euclid(12)
+/// The same day so many months earlier, or the last of that month where it has no such day.
+fn months_before(day: i64, months: i32) -> i64 {
+    let (first, last) = month_days(month(day) - months);
+    (first + i64::from(day_of(&date_of(day))) - 1).min(last)
 }
 
-/// The same day a year before, or the last of its month.
-fn year_before(day: i64) -> i64 {
-    let then = month(day) - 12;
-    let (first, last) = month_days(then);
+/// The same shape moved back by whole months, so far that the two never overlap. A month's
+/// last day stays one.
+fn shifted(span: Days) -> Days {
+    let mut months = (month(span.to) - month(span.from)).max(1);
+    while back(span.to, months) >= span.from {
+        months += 1;
+    }
+    Days {
+        from: months_before(span.from, months),
+        to: back(span.to, months),
+    }
+}
+
+/// [`months_before`], where a month's last day stays one.
+fn back(day: i64, months: i32) -> i64 {
     if day == month_days(month(day)).1 {
-        last
+        month_days(month(day) - months).1
     } else {
-        (first + i64::from(day_of(&date_of(day))) - 1).min(last)
+        months_before(day, months)
     }
 }
 
-/// The month the periods end with when none is asked for.
-fn latest(book: &Book, now: i32) -> i32 {
-    book.open_months()
-        .last()
-        .copied()
-        .or_else(|| book.months.keys().next_back().copied())
-        .unwrap_or(now)
+/// The two stretches a period of more than one month is compared by.
+#[derive(Clone, Copy)]
+struct Compared {
+    now: Days,
+    then: Days,
 }
 
-fn usual_span(kind: MoneyPeriodKind, end: i32) -> Days {
-    let first = match kind {
-        MoneyPeriodKind::Three => end - 2,
-        MoneyPeriodKind::Twelve => end - 11,
-        MoneyPeriodKind::Year => year_start(end),
-        MoneyPeriodKind::Six | MoneyPeriodKind::Custom => end - 5,
+/// One that ends today is compared as far as the account furthest behind, and the period before
+/// is cut at the same day of its shape. None where that is before the span.
+fn compared(book: &Book, span: Days, today: i64) -> Option<Compared> {
+    let to = if span.to == today {
+        furthest(book, today)?
+    } else {
+        span.to
     };
-    Days::months(first, end)
-}
-
-/// The period the arrow forward goes to. It never reaches past the last month with anything in
-/// it: a period of the same length that would, ends with that month instead. A financial year
-/// is cut at that month's end.
-fn later(kind: MoneyPeriodKind, span: Days, last: i32) -> Option<Days> {
-    let end = month_days(last).1;
-    if span.to >= end {
-        return None;
-    }
-    if kind == MoneyPeriodKind::Year {
-        let start = year_start(month(span.from));
-        let year = |start: i32| Days {
-            from: month_days(start).0,
-            to: month_days(start + 11).1.min(end),
-        };
-        // The rest of the year shown, else the next.
-        let same = year(start);
-        return Some(if span.to < same.to {
-            same
-        } else {
-            year(start + 12)
-        });
-    }
-    let next = span.after();
-    if next.to <= end {
-        return Some(next);
-    }
-    Some(match span.whole() {
-        Some(n) => Days::months(last - n + 1, last),
-        None => Days {
-            from: end - (span.to - span.from),
-            to: end,
+    let whole = shifted(span);
+    let months = month(span.from) - month(whole.from);
+    (to >= span.from).then(|| Compared {
+        now: Days {
+            from: span.from,
+            to,
+        },
+        then: Days {
+            from: whole.from,
+            to: back(to, months),
         },
     })
 }
 
-/// The period the arrow back goes to.
-fn earlier(kind: MoneyPeriodKind, span: Days) -> Days {
-    if kind != MoneyPeriodKind::Year {
-        return span.before();
+/// The last day up to today that every account holding the months up has come to.
+fn furthest(book: &Book, today: i64) -> Option<i64> {
+    let holding = book.holding(today);
+    let ends = holding.iter().filter_map(|a| a.covered.last());
+    ends.map(|s| s.1.min(today)).min()
+}
+
+/// The month of a span that is one: a whole month, or this one from its 1st to today.
+fn single(span: Days, today: i64) -> Option<i32> {
+    let number = month(span.from);
+    let (first, last) = month_days(number);
+    let so_far = span.to == today && month(today) == number;
+    (span.from == first && (span.to == last || so_far)).then_some(number)
+}
+
+/// How many whole months before this one a period of several starts.
+fn length(kind: MoneyPeriodKind) -> Option<i32> {
+    match kind {
+        MoneyPeriodKind::Three => Some(3),
+        MoneyPeriodKind::Six => Some(6),
+        MoneyPeriodKind::Twelve => Some(12),
+        _ => None,
     }
-    let start = year_start(month(span.from));
-    Days::months(start - 12, start - 1)
+}
+
+/// The first day of anything, or today where there is nothing.
+fn first_day(book: &Book, today: i64) -> i64 {
+    let item = book.items.last().and_then(|i| days(&i.date));
+    let first = [book.balances.first, item].into_iter().flatten().min();
+    first.unwrap_or(today).min(today)
+}
+
+/// The period of a kind that ends today. Last month alone ends before it.
+pub(crate) fn usual_span(book: &Book, kind: MoneyPeriodKind, today: i64) -> Days {
+    let now = month(today);
+    let since = |from: i64| Days { from, to: today };
+    match (kind, length(kind)) {
+        (_, Some(n)) => since(month_days(now - n).0),
+        (MoneyPeriodKind::LastMonth, _) => Days::months(now - 1, now - 1),
+        (MoneyPeriodKind::All, _) => since(first_day(book, today)),
+        _ => since(month_days(now).0),
+    }
+}
+
+/// The period the arrow back goes to, and the one forward. Forward never passes today: what
+/// would is the usual period again.
+pub(crate) fn arrows(
+    kind: MoneyPeriodKind,
+    span: Days,
+    today: i64,
+) -> (Option<Days>, Option<Days>) {
+    let now = month(today);
+    let (first, last) = (month(span.from), month(span.to));
+    let ahead = span.to < today;
+    let so_far = |from: i32| Days {
+        from: month_days(from).0,
+        to: today,
+    };
+    match (kind, length(kind)) {
+        (MoneyPeriodKind::All, _) => (None, None),
+        (MoneyPeriodKind::ThisMonth | MoneyPeriodKind::LastMonth, _) => {
+            let next = (first < now).then(|| {
+                if first + 1 == now {
+                    so_far(now)
+                } else {
+                    Days::months(first + 1, first + 1)
+                }
+            });
+            (Some(Days::months(first - 1, first - 1)), next)
+        }
+        (_, Some(n)) => {
+            let next = Days::months(last + 1, last + n);
+            let next = if next.to > today {
+                so_far(now - n)
+            } else {
+                next
+            };
+            (
+                Some(Days::months(first - n, first - 1)),
+                ahead.then_some(next),
+            )
+        }
+        // Days of the user's own: as many whole months, or else as many days.
+        _ => {
+            let length = span.to - span.from;
+            let whole = span.whole();
+            let before = match whole {
+                Some(n) => Days::months(first - n, first - 1),
+                None => Days {
+                    from: span.from - length - 1,
+                    to: span.from - 1,
+                },
+            };
+            let next = match whole {
+                Some(n) if month_days(last + n).1 <= today => Days::months(last + 1, last + n),
+                Some(n) => so_far(now - n + 1),
+                None if span.to + length < today => Days {
+                    from: span.to + 1,
+                    to: span.to + length + 1,
+                },
+                None => Days {
+                    from: today - length,
+                    to: today,
+                },
+            };
+            (Some(before), ahead.then_some(next))
+        }
+    }
 }
 
 fn state(book: &Book, span: Days, items: &[&Item]) -> MoneyMonthState {
@@ -195,7 +262,7 @@ fn within<'a>(items: &[&'a Item], span: Days) -> Vec<&'a Item> {
 /// Net amount and number of payments by category.
 type Sums<'a> = HashMap<&'a str, (i64, u32)>;
 
-fn sums<'a>(items: &[&'a Item]) -> Sums<'a> {
+pub(crate) fn sums<'a>(items: &[&'a Item]) -> Sums<'a> {
     let mut all = Sums::new();
     for item in items {
         if let Some(category) = &item.line.category {
@@ -214,52 +281,86 @@ fn flow(book: &Book, month: Option<i32>, state: MoneyMonthState, items: &[&Item]
             .filter(|i| i.line.way == Way::In)
             .map(|i| i.amount),
     );
-    let (mut spent, mut beside, mut aside) = (0_i64, 0_i64, 0_i64);
-    for (category, (amount, _)) in sums(items) {
-        let into = if book.counts(category) {
-            &mut spent
-        } else if category == INVESTMENTS {
-            &mut aside
-        } else {
-            &mut beside
-        };
-        *into = into.saturating_add(amount);
-    }
-    let left = money_in.saturating_sub(spent).saturating_sub(beside);
+    let sums = sums(items);
+    let spent = total(sums.iter().filter(|s| book.counts(s.0)).map(|s| s.1.0));
+    let parts = book
+        .categories
+        .iter()
+        .filter(|c| c.counts)
+        .filter_map(|c| {
+            let amount = sums.get(c.id.as_str())?.0;
+            (amount > 0).then(|| MoneyPart {
+                category: c.id.clone(),
+                amount,
+            })
+        })
+        .collect();
     MoneyFlow {
         month: month.map(month_of),
         state,
         money_in,
         spent,
-        beside,
-        left,
-        aside,
-        stayed: left.saturating_sub(aside),
+        left: money_in.saturating_sub(spent),
+        parts,
     }
 }
 
+/// What a period's categories are set against.
+enum Against<'a> {
+    Nothing,
+    /// This period and the one before, up to the same day of each.
+    Before(Sums<'a>, Sums<'a>),
+    /// A single month, against a usual one by the same day.
+    Usual(&'a Month<'a>),
+}
+
+impl Against<'_> {
+    /// What a category has more than it.
+    fn change(&self, category: &str) -> Option<i64> {
+        match self {
+            Self::Nothing => None,
+            Self::Before(now, then) => {
+                let of = |sums: &Sums| sums.get(category).map_or(0, |s| s.0);
+                Some(of(now).saturating_sub(of(then)))
+            }
+            Self::Usual(month) => month.change(category),
+        }
+    }
+}
+
+/// What there was more of now than then.
+fn change(book: &Book, now: &[&Item], then: &[&Item]) -> MoneyChange {
+    let of = |items| flow(book, None, MoneyMonthState::Open, items);
+    let (now, then) = (of(now), of(then));
+    MoneyChange {
+        money_in: now.money_in.saturating_sub(then.money_in),
+        spent: now.spent.saturating_sub(then.spent),
+        left: now.left.saturating_sub(then.left),
+    }
+}
+
+/// The categories that count, or those that do not, largest first.
 fn categories(
     book: &Book,
-    now: &[&Item],
-    then: Option<&[&Item]>,
+    counts: bool,
+    now: &Sums,
+    against: &Against,
     months: &[Sums],
 ) -> Vec<MoneyCompared> {
-    let current = sums(now);
-    let before = then.map(sums);
     let mut all: Vec<MoneyCompared> = book
         .categories
         .iter()
-        .filter(|c| c.counts)
+        .filter(|c| c.counts == counts)
         .filter_map(|c| {
-            let (amount, payments) = current.get(c.id.as_str()).copied().unwrap_or_default();
-            let was = before
-                .as_ref()
-                .map(|b| b.get(c.id.as_str()).map_or(0, |s| s.0));
-            (amount != 0 || payments > 0 || was.is_some_and(|w| w != 0)).then(|| MoneyCompared {
+            let (amount, payments) = now.get(c.id.as_str()).copied().unwrap_or_default();
+            let change = against.change(&c.id);
+            // One with nothing now is there for what it had before, or usually has.
+            let gone = change.is_some_and(|c| c != 0);
+            (amount != 0 || payments > 0 || gone).then(|| MoneyCompared {
                 category: c.id.clone(),
                 amount,
                 payments,
-                change: was.map(|w| amount.saturating_sub(w)),
+                change,
                 months: months
                     .iter()
                     .map(|m| m.get(c.id.as_str()).map_or(0, |s| s.0))
@@ -271,7 +372,21 @@ fn categories(
     all
 }
 
-fn payees(book: &Book, items: &[&Item]) -> Vec<MoneyPaid> {
+/// The largest single payments that count as spent.
+fn largest(book: &Book, items: &[&Item], noted: &HashSet<u64>) -> Vec<MoneyRow> {
+    let mut all: Vec<&&Item> = items
+        .iter()
+        .filter(|i| i.line.way == Way::Out)
+        .filter(|i| i.line.category.as_deref().is_some_and(|c| book.counts(c)))
+        .collect();
+    all.sort_by_key(|i| std::cmp::Reverse(i.amount));
+    all.iter()
+        .take(LARGEST)
+        .map(|i| book.row(i, noted))
+        .collect()
+}
+
+pub(crate) fn payees(book: &Book, items: &[&Item]) -> Vec<MoneyPaid> {
     let mut all: HashMap<&str, (i64, u32, &str)> = HashMap::new();
     for item in items {
         let (Some(key), Some(category)) = (&item.line.payee, &item.line.category) else {
@@ -341,7 +456,7 @@ fn choices(book: &Book) -> Vec<Choice> {
 }
 
 /// The balance at the end of `day`, of the accounts `of` or net.
-fn point(book: &Book, day: i64, of: Option<&[u64]>) -> MoneyPoint {
+pub(crate) fn point(book: &Book, day: i64, of: Option<&[u64]>) -> MoneyPoint {
     point_on(book, &book.balances.on(day, &book.accounts), day, of)
 }
 
@@ -351,7 +466,7 @@ fn point_on(book: &Book, on: &OnDay, day: i64, of: Option<&[u64]>) -> MoneyPoint
         None => (on.net(), on.incomplete()),
         Some(ids) => {
             // Cards chosen together may stand on a bill each by now.
-            let lines: Vec<_> = on.of(ids).collect();
+            let lines = counted(on, ids);
             let unknown = ids
                 .iter()
                 .any(|id| on.unknown.contains(id) || on.unknown_cards.contains(id));
@@ -379,7 +494,7 @@ pub(crate) fn net(book: &Book, day: i64) -> Option<MoneyPoint> {
 }
 
 /// The days the balance's course has a point for: of the accounts `of`, or those net is of.
-fn course_days(book: &Book, span: Days, of: Option<&[u64]>) -> Vec<i64> {
+pub(crate) fn course_days(book: &Book, span: Days, of: Option<&[u64]>) -> Vec<i64> {
     let covered = || {
         book.accounts
             .iter()
@@ -474,7 +589,194 @@ fn account_course(
     })
 }
 
-fn asked(input: Option<&MoneySpan>) -> Result<Option<Days>, AppError> {
+/// Less than this from usual is as usual.
+const AS_USUAL: i64 = 10_000;
+
+/// Counted spending by category, up to and with each day of a month.
+struct Running<'a> {
+    first: i64,
+    days: Vec<Sums<'a>>,
+}
+
+impl<'a> Running<'a> {
+    fn new(book: &'a Book, month: i32) -> Self {
+        let (first, last) = month_days(month);
+        let items: Vec<&Item> = book
+            .items
+            .iter()
+            .filter(|i| i.month == month && !i.hidden())
+            .collect();
+        let mut sum = Sums::new();
+        let mut all = Vec::new();
+        for day in first..=last {
+            for (category, (amount, payments)) in sums(&within(&items, Days { from: day, to: day }))
+            {
+                if book.counts(category) {
+                    let entry = sum.entry(category).or_default();
+                    entry.0 = entry.0.saturating_add(amount);
+                    entry.1 += payments;
+                }
+            }
+            all.push(sum.clone());
+        }
+        Self { first, days: all }
+    }
+
+    /// The sums by the end of the `n`th day, counting from none. A day past the month's end is
+    /// its last.
+    fn by(&self, n: usize) -> Option<&Sums<'a>> {
+        self.days.get(n.min(self.days.len().saturating_sub(1)))
+    }
+
+    fn spent(&self, n: usize) -> i64 {
+        self.by(n).map_or(0, |s| total(s.values().map(|v| v.0)))
+    }
+
+    fn of(&self, n: usize, category: &str) -> i64 {
+        self.by(n).and_then(|s| s.get(category)).map_or(0, |v| v.0)
+    }
+}
+
+/// A month day by day, and the months a usual one is made of.
+struct Month<'a> {
+    now: Running<'a>,
+    usual: Vec<Running<'a>>,
+    /// The last day everything is known for.
+    to: Option<i64>,
+    /// The last day anything can be.
+    reach: Option<i64>,
+}
+
+impl<'a> Month<'a> {
+    fn new(book: &'a Book, month: i32, today: i64) -> Self {
+        // Also where this month is not open, so not `Book::usual_months`.
+        let mut before = book.open_months();
+        before.retain(|m| *m < month);
+        before.drain(..before.len().saturating_sub(6));
+        if before.len() < 3 {
+            before.clear();
+        }
+        Self {
+            now: Running::new(book, month),
+            usual: before.into_iter().map(|m| Running::new(book, m)).collect(),
+            to: known_to(book, month, today),
+            reach: book
+                .balances
+                .newest
+                .map(|n| n.min(today).min(month_days(month).1)),
+        }
+    }
+
+    /// The place of a day among the days of the month. None where it is before them.
+    fn place(&self, day: Option<i64>) -> Option<usize> {
+        usize::try_from(day? - self.now.first).ok()
+    }
+
+    /// The place of `to`.
+    fn at(&self) -> Option<usize> {
+        self.place(self.to)
+    }
+
+    /// What is usual by the `n`th day. The month's last day takes each usual month whole.
+    fn usual_by(&self, n: usize, of: impl Fn(&Running<'a>, usize) -> i64) -> Option<i64> {
+        let n = if n + 1 == self.now.days.len() {
+            usize::MAX
+        } else {
+            n
+        };
+        let places: Vec<i32> = (0..).take(self.usual.len()).collect();
+        let value = |place: i32| {
+            let month = usize::try_from(place).ok().and_then(|p| self.usual.get(p));
+            month.map_or(0, |m| of(m, n))
+        };
+        (!places.is_empty()).then(|| Book::average(&places, value))
+    }
+
+    /// What a category has against usual by the same day.
+    fn change(&self, category: &str) -> Option<i64> {
+        let at = self.at()?;
+        let usual = self.usual_by(at, |r, n| r.of(n, category))?;
+        Some(self.now.of(at, category).saturating_sub(usual))
+    }
+}
+
+/// The last day of a month that everything is known for: today or the month's last, or where
+/// the account furthest behind ends. One long silent does not hold it up.
+fn known_to(book: &Book, month: i32, today: i64) -> Option<i64> {
+    let (first, last) = month_days(month);
+    let end = last.min(today);
+    let upto = |covered: &[(i64, i64)]| {
+        let began = covered.first()?.0.max(first);
+        let span = covered.iter().find(|s| s.0 <= began && s.1 >= began)?;
+        Some(span.1.min(end))
+    };
+    let holding = book.holding(last);
+    let ends: Option<Vec<i64>> = holding.iter().map(|a| upto(&a.covered)).collect();
+    ends?.into_iter().min().filter(|to| *to >= first)
+}
+
+/// What the pace says in words. `finished` says no day.
+fn said(book: &Book, month: &Month, change: Option<i64>, today: i64) -> String {
+    let last = month.now.first + i64::try_from(month.now.days.len()).unwrap_or(1) - 1;
+    let so_far = if today <= last { "So far. " } else { "" };
+    let Some(to) = month.to else {
+        let number = month_number(&date_of(month.now.first)).unwrap_or_default();
+        let name = month_name(number);
+        return format!("{so_far}Compared once bank statements reach {name}.");
+    };
+    let Some(change) = change else {
+        return format!("{so_far}A usual month shows after three months.");
+    };
+    let by = if to == last {
+        String::new()
+    } else {
+        format!(" by the {}", ordinal(day_of(&date_of(to))))
+    };
+    if change.abs() < AS_USUAL {
+        return format!("About the same as usual{by}.");
+    }
+    let way = change.signum();
+    let mostly = book
+        .categories
+        .iter()
+        .filter(|c| c.counts)
+        .map(|c| (way * month.change(&c.id).unwrap_or_default(), &c.name))
+        .filter(|c| c.0 > 0)
+        .max_by_key(|c| c.0);
+    let how = if way > 0 { "more" } else { "less" };
+    let start = format!("{} {how} than usual{by}", rupees(change.abs()));
+    match mostly {
+        Some((_, name)) => format!("{start}, mostly {name}."),
+        None => format!("{start}."),
+    }
+}
+
+fn paced(book: &Book, month: &Month, number: i32, today: i64) -> MoneyPace {
+    let spent: Vec<i64> = month.place(month.reach).map_or_else(Vec::new, |at| {
+        (0..=at).map(|n| month.now.spent(n)).collect()
+    });
+    let usual: Vec<i64> = (0..month.now.days.len())
+        .filter_map(|n| month.usual_by(n, Running::spent))
+        .collect();
+    let change = month
+        .at()
+        .and_then(|at| Some(spent.get(at)?.saturating_sub(*usual.get(at)?)));
+    MoneyPace {
+        month: month_of(number),
+        to: month.to.map(date_of),
+        sentence: said(book, month, change, today),
+        spent,
+        usual,
+        change,
+    }
+}
+
+/// How a month goes against a usual one, day by day. Home says it too.
+pub(crate) fn pace(book: &Book, month: i32, today: i64) -> MoneyPace {
+    paced(book, &Month::new(book, month, today), month, today)
+}
+
+pub(crate) fn asked(input: Option<&MoneySpan>) -> Result<Option<Days>, AppError> {
     let Some(span) = input else {
         return Ok(None);
     };
@@ -491,41 +793,43 @@ fn asked(input: Option<&MoneySpan>) -> Result<Option<Days>, AppError> {
     Ok(Some(span))
 }
 
+/// The accounts whose balance an `id` of `choices` or of a group asks for.
+fn asked_of(book: &Book, choices: &[Choice], id: &str) -> Option<Vec<u64>> {
+    let chosen = Id::account(id).and_then(|n| choices.iter().find(|c| c.ids.contains(&n)));
+    chosen
+        .map(|c| c.ids.clone())
+        .or_else(|| book.accounts_of(id))
+}
+
 pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnalysis, AppError> {
-    let kind = input.kind.unwrap_or(MoneyPeriodKind::Six);
+    let kind = input.kind.unwrap_or(MoneyPeriodKind::ThisMonth);
     let asked = asked(input.span.as_ref())?;
     if asked.is_none() && kind == MoneyPeriodKind::Custom {
         return Err(AppError::validation("Choose the first and last day."));
     }
-    let now = days(run.now().get(..10).unwrap_or_default()).map_or(0, month);
+    let today = days(run.now().get(..10).unwrap_or_default()).unwrap_or_default();
     run.with(|inner| {
         let book = inner.book();
-        let end = latest(&book, now);
-        let span = asked.unwrap_or_else(|| usual_span(kind, end));
+        let span = asked.unwrap_or_else(|| usual_span(&book, kind, today));
         let choices = choices(&book);
         let of = input
             .account
             .as_deref()
             .map(|id| {
-                Id::account(id)
-                    .and_then(|n| choices.iter().find(|c| c.ids.contains(&n)))
-                    .map(|c| c.ids.as_slice())
+                asked_of(&book, &choices, id)
                     .ok_or_else(|| AppError::validation("That account is not here."))
             })
             .transpose()?;
         // A transfer's receiving side counts nowhere. Newest first, as held.
         let items: Vec<&Item> = book.items.iter().filter(|i| !i.hidden()).collect();
-        let earlier = earlier(kind, span);
-        let later = book.range().and_then(|r| later(kind, span, r.1));
-        let then = if kind == MoneyPeriodKind::Year {
-            Days {
-                from: year_before(span.from),
-                to: year_before(span.to),
-            }
-        } else {
-            span.before()
-        };
-        let then = (covered(&book, &items, span) && covered(&book, &items, then)).then_some(then);
+        let (earlier, later) = arrows(kind, span, today);
+        let one = single(span, today);
+        let month_of_one = one.map(|m| Month::new(&book, m, today));
+        let compared = one
+            .is_none()
+            .then(|| compared(&book, span, today))
+            .flatten()
+            .filter(|c| covered(&book, &items, c.now) && covered(&book, &items, c.then));
         let mine = within(&items, span);
         let mut by_month = Vec::new();
         let months: Vec<MoneyFlow> = span
@@ -536,7 +840,13 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
                 flow(&book, Some(m), state(&book, slice, &items), &items)
             })
             .collect();
-        let earlier_items = then.map(|t| within(&items, t));
+        let sides = compared.map(|c| (within(&mine, c.now), within(&items, c.then)));
+        let against = match (&month_of_one, &sides) {
+            (Some(month), _) => Against::Usual(month),
+            (None, Some((now, then))) => Against::Before(sums(now), sums(then)),
+            (None, None) => Against::Nothing,
+        };
+        let now = sums(&mine);
         let all = |wanted| months.iter().all(|m| m.state == wanted);
         let whole = if all(MoneyMonthState::Open) {
             MoneyMonthState::Open
@@ -558,22 +868,27 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
         Ok(MoneyAnalysis {
             kind,
             span: span.span(),
-            earlier: held
-                .first
-                .is_some_and(|first| earlier.to >= first)
-                .then(|| earlier.span()),
+            earlier: earlier
+                .filter(|e| held.first.is_some_and(|first| e.to >= first))
+                .map(Days::span),
             later: later.map(Days::span),
-            compared: then.map(Days::span),
+            compared: compared.map(|c| c.then.span()),
+            compared_to: compared
+                .filter(|c| c.now.to < span.to)
+                .map(|c| date_of(c.now.to)),
+            pace: one
+                .zip(month_of_one.as_ref())
+                .map(|(m, month)| paced(&book, month, m, today)),
+            cover: one.and_then(|m| book.cover(m)),
             total: flow(&book, None, whole, &mine),
-            // Compared only where statements cover every part of it.
-            before: earlier_items
-                .as_ref()
-                .map(|items| flow(&book, None, MoneyMonthState::Open, items)),
-            balance: course(&book, &shared, span, of),
+            change: sides.as_ref().map(|(now, then)| change(&book, now, then)),
+            balance: course(&book, &shared, span, of.as_deref()),
             net,
             accounts,
-            categories: categories(&book, &mine, earlier_items.as_deref(), &by_month),
+            categories: categories(&book, true, &now, &against, &by_month),
+            uncounted: categories(&book, false, &now, &against, &by_month),
             payees: payees(&book, &mine),
+            largest: largest(&book, &mine, &noted(&inner.store.data)),
             choices: choices.into_iter().map(|c| c.said).collect(),
             months,
         })

@@ -193,6 +193,8 @@ pub struct World {
     uploads: AtomicUsize,
     /// Seconds the clock has been put forward.
     pub later: Arc<AtomicI64>,
+    /// Another day than the usual one, where a test says so.
+    day: Arc<Mutex<Option<String>>>,
     /// Makes the other modules there are beside Transactions.
     others: Box<dyn Fn() -> Vec<Box<dyn Module>>>,
 }
@@ -201,12 +203,16 @@ fn open(
     dir: &Path,
     reader: Arc<Invented>,
     later: Arc<AtomicI64>,
+    day: Arc<Mutex<Option<String>>>,
     others: Vec<Box<dyn Module>>,
 ) -> Engine {
     let clock = Clock {
         now: Arc::new(move || NOW + later.load(Ordering::SeqCst)),
         // Always the same day, but for a moment before it: that one's day, back into December.
-        local: Arc::new(|at| {
+        local: Arc::new(move |at| {
+            if let Some(day) = day.lock().unwrap().as_ref() {
+                return format!("{day}T10:20");
+            }
             let back = ((NOW - at).max(0) + 86_399) / 86_400;
             format!("2026-12-{:02}T10:20", 26 - back.min(25))
         }),
@@ -245,13 +251,21 @@ impl World {
         .unwrap();
         let reader = Arc::new(Invented::default());
         let later = Arc::new(AtomicI64::new(0));
-        let engine = open(dir.path(), reader.clone(), later.clone(), others());
+        let day = Arc::new(Mutex::new(None));
+        let engine = open(
+            dir.path(),
+            reader.clone(),
+            later.clone(),
+            day.clone(),
+            others(),
+        );
         Self {
             dir,
             reader,
             engine: Some(engine),
             uploads: AtomicUsize::new(0),
             later,
+            day,
             others,
         }
     }
@@ -271,6 +285,11 @@ impl World {
         copy(self.dir.path(), folder);
     }
 
+    /// From now on it is this day, such as `2027-01-01`.
+    pub fn today(&mut self, day: &str) {
+        *self.day.lock().unwrap() = Some(day.into());
+    }
+
     pub fn engine(&self) -> &Engine {
         self.engine.as_ref().unwrap()
     }
@@ -283,6 +302,7 @@ impl World {
             self.dir.path(),
             self.reader.clone(),
             self.later.clone(),
+            self.day.clone(),
             others,
         ));
     }
@@ -368,8 +388,18 @@ impl World {
         self.query("overview", json!({}))
     }
 
+    /// Analysis of one whole month.
     pub fn month(&self, month: &str) -> Value {
-        self.query("overview", json!({ "month": month }))["month"].clone()
+        let (year, number) = month.split_once('-').unwrap();
+        let leap = year.parse::<u32>().unwrap() % 4 == 0;
+        let days = match number {
+            "02" if leap => 29,
+            "02" => 28,
+            "04" | "06" | "09" | "11" => 30,
+            _ => 31,
+        };
+        let span = json!({"from": format!("{month}-01"), "to": format!("{month}-{days}")});
+        self.query("analysis", json!({"kind": "custom", "span": span}))
     }
 
     pub fn list(&self, input: Value) -> Value {

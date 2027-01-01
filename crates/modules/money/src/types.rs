@@ -1108,9 +1108,13 @@ pub(crate) struct MoneyAnalysis {
     /// own. `later` never reaches past today: one that would is the usual one again.
     pub earlier: Option<MoneySpan>,
     pub later: Option<MoneySpan>,
-    /// What `before` and the changes are of. None where `pace` is there, which compares with usual,
-    /// or where statements do not cover both. It has the same shape, whole months earlier.
+    /// What `change` and the categories' changes are set against. None where `pace` is there,
+    /// which compares with usual, or where statements do not cover it. It has the same shape,
+    /// whole months earlier, and is cut at the same day where `compared_to` is there.
     pub compared: Option<MoneySpan>,
+    /// The day this span is compared up to: one that ends today goes as far as the bank account
+    /// furthest behind. None where the whole span is compared, or nothing is.
+    pub compared_to: Option<String>,
     /// How a single month goes. None for any other period.
     pub pace: Option<MoneyPace>,
     /// How far a single month goes, such as "Statements up to 28 December". None when all is in.
@@ -1118,8 +1122,8 @@ pub(crate) struct MoneyAnalysis {
     /// Oldest first. The first and last may be part of a month.
     pub months: Vec<MoneyFlow>,
     pub total: MoneyFlow,
-    /// The total of `compared`. None where `compared` is None.
-    pub before: Option<MoneyFlow>,
+    /// This span, up to `compared_to`, less `compared`. None where `compared` is None.
+    pub change: Option<MoneyChange>,
     /// What `balance` can be of, Net balance aside.
     pub choices: Vec<MoneyChoice>,
     /// The course of the balance, oldest first. The first point is the close of the day before
@@ -1144,6 +1148,18 @@ pub(crate) struct MoneyAnalysis {
     pub largest: Vec<MoneyRow>,
 }
 
+/// How much more there was than in the period compared with.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyChange {
+    #[specta(type = Number)]
+    pub money_in: i64,
+    #[specta(type = Number)]
+    pub spent: i64,
+    #[specta(type = Number)]
+    pub left: i64,
+}
+
 /// What was spent by each day of a month, against a usual one: the average of up to six open
 /// months before it, from three on.
 #[derive(Debug, Clone, Serialize, Type)]
@@ -1151,9 +1167,12 @@ pub(crate) struct MoneyAnalysis {
 pub(crate) struct MoneyPace {
     pub month: String,
     /// The last day of the month that everything is known for: today, the month's last, or where
-    /// the bank account furthest behind ends. None where that is before the month.
+    /// the bank account furthest behind ends. None where that is before the month. Only this
+    /// far is it compared.
     pub to: Option<String>,
-    /// Spent up to and with each day, from the 1st to `to`.
+    /// Spent up to and with each day, from the 1st to the last anything can be known for: today,
+    /// or the newest day any statement covers where that is earlier. Empty where that is before
+    /// the month. Not everything is in for the days after `to`.
     #[specta(type = Vec<Number>)]
     pub spent: Vec<i64>,
     /// The same of a usual month, for every day of this one. Empty where there is none yet.
@@ -1232,7 +1251,8 @@ pub(crate) struct MoneyCompared {
     #[specta(type = Number)]
     pub amount: i64,
     pub payments: u32,
-    /// `amount` less that of `compared`, or less what is usual by the same day where there is a `pace`.
+    /// This less that of `compared`, both up to `compared_to`, or spent by the pace's `to` less
+    /// what is usual by then.
     #[specta(type = Option<Number>)]
     pub change: Option<i64>,
     /// Its amount in each of the analysis's `months`, in the same order.
