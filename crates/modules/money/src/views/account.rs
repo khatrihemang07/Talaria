@@ -237,6 +237,7 @@ impl<'a> Of<'a> {
                         month: month_of(number),
                         day,
                         amount,
+                        estimated: false,
                     })
             })
             .take(LOWEST)

@@ -340,6 +340,15 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<MoneyStop, AppError> {
             .ok_or_else(gone)?;
         let row = stop_row(inner, s).ok_or_else(gone)?;
         let sections: &[Section] = s.answer.as_ref().map_or(&[], |a| &a.statements);
+        let app = |section: &Section| {
+            let label = section
+                .account
+                .mask
+                .as_ref()
+                .or(section.account.issuer.as_ref());
+            s.payments()
+                .then(|| mask(label.map_or("", String::as_str), None))
+        };
         let accounts = if s.state == State::Account {
             let new: Vec<&Section> = unknown(&inner.store, s)
                 .iter()
@@ -352,7 +361,7 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<MoneyStop, AppError> {
                     id: Id::NewAccount(n).to_string(),
                     name: mask(&name, None),
                     kind: count::kind_of(section),
-                    app: None,
+                    app: app(section),
                     ending: count::visible_digits(section)
                         .map(|d| d[d.len().saturating_sub(4)..].to_string()),
                 })
@@ -396,11 +405,10 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<MoneyStop, AppError> {
 // ---------- the settings page ----------
 
 fn statements(inner: &Inner, book: &Book) -> Vec<MoneyStatement> {
-    // How many transactions only one statement has, and how many a payment app named.
+    // How many transactions each file has, and how many no other one has.
     let data = &inner.store.data;
     let mut added: HashMap<u64, u32> = HashMap::new();
     let mut has: HashMap<u64, u32> = HashMap::new();
-    let mut paid = HashSet::new();
     for t in data.transactions.values() {
         let mut from: Vec<u64> = t
             .printings
@@ -417,11 +425,6 @@ fn statements(inner: &Inner, book: &Book) -> Vec<MoneyStatement> {
             *added.entry(*only).or_default() += 1;
         }
     }
-    for item in &book.items {
-        if let Some(reference) = &item.reference {
-            paid.insert((reference.as_str(), item.amount));
-        }
-    }
     let mut all: Vec<MoneyStatement> = data
         .statements
         .values()
@@ -435,33 +438,18 @@ fn statements(inner: &Inner, book: &Book) -> Vec<MoneyStatement> {
                 .map(|a| book.account_name(*a))
                 .collect();
             names.dedup();
-            let sections = s.answer.iter().flat_map(|a| &a.statements);
-            let rows = sections.flat_map(|s| &s.transactions);
-            let (transactions, own) = if s.payments() {
-                let matched = rows.clone().filter(|r| {
-                    r.reference
-                        .as_deref()
-                        .is_some_and(|f| paid.contains(&(f, r.amount_paise)))
-                });
-                (count_of(rows.clone().count()), count_of(matched.count()))
-            } else {
-                (
-                    has.get(&s.id).copied().unwrap_or_default(),
-                    added.get(&s.id).copied().unwrap_or_default(),
-                )
-            };
             MoneyStatement {
                 id: Id::Statement(s.id).to_string(),
                 file: mask(&s.file, None),
                 about: if s.payments() {
-                    "PhonePe names".into()
+                    "PhonePe payments".into()
                 } else {
                     names.join(", ")
                 },
                 from,
                 to,
-                transactions,
-                added: own,
+                transactions: has.get(&s.id).copied().unwrap_or_default(),
+                added: added.get(&s.id).copied().unwrap_or_default(),
                 on: s.added.get(..10).unwrap_or_default().into(),
             }
         })

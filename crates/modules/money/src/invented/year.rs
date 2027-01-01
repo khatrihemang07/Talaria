@@ -116,6 +116,7 @@ const LAST: [&str; 10] = [
     "S",
 ];
 
+#[derive(Clone)]
 pub(super) struct Line {
     pub account: Acct,
     pub date: String,

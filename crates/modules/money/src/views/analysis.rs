@@ -608,6 +608,7 @@ fn account_course(
         name: said.name.clone(),
         kind: said.kind,
         as_of: (known < last).then(|| date_of(known)),
+        estimated: vec![false; amounts.len()],
         amounts,
     })
 }

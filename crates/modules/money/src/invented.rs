@@ -431,34 +431,58 @@ fn place(store: &mut Store) -> Result<(), AppError> {
     Ok(())
 }
 
-/// What a payment app says of those the banks cut, for the two it is used for.
-fn app_names(
-    store: &mut Store,
-    run: &Run,
-    lines: &[(String, String, i64, String)],
-) -> Result<(), AppError> {
-    let rows: Vec<Value> = lines
-        .iter()
-        .filter_map(|(date, text, amount, reference)| {
-            let name = [
-                ("PRIYA NAMB", "Priya Nambissan"),
-                ("SANDEEP HA", "Sandeep Harolikar"),
-            ]
-            .iter()
-            .find(|cut| text.contains(cut.0))?
-            .1;
-            Some(row(
-                date,
-                &format!("Paid to {name}"),
-                *amount,
-                true,
-                reference,
-            ))
+/// The payments of a payment app that no statement has: one on a day of November the bank's
+/// statement covers, and those of December, when no bank statement is in yet. The account,
+/// month, day, who, rupees and reference.
+const APP_ONLY: &[(Acct, u32, u32, &str, i64, &str)] = &[
+    (Acct::Harbour, 11, 9, "Farida Flowers", 120, "639900000001"),
+    (Acct::Harbour, 12, 20, "Kirana Corner", 365, "639900000002"),
+    (Acct::Northway, 12, 21, "Dosa Point", 145, "639900000003"),
+    (Acct::Harbour, 12, 22, "Chai Adda", 60, "639900000004"),
+    (
+        Acct::Harbour,
+        12,
+        24,
+        "Priya Nambissan",
+        4200,
+        "639900000005",
+    ),
+];
+
+/// What a payment app exports: the payments the banks cut, named in full for the two it is used
+/// for, and a few no statement has.
+fn app_payments(store: &mut Store, run: &Run, lines: &[year::Line]) -> Result<(), AppError> {
+    let sections: Vec<Value> = [Acct::Northway, Acct::Harbour, Acct::Card]
+        .into_iter()
+        .map(|account| {
+            let named = lines.iter().filter(|l| l.out && l.account == account);
+            let mut rows: Vec<Value> = named
+                .filter_map(|l| {
+                    let name = [
+                        ("PRIYA NAMB", "Priya Nambissan"),
+                        ("SANDEEP HA", "Sandeep Harolikar"),
+                    ]
+                    .iter()
+                    .find(|cut| l.text.contains(cut.0))?
+                    .1;
+                    let text = format!("Paid to {name}");
+                    Some(row(&l.date, &text, l.amount, true, &l.reference))
+                })
+                .collect();
+            rows.extend(APP_ONLY.iter().filter(|p| p.0 == account).map(
+                |&(_, month, day, name, rupees, reference)| {
+                    let date = format!("2026-{month:02}-{day:02}");
+                    row(&date, &format!("Paid to {name}"), rupees, true, reference)
+                },
+            ));
+            // The app prints the last four digits of the number, and no more.
+            let label = format!("XXXXXX{}", account.last());
+            json!({"account": {"mask": label}, "transactions": rows, "checks": []})
         })
         .collect();
     let answer = json!({"version": 2, "outcome": "read", "kind": "payment_history",
-        "statements": [{"account": {}, "transactions": rows, "checks": []}]});
-    counted(run, store, "phonepe-2026.pdf", "2026-12-02T09:05", &answer)
+        "statements": sections});
+    counted(run, store, "phonepe-2026.pdf", "2026-12-26T09:05", &answer)
 }
 
 /// Fills a fresh Sandbox: January to November in, December partly, one stop of each kind.
@@ -469,18 +493,9 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
         }
         inner.store.atomic(|store| {
             accounts(store)?;
-            let mut paid = Vec::new();
             let year = year();
-            for (month, _, lines) in &year {
+            for (month, _, _) in &year {
                 let month = *month;
-                paid.extend(lines.iter().filter(|l| l.out).map(|l| {
-                    (
-                        l.date.clone(),
-                        l.text.clone(),
-                        l.amount,
-                        l.reference.clone(),
-                    )
-                }));
                 let added = if month == 12 {
                     "2026-12-19T09:00".to_string()
                 } else {
@@ -521,7 +536,8 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                 };
                 counted(run, store, &name, &added, &rewards(month))?;
             }
-            app_names(store, run, &paid)?;
+            let lines: Vec<year::Line> = year.iter().flat_map(|m| m.2.iter().cloned()).collect();
+            app_payments(store, run, &lines)?;
             place(store)?;
             let at = "2026-12-26T09:10";
             keep(

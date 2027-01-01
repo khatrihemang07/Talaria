@@ -393,6 +393,23 @@ fn cards_paid(book: &Book, item: &Item) -> Vec<MoneyCardPaid> {
         .collect()
 }
 
+/// What tells of a transaction.
+fn told(book: &Book, data: &Data, item: &Item) -> MoneyTold {
+    let printings = data.transactions.get(&item.id).map(|t| &t.printings);
+    if printings.is_some_and(|p| p.iter().any(|p| p.live && !p.app)) {
+        return MoneyTold::Statement;
+    }
+    let covered = days(&item.date).is_some_and(|day| {
+        let spans = book.account(item.account).map(|a| a.covered.as_slice());
+        spans.is_some_and(|s| s.iter().any(|s| s.0 <= day && s.1 >= day))
+    });
+    if covered {
+        MoneyTold::AppAlone
+    } else {
+        MoneyTold::AppSoFar
+    }
+}
+
 pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppError> {
     let until = month_number(&run.now()).unwrap_or_default();
     run.with(|inner| {
@@ -447,7 +464,7 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
             cards_paid: cards_paid(&book, item),
             after: item.balance.clone(),
             after_with: Vec::new(),
-            told: MoneyTold::Statement,
+            told: told(&book, data, item),
             net: days(&item.date).and_then(|day| net(&book, day)),
             transfer,
             can_unlink: item.line.way == Way::Transfer,

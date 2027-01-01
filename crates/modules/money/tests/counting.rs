@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 
 use std::os::unix::fs::PermissionsExt;
 
-use common::{Line, World, answer, harbour, payments_app, section};
+use common::{Line, World, answer, exported, harbour, label, section};
 use serde_json::{Value, json};
 use talaria_core::ErrorCode;
 
@@ -253,30 +253,36 @@ fn a_different_reference_is_a_different_payment_however_alike() {
 fn a_payment_app_gives_a_name_whichever_file_comes_first() {
     for app_first in [true, false] {
         let w = World::new();
-        let app = payments_app(&[
-            (
-                "2026-11-03",
-                "Paid to Mira Flower Stall",
-                -450,
-                "600000000001",
-            ),
-            ("2026-11-20", "Paid to Nobody Here", -77, "600000000077"),
-        ]);
+        let app = exported(vec![label(
+            Some("XXXXXX7788"),
+            &[
+                (
+                    "2026-11-03",
+                    "Paid to Mira Flower Stall",
+                    -450,
+                    "600000000001",
+                ),
+                ("2026-11-20", "Paid to Nobody Here", -77, "600000000077"),
+            ],
+        )]);
         if app_first {
+            w.first("app.pdf", &app);
+            w.add("nov.pdf", &november());
+        } else {
+            w.first("nov.pdf", &november());
             w.add("app.pdf", &app);
         }
-        w.first("nov.pdf", &november());
-        if !app_first {
-            w.add("app.pdf", &app);
-        }
-        assert_eq!(w.list(json!({}))["count"], 3, "its rows count nowhere");
+        assert_eq!(w.stops(), Vec::<Value>::new());
+        // The one no statement has counts too.
+        assert_eq!(w.list(json!({}))["count"], 4);
         assert_eq!(w.row("mira flower")["amount"], 45_000);
+        assert_eq!(w.row("nobody here")["amount"], 7700);
         let statements = w.holdings()["statements"].clone();
         let app = statements
             .as_array()
             .unwrap()
             .iter()
-            .find(|s| s["about"] == "PhonePe names")
+            .find(|s| s["about"] == "PhonePe payments")
             .unwrap();
         assert_eq!(
             (&app["transactions"], &app["added"]),
@@ -286,30 +292,40 @@ fn a_payment_app_gives_a_name_whichever_file_comes_first() {
 }
 
 #[test]
-fn a_payment_apps_name_needs_the_same_amount_and_a_day_at_most() {
+fn a_payment_apps_row_pairs_by_reference_and_the_same_amount_a_day_apart_at_most() {
     let w = World::new();
     w.first("nov.pdf", &november());
     w.add(
         "app.pdf",
-        &payments_app(&[
-            ("2026-11-03", "Paid to Wrong Amount", -451, "600000000001"),
-            ("2026-11-11", "Paid to Two Days Out", -1200, "600000000002"),
-            (
-                "2026-11-27",
-                "Received from Day Before Depot",
-                90_000,
-                "600000000003",
-            ),
-        ]),
+        &exported(vec![label(
+            Some("XXXXXX7788"),
+            &[
+                ("2026-11-03", "Paid to Wrong Amount", -451, "600000000001"),
+                ("2026-11-11", "Paid to Two Days Out", -1200, ""),
+                (
+                    "2026-11-27",
+                    "Received from Day Before Depot",
+                    90_000,
+                    "600000000003",
+                ),
+            ],
+        )]),
     );
     let names: Vec<String> = w
         .rows()
         .iter()
         .map(|r| r["face"]["name"].as_str().unwrap().to_lowercase())
         .collect();
+    // The first two are payments of their own, the third is the statement's.
     assert_eq!(
         names,
-        ["day before depot", "quill paper co", "zorba traders"]
+        [
+            "day before depot",
+            "two days out",
+            "quill paper co",
+            "wrong amount",
+            "zorba traders"
+        ]
     );
 }
 
