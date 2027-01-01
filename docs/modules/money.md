@@ -1,6 +1,6 @@
 # Transactions
 
-Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget and does not pay or move money. A balance is of a day, never of now. The approved design is `design/prototypes/transactions-3/`, less what it says is estimated; earlier ones are beside it.
+Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget and does not pay or move money. The approved design is `design/prototypes/transactions-3/`; earlier ones are beside it.
 
 ## Places
 
@@ -15,7 +15,7 @@ Each thing is in one place. What was Overview is in Analysis; what was Balances,
 ## The list
 
 - It starts with the newest payment. The bar on top says the month in view, with its totals of whatever is listed, and jumps to any month; from there it goes on both ways.
-- A row says its account and, where a statement printed one, what that account held right after it. Banks print none on cards.
+- A row says its account and what that account held right after it, with "≈" where that is estimated. A card's is below zero, and of its whole bill.
 - A payment's details open beside the list only when it is pressed, and close again. On a phone they are a sheet.
 
 ## Accounts and groups
@@ -30,17 +30,22 @@ Each end is a year, and where wanted a month and a day: From takes the first day
 
 ## Balances
 
-Worked out from what counted statements print (ADR 0021); nothing is stored.
+Worked out from what counted statements print (ADR 0021) and the transactions known since; nothing is stored.
 
-- **Net balance** is what the bank accounts held. Cards, loans, investments and cash are never in it. Cards are listed beside it with what they owed.
-- A card bill is owed once, however many cards it lists. Between bills it is the last bill and the transactions since, said to be worked out.
+- **After every transaction**: the printed balance, else the day's close less what came later that day. So a day's last row and its balance always agree.
+- **Carried on** from the last printed amount, and over a gap between two statements. Before the first statement it goes back from what that opened with; with no statement at all it starts from 0. Each printed amount sets it right.
+- **Estimated**, and shown with "≈", until a statement bears it out. Between two printed amounts that the transactions add up to, it is borne out.
+- A payment only PhonePe tells of moves a balance only on a day no statement covers. On a covered day what the bank printed decides.
+
+- **Net balance** is what the bank accounts held. Cards, loans, investments and cash are never in it. Cards are listed beside it with what they owed. Under it, **After cards** is Net balance less what the cards owed.
+- A card bill is owed once, however many cards it lists. Between bills it is the last bill and the transactions since.
 - A payment that waits for a card's statement is taken off each card only as far as that card shows receiving it. With nothing received, it is treated as any payment matched with no card.
 - After a card's last bill, a payment from a bank account is taken off what is owed where it is matched to that card or names its number. One that only equals the bill counts only within 45 days of it, paid to nobody in particular (not a person or a shop), and where it fits one bill only and that bill fits one such payment only.
-- A day statements do not cover shows the last known amount with its date, and names the bank accounts behind.
+- A day statements do not cover shows the amount carried on, how far statements go, and names the bank accounts behind.
 - A bank account or card whose last statement ended more than 60 days before the day shown, or before the newest statement if that is earlier, is listed apart.
 - A day with no balance known for a bank account, as before its first statement, names it as not counted, and one with no amount known for a card, as where its bills print none, names it under the cards, unless it opened with nothing. Only a bank account makes Net balance incomplete.
 
-A transaction says both its account's balance after it, where one was printed, and Net balance at the end of its day. A day in the list closes with the chosen account's balance, or, with no account chosen, with Net balance. Neither is said where a search, a category, a payee or In and out narrows the list. Banks print no time, so there is no Net balance in the middle of a day.
+A transaction says both its account's balance after it and Net balance, with After cards, at the end of its day. A day in the list closes with the chosen account's balance, or, with no account chosen, with Net balance. Neither is said where a search, a category, a payee or In and out narrows the list. Banks print no time, so there is no Net balance in the middle of a day.
 
 Net balance and what Analysis says **stayed in the bank** can differ. The chief reason is cards: Spent counts a card purchase when it is made, and the money leaves the bank only when the bill is paid.
 
@@ -57,7 +62,7 @@ Net balance and what Analysis says **stayed in the bank** can differ. The chief 
 | Question | Answer |
 |---|---|
 | Needs | `uv` on the Mac, to set up the statement reader (ADR 0015). The internet once, at set-up |
-| Data in | PDF, XLS, XLSX and CSV statements the user adds, several at once, from any device; statements that arrived by mail, once allowed (ADR 0019). PhonePe's export, for names only |
+| Data in | PDF, XLS, XLSX and CSV statements the user adds, several at once, from any device; statements that arrived by mail, once allowed (ADR 0019). PhonePe's export, for payments and names |
 | Holds | Every statement, unlocked, for good; what they print; the user's choices |
 | Leaves the Mac | Nothing |
 | Secrets | Statement passwords, in one owner-only file in the module's folder. Never shown again, never in an answer, Activity or a log |
@@ -115,7 +120,11 @@ One stop at a time: an unlocked file can still stop for its account. The first s
 - **Instalments** are card transactions like any other, spent in their month. A **plan** is a card's instalments of one count, numbered in order, about a month apart and of about one amount, each joined to the next nearest in amount. It is linked to the "transfer to merchant EMI" credit up to 45 days before its first, and so to the purchase that credit cancels, only where one plan and one credit fit: instalment times count must be near the purchase, 95% to 150% of it, as interest adds to it. A linked instalment takes the purchase's payee and category; a category chosen for it alone comes first. Any other is "Card EMI", under Other.
 - **A purchase moved to instalments** is cancelled by the credit: the nearest of that amount on that card in the 90 days before, else the only larger one in the 7 days before, lowered by the credit. What was moved is not counted as paid to the shop, nor as received from it.
 - **A refund** lowers its payee's category.
-- **PhonePe** gives names: a row is matched by its UPI reference and amount within a day, whichever of the two files comes first. A row that matches nothing waits and is not counted.
+- **PhonePe** tells of payments as statements do (ADR 0024), and the same one counts once. Whichever file comes first makes it; the other adds its details: the day, balance and text from the bank, the full name and the time from PhonePe.
+  - They pair one to one within a day, by UPI reference, and by amount and nearest day where one side prints none. References that differ are two payments.
+  - Each label in the export, such as "HARBOUR R", leads to the account its rows pair with. One that pairs with nothing stops and asks which account it is.
+  - A payment only PhonePe tells of counts. Its details say whether no statement covers its day yet, or one does and does not list it.
+  - It covers no days: months stay open, and "statements go up to" ignores it.
 
 ## Payees and categories
 
