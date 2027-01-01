@@ -75,7 +75,8 @@ describe('how the last check is said', () => {
 
   it('says the day where it was not today, and less where less is told', () => {
     expect(said({ last: null }, '2026-12-27')).toBe('Last checked 26 Dec 15:37');
-    expect(said({ checked: null })).toBe('Not checked yet');
+    expect(said({ checked: null, senders: mail({}).senders })).toBe('Not checked yet');
+    expect(said({ checked: null, senders: [] })).toBe('No senders approved yet');
   });
 
   it('leaves out seconds that are none', () => {

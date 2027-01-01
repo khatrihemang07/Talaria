@@ -43,7 +43,8 @@ export const whenSaid = (at: string, today: string) =>
   `${at.slice(0, 10) === today ? 'today' : dayBrief(at.slice(0, 10), today)} ${at.slice(11, 16)}`;
 
 export function idleSaid(mail: MoneyMail, today: string): string {
-  if (!mail.checked) return 'Not checked yet';
+  if (!mail.checked)
+    return mail.senders.some((s) => s.state === 'on') ? 'Not checked yet' : 'No senders approved yet';
   const said = [`Last checked ${whenSaid(mail.checked, today)}`];
   if (mail.last) {
     const { seconds, statements } = mail.last;

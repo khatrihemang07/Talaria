@@ -1128,7 +1128,7 @@ fn statements_come_from_mail_and_are_counted() {
                 .unwrap()
                 .iter()
                 .all(|s| s["left"] == 0);
-            (m["checking"] == false && m["search"].is_null() && !m["checked"].is_null() && left)
+            (m["checking"] == false && m["search"].is_null() && !m["searched"].is_null() && left)
                 .then_some(())
         });
         read_everything(&engine)

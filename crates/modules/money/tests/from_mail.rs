@@ -6,7 +6,7 @@
 mod common;
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -289,7 +289,7 @@ fn idle(w: &World) -> bool {
 /// Turned on, with the senders found.
 fn found(w: &World) {
     allow(w, true);
-    w.until("the senders", || !mail(w)["checked"].is_null() && idle(w));
+    w.until("the senders", || !mail(w)["searched"].is_null() && idle(w));
 }
 
 fn turn(w: &World, on: bool, back: &str) -> Value {
@@ -875,10 +875,38 @@ fn with_no_senders_it_says_it_looked() {
     found(&w);
     let m = mail(&w);
     assert_eq!(m["senders"], json!([]));
-    assert!(!m["checked"].is_null());
+    assert!(!m["searched"].is_null());
+    assert!(m["checked"].is_null(), "nobody's mails were looked at");
     w.act("mail_find", Value::Null);
     w.until("asked again", || giver.asked("senders").len() == 2);
     assert_eq!(entries(&w, "Statements from Mail"), Vec::<String>::new());
+}
+
+#[test]
+fn turned_on_it_says_at_once_that_it_searches() {
+    let (w, giver) = world();
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    let told = Arc::new(AtomicU64::new(0));
+    let hears = told.clone();
+    w.engine().on_change(move |_| {
+        hears.fetch_add(1, Ordering::SeqCst);
+    });
+    allow(&w, true);
+    // How often it had told when the search was last not shown yet.
+    let mut before = told.load(Ordering::SeqCst);
+    loop {
+        let now = told.load(Ordering::SeqCst);
+        if !mail(&w)["search"].is_null() {
+            break;
+        }
+        before = now;
+        thread::sleep(Duration::from_millis(2));
+    }
+    // Its end would tell too, so that is long after.
+    thread::sleep(Duration::from_millis(500));
+    assert!(told.load(Ordering::SeqCst) > before, "told of the search");
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    quiet_senders(&w);
 }
 
 #[test]

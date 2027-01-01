@@ -85,6 +85,11 @@ fn brought(store: &mut Store, post: &Post) -> Result<Vec<Note>, AppError> {
 
 fn checked(store: &mut Store, run: &Run) -> Result<(), AppError> {
     store.set_meta("mail_checked", &run.now())?;
+    looked_round(store, run)
+}
+
+/// The six hours start anew. With no sender on there is nothing to check, so it is not said.
+fn looked_round(store: &mut Store, run: &Run) -> Result<(), AppError> {
     store.set_meta("mail_checked_at", &(run.setup.clock.now)().to_string())
 }
 
@@ -221,12 +226,14 @@ impl Run {
     /// One step, which asks Mail once at most. `false` when there is nothing to do for now.
     fn mail_step(&self, kind: Kind, looked_around: &mut Option<Instant>) -> bool {
         let offers = self.ctx.offers();
-        let Ok((allowed, turned, job, notes)) = self.with(|inner| {
+        let Ok((allowed, turned, job, notes, shown)) = self.with(|inner| {
             // Seen under the lock: one seen before it could undo what the other thread did
             // since.
             let allowed = offers.allowed(FROM, OFFER);
             let turned = self.turned.load(Ordering::SeqCst);
+            let before = inner.post.search.is_some();
             let job = next(self, inner, kind, allowed)?;
+            let shown = !before && inner.post.search.is_some();
             // What a look brought is said once it is over, however it ended.
             let said =
                 kind == Kind::Checks && inner.store.data.senders.values().any(|s| s.brought > 0);
@@ -236,10 +243,13 @@ impl Run {
             } else {
                 Vec::new()
             };
-            Ok((allowed, turned, job, notes))
+            Ok((allowed, turned, job, notes, shown))
         }) else {
             return false;
         };
+        if shown {
+            self.ctx.changed();
+        }
         for note in notes {
             let _ = self.ctx.record(note);
             self.ctx.changed();
@@ -324,7 +334,7 @@ impl Run {
                 .map(|s| s.address.clone())
                 .collect();
             if on.is_empty() {
-                inner.store.atomic(|store| checked(store, self))?;
+                inner.store.atomic(|store| looked_round(store, self))?;
             }
             for address in on {
                 inner.post.look_again(address);
@@ -579,7 +589,12 @@ impl Run {
             // A short one that follows has its own time.
             inner.post.search = None;
             if inner.post.then_fetch() {
-                inner.post.add(Job::All);
+                let senders = &inner.store.data.senders;
+                if senders.values().any(|s| s.state == MoneySenderState::On) {
+                    inner.post.add(Job::All);
+                } else {
+                    inner.store.atomic(|store| looked_round(store, self))?;
+                }
             }
             inner.post.done(job);
             Ok(())
