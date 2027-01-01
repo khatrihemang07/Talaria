@@ -4,6 +4,7 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import type { MoneyData } from './adapter';
   import Face from './Face.svelte';
+  import Guess from './Guess.svelte';
   import { dayShort, plural, rupees } from './format';
   import { colourOf, find } from './looks';
   import Minis from './Minis.svelte';
@@ -43,6 +44,7 @@
         props: {
           title: `All payments to ${payee.face.name}`,
           current: payee.category,
+          guessed: payee.guessed,
           payee: { id: payee.face.id, name: payee.face.name, payments: payee.payments },
         },
       },
@@ -56,7 +58,8 @@
     <Name face={payee.face} was={payee.was} {host} />
     <p class="tx-dfig"><span {@attach shrinkToFit}>{rupees(amount, true)}</span></p>
     <p class="sub">{payee.monthly ?? (incoming ? 'Money in, in all' : `${plural(payee.payments, 'payment')} in all`)}</p>
-    <Pill way="out" category={payee.category} {categories} big change={category} disabled={host.off} />
+    <Pill way="out" category={payee.category} {categories} big guessed={payee.guessed} change={category} disabled={host.off} />
+    {#if payee.guessed && payee.face.id && payee.category}<Guess id={payee.face.id} who={payee.face.name} category={payee.category} {host} change={category} />{/if}
   </header>
   <section class="tx-sec" aria-label="Month by month">
     <header class="tx-ch">

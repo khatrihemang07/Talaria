@@ -8,6 +8,7 @@
   import AfterCards from './AfterCards.svelte';
   import Est from './Est.svelte';
   import Face from './Face.svelte';
+  import Guess from './Guess.svelte';
   import { LEFT_FROM, openAccount, openDay, type Other, SELECTED } from './go';
   import { approx, dayBrief, dayName, dayShort, names, plural, rupees, signed } from './format';
   import { colourOf, find } from './looks';
@@ -42,6 +43,7 @@
   const row = $derived(t.row);
   const payee = $derived(t.payee);
   const counted = $derived(row.way === 'out' || row.way === 'refund');
+  const guessed = $derived(counted && !!row.guessed);
   const plan = $derived(t.plan ?? null);
   /** The purchase, where it is known, and then each instalment of it. */
   const bought = $derived(
@@ -138,6 +140,7 @@
           title: `Category for ${row.face.name}`,
           current: row.category,
           ids: [row.id],
+          guessed,
           payee: payee && { id: payee.face.id, name: payee.face.name, payments: payee.payments },
         },
       },
@@ -165,11 +168,12 @@
     <Face face={row.face} {categories} category={row.category} {incoming} />
     <div class="tx-dwho">
       <Name face={payee?.face ?? row.face} was={payee?.was ?? null} {host} />
-      <Pill way={row.way} category={row.category} {categories} change={counted ? category : undefined} disabled={host.off} />
+      <Pill way={row.way} category={row.category} {categories} {guessed} change={counted ? category : undefined} disabled={host.off} />
     </div>
     <p class="tx-dfig" class:in={incoming}><span {@attach shrinkToFit}>{incoming || row.way === 'refund' ? '+' : ''}{rupees(row.amount)}</span></p>
     {#if close}<button type="button" class="ibtn" aria-label="Close" onclick={close}><Icon name="close" /></button>{/if}
   </header>
+  {#if guessed && payee?.face.id && row.category}<Guess id={payee.face.id} who={payee.face.name} category={row.category} {host} change={category} />{/if}
   {#if row.way === 'refund'}<p class="sub">A refund: it lowers this category.</p>{/if}
   {#if TOLD[t.told]}<p class="sub">{TOLD[t.told]}</p>{/if}
   {#if t.onlyThis}<p class="sub">Chosen for this payment alone.</p>{/if}

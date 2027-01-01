@@ -240,6 +240,42 @@ body.is-phone .tx-cat {
   padding-left: 36px;
 }
 
+/* AI's guess: a broken edge, until the user keeps or changes it. */
+.tx-pill.guessed,
+.tx-cat.guessed {
+  outline: 1px dashed color-mix(in srgb, var(--c, var(--cat-grey)) 60%, var(--text));
+  outline-offset: -1px;
+}
+.tx-guess {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tx-dhead .tx-guess {
+  justify-content: center;
+}
+.tx-guess > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text2);
+  font-size: var(--fs2);
+}
+.tx-guess svg,
+.tx-keep svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.tx-keep {
+  flex: none;
+  white-space: normal;
+}
+body.is-phone .tx-guess .btn {
+  min-height: 44px;
+}
+
 /* The picker: search, the most used, then both levels. Only the list under the search scrolls. */
 .dialog.menu:has(.tx-tree) {
   display: flex;

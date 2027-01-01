@@ -16,8 +16,11 @@
     ids = [],
     payee = null,
     after = undefined,
+    guessed = false,
     host,
   }: {
+    /** `current` is AI's guess: choosing it makes it the user's, for everything paid to them. */
+    guessed?: boolean;
     title: string;
     current?: string | null;
     /** The payments. Empty with a payee, for everything paid to them. */
@@ -33,17 +36,21 @@
   let box = $state<HTMLElement>();
 
   async function choose(category: string) {
-    if (category === current) return host.close();
+    if (category === current) return guessed && payee ? place(payee.id, category) : host.close();
+    // Their only payment: the guess is the payee's, and so is the answer.
+    if (guessed && ids.length === 1 && payee?.payments === 1) return move(category, true);
     if (ids.length === 1 && payee && payee.payments > 1) {
       chosen = category;
       await tick();
       return box?.querySelector<HTMLElement>('.btn')?.focus();
     }
     if (ids.length) move(category, false);
-    else if (payee) {
-      host.close();
-      void host.act('place', { id: payee.id, category });
-    }
+    else if (payee) place(payee.id, category);
+  }
+
+  function place(id: string, category: string) {
+    host.close();
+    void host.act('place', { id, category });
   }
 
   function move(category: string, all: boolean) {
@@ -60,6 +67,6 @@
     <p class="sub">{plural(payee.payments, 'payment')}, and those still to come</p>
     <button type="button" class="btn" disabled={host.off} onclick={() => move(chosen!, false)}>Only this one</button>
   {:else}
-    <Tree {title} {current} {choose} {host} />
+    <Tree {title} {current} {choose} {guessed} {host} />
   {/if}
 </div>

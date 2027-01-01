@@ -80,6 +80,13 @@
         .slice(0, QUICK);
     return { person: of(used?.people), shop: of(used?.shops), bank: of(used?.all) };
   });
+  const guessing = $derived(data.overview?.guessing);
+  /** What a row offers: a guess to keep first, and then the most used beside it. */
+  const offered = (name: MoneyWhoName) => {
+    const guess = categories.find((c) => c.id === name.guess);
+    if (!guess) return quick[name.face.kind];
+    return [guess, ...quick[name.face.kind].filter((c) => c.id !== guess.id)].slice(0, QUICK);
+  };
   const said = (id: string) => {
     const c = categories.find((c) => c.id === id);
     const above = categories.find((t) => t.id === c?.parent);
@@ -153,7 +160,13 @@
       <input class="field" type="search" aria-label="Search payees" placeholder="Search payees" autocomplete="off" data-first={!host.phone || undefined} bind:value={query} oninput={narrowed} />
     </label>
   </div>
-  {#if host.offReason}<p class="sub off" role="status">{host.offReason}</p>{/if}
+  {#if host.offReason}
+    <p class="sub off" role="status">{host.offReason}</p>
+  {:else if guessing?.asking}
+    <p class="sub off" role="status">AI is guessing what some shops sell.</p>
+  {:else if guessing?.trouble}
+    <p class="sub off" role="status">AI cannot guess categories now. {guessing.trouble}</p>
+  {/if}
   <div class="tx-slist" bind:this={list} onscroll={scrolled}>
     {#if !who.value}
       <p class="quiet" role="status">{who.failed ? 'That is not in the saved copy.' : 'Reading'}</p>
@@ -164,7 +177,7 @@
         <div class="tx-srow" data-payee={id}>
           <div class="sh">
             <Face face={name.face} {categories} size="s" />
-            <span class="who"><b>{name.face.name}</b><small>{plural(name.payments, 'payment')}{name.latest[0] ? `, last ${dayBrief(name.latest[0].date, host.now.date)}` : ''}</small></span>
+            <span class="who"><b>{name.face.name}</b><small>{plural(name.payments, 'payment')}{name.latest[0] ? `, last ${dayBrief(name.latest[0].date, host.now.date)}` : ''}{name.guess && !done ? " · AI's guess" : ''}</small></span>
             <span class="tx-amt">{rupees(name.total)}</span>
           </div>
           {#if done}
@@ -175,8 +188,9 @@
             </div>
           {:else}
             <div class="sugg" role="group" aria-label="Place {name.face.name} in">
-              {#each quick[name.face.kind] as c (c.id)}
-                <button type="button" class="tx-cat" style:--c={lookOf(categories, c.id).colour} disabled={host.off} onclick={() => place(name, c.id)}><i aria-hidden="true"></i><span>{c.name}</span></button>
+              {#each offered(name) as c (c.id)}
+                {@const keep = c.id === name.guess}
+                <button type="button" class="tx-cat" class:guessed={keep} style:--c={lookOf(categories, c.id).colour} disabled={host.off} onclick={() => place(name, c.id)}><i aria-hidden="true"></i><span>{keep ? `Keep ${c.name}` : c.name}</span></button>
               {/each}
               <button type="button" class="tx-cat other" aria-haspopup="dialog" aria-label="More categories for {name.face.name}" disabled={host.off} onclick={() => pick(name)}><span>More…</span></button>
             </div>
@@ -200,7 +214,7 @@
   <div class="tx-over" bind:this={over} onkeydown={overKeys}>
     <button type="button" class="shade" tabindex="-1" aria-label="Back to the payees" onclick={unpick}></button>
     <div class="tx-overbox" role="dialog" aria-label="Category for {picking.face.name}">
-      <Tree title="Category for {picking.face.name}" {host} choose={(category) => {
+      <Tree title="Category for {picking.face.name}" {host} current={picking.guess} guessed={!!picking.guess} choose={(category) => {
         const name = picking!;
         picking = null;
         last = 0;
