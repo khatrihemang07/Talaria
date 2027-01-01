@@ -17,7 +17,8 @@ use talaria_core::{
     SettingValue,
 };
 
-use crate::book::{Book, UNSORTED};
+use crate::book::Book;
+use crate::categories;
 use crate::derive::Way;
 use crate::mask::mask;
 use crate::model::Guess;
@@ -198,7 +199,6 @@ fn shops(inner: &Inner, book: &Book) -> Vec<Shop> {
         .iter()
         .filter(|(key, p)| {
             p.kind == MoneyKind::Shop
-                && p.named
                 && !p.placed
                 && paid.contains(key.as_str())
                 && !guesses.contains_key(*key)
@@ -207,7 +207,7 @@ fn shops(inner: &Inner, book: &Book) -> Vec<Shop> {
         .filter_map(|(key, p)| {
             Some(Shop {
                 key: key.clone(),
-                name: sent(&p.read)?,
+                name: sent(p.proven.as_deref()?)?,
             })
         })
         .collect();
@@ -216,19 +216,28 @@ fn shops(inner: &Inner, book: &Book) -> Vec<Shop> {
     all
 }
 
-/// The categories a shop may be said to be of, with how each is named.
+/// The categories a shop may be said to be of, with how each is named: those Talaria ships,
+/// still under their own name and category, and counting as spent. Any other name is the
+/// user's, and may be a relative's.
 fn categories(book: &Book) -> Vec<(String, String)> {
+    let shipped = categories::first();
     let name = |id: &str| {
-        book.category(id)
-            .map_or_else(String::new, |c| clean(&mask(&c.name, None), LONGEST))
+        shipped
+            .iter()
+            .find(|c| c.id == id)
+            .map_or_else(String::new, |c| c.name.clone())
     };
-    book.categories
+    shipped
         .iter()
-        .filter(|c| c.id != UNSORTED && !PRIVATE.contains(&book.top_of(&c.id)))
+        .filter(|c| !PRIVATE.contains(&c.parent.as_deref().unwrap_or(&c.id)))
+        .filter(|c| {
+            book.category(&c.id)
+                .is_some_and(|own| own.counts && own.name == c.name && own.parent == c.parent)
+        })
         .map(|c| {
             let said = match &c.parent {
-                Some(parent) => format!("{} > {}", name(parent), name(&c.id)),
-                None => name(&c.id),
+                Some(parent) => format!("{} > {}", name(parent), c.name),
+                None => c.name.clone(),
             };
             (c.id.clone(), said)
         })
@@ -314,7 +323,7 @@ fn keep(
             for (shop, category) in shops.iter().zip(said) {
                 // The user may have said meanwhile, or the category may be gone.
                 let category = category.filter(|c| {
-                    book.category(c).is_some()
+                    book.category(c).is_some_and(|c| c.counts)
                         && book.payees.get(&shop.key).is_some_and(|p| !p.placed)
                 });
                 if category.is_some() {
@@ -373,6 +382,10 @@ fn failed(run: &Run, reason: String) {
 /// Waits for the answer with no lock held. None when the module stopped or it was turned off.
 fn answer(run: &Run, request: AiRequest) -> Option<Result<AiAnswer, AppError>> {
     let (sender, answers) = channel();
+    // It may have been turned off while what goes out was put together.
+    if run.stopped.load(Ordering::Relaxed) || !run.guess.on() {
+        return None;
+    }
     let asked = run.ctx.ai().ask(request, move |answer| {
         // Nobody listens when it was given up.
         let _ = sender.send(answer);

@@ -235,6 +235,8 @@ fn choices(data: &Data) -> Choices {
                 .insert(category.id.clone(), parent.id.clone());
         }
     }
+    let uncounted = data.categories.values().filter(|c| !c.counts);
+    choices.uncounted = uncounted.map(|c| c.id.clone()).collect();
     for guess in data.guesses.values() {
         if let Some(category) = &guess.category {
             choices

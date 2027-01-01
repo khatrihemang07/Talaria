@@ -85,6 +85,8 @@ pub(crate) struct Choices {
     pub moved: HashMap<String, String>,
     /// What AI guessed of a shop, by its key. Only where nothing else says.
     pub guesses: HashMap<String, String>,
+    /// Top categories that do not count as spent.
+    pub uncounted: HashSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,8 +139,8 @@ pub(crate) struct Payee {
     pub placed: bool,
     /// The category is AI's guess.
     pub guessed: bool,
-    /// `read` is a name a statement or `PhonePe` printed, not a label or a handle's letters.
-    pub named: bool,
+    /// The name that may leave the Mac (ADR 0026), where one is beyond doubt a shop's.
+    pub proven: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]

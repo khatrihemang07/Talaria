@@ -64,7 +64,7 @@ Net balance and what Analysis says **stayed in the bank** can differ. The chief 
 | Needs | `uv` on the Mac, to set up the statement reader (ADR 0015). The internet once, at set-up |
 | Data in | PDF, XLS, XLSX and CSV statements the user adds, several at once, from any device; statements that arrived by mail, once allowed (ADR 0019). PhonePe's export, for payments and names |
 | Holds | Every statement, unlocked, for good; what they print; the user's choices |
-| Leaves the Mac | Nothing, unless "Guess categories with AI" is on: then names of shops and of categories (ADR 0026) |
+| Leaves the Mac | Nothing, unless "Guess categories with AI" is on: then names of businesses and of shipped categories, never of people (ADR 0026) |
 | Secrets | Statement passwords, in one owner-only file in the module's folder. Never shown again, never in an answer, Activity or a log |
 | By itself | Reads what was added, one file at a time. Looks for new statements in Mail at start, every six hours and on Check now, once allowed |
 | Waiting items | A statement that needs a password, has a new account, or does not add up. Nothing else |
@@ -164,7 +164,7 @@ The first that applies decides:
 
 **Who is this?** lists every person and shop nobody placed, and every guessed shop paid ₹1,000 or more in all, of all time, the most paid out first. Choosing any category for them places them.
 
-**Guesses** (ADR 0026). "Guess categories with AI" is off at first. Turned on, and after statements are counted, shops nobody placed are asked about, 40 names to a request and at most 20 requests a day, each name once. Only a confident answer applies, and the payee then counts as placed and says it is a guess. Choosing its category, also the guessed one, makes it the user's. Activity says how many were guessed, and Undo takes that lot back for good. Turned off, guesses stay. With no AI connection, or after a failure, the page says why; a failure is tried again an hour later.
+**Guesses** (ADR 0026). "Guess categories with AI" is off at first. Turned on, and after statements are counted, shops nobody placed are asked about, only those beyond doubt a shop (a card or POS purchase that is not UPI, or a whole business word in a name printed whole) and only with the shipped, unrenamed categories that count as spent, never Family, People or Friends, 40 names to a request and at most 20 requests a day, each name once. Only a confident answer applies, and the payee then counts as placed and says it is a guess. Choosing its category, also the guessed one, makes it the user's. Activity says how many were guessed, and Undo takes that lot back for good. Turned off, guesses stay. With no AI connection, or after a failure, the page says why; a failure is tried again an hour later.
 
 **Small** payments are ₹200 or less, out, to a payee nobody placed. The list folds two or more on one day into one row.
 

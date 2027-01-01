@@ -256,6 +256,20 @@ pub(super) fn is_business(names: &[&str], ids: &[&str]) -> bool {
         || names.iter().any(|name| business(name) || company(name))
 }
 
+/// Business words that a person's name can hold: a driver's trade, a surname a bank cut, and
+/// the cut forms of longer words.
+const DOUBTFUL: [&str; 7] = ["auto", "pri", "priv", "limi", "limit", "limite", "cente"];
+
+/// Whether a whole word of a name is one only a business has, by the strict test of what may
+/// leave the Mac. No UPI ID or company shape counts.
+pub(super) fn surely_business(name: &str) -> bool {
+    let listed = &words().raw.business_words;
+    name.split(|c: char| !c.is_alphanumeric()).any(|word| {
+        listed.iter().any(|w| word.eq_ignore_ascii_case(w))
+            && !DOUBTFUL.iter().any(|w| word.eq_ignore_ascii_case(w))
+    })
+}
+
 /// What a shop sells, when a whole word of its name says so.
 pub(super) fn category_of(name: &str) -> Option<&'static str> {
     let listed = &words().raw.category_words;

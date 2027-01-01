@@ -147,8 +147,8 @@ impl Module for Money {
                     key: guess::SETTING.into(),
                     label: "Guess categories with AI".into(),
                     help: Some(
-                        "AI is sent the names of shops nobody placed and your category names, \
-                         but for Family and People. Never people, amounts or statements."
+                        "AI is sent the names of businesses nobody placed and the categories \
+                         Talaria came with. Never people, amounts or statements."
                             .into(),
                     ),
                     group: Some("Categories".into()),

@@ -57,6 +57,8 @@ impl<'a> Said<'a> {
         shop.then(|| self.find(key, |k| follow(choices, choices.guesses.get(k)?)))
             .flatten()
             .filter(|category| category != UNSORTED)
+            // A guess takes nothing out of what was spent.
+            .filter(|category| !choices.uncounted.contains(top(choices, category)))
     }
 }
 
@@ -204,7 +206,7 @@ fn payees(
             kind,
             placed: by_user || known || guessed,
             guessed,
-            named: group.named,
+            proven: group.proven.clone(),
             category,
         };
         (key.clone(), payee)

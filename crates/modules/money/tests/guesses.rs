@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use common::{World, harbour};
+use common::{World, answer, harbour, section};
 use serde_json::{Value, json};
 use talaria_core::{
     AiAccess, AiAnswer, AiFound, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AppError, ErrorCode,
@@ -216,7 +216,6 @@ const PROMPT: &str = "CATEGORIES
 food: Food
 food.groceries: Food > Groceries
 food.eating_out: Food > Eating out
-food.delivery: Food > Delivery
 home: Home
 home.rent: Home > Rent
 home.domestic_help: Home > Domestic help
@@ -237,7 +236,6 @@ trips.bus: Travel > Bus
 trips.flights: Travel > Flights
 trips.hotels: Travel > Hotels
 shopping: Shopping
-health: Health
 health.pharmacy: Health > Pharmacy
 health.doctor: Health > Doctor
 leisure: Leisure
@@ -247,9 +245,6 @@ leisure.movies: Leisure > Movies
 leisure.events: Leisure > Events
 insurance: Insurance
 loans: Loans
-investments: Investments
-investments.mutual_funds: Investments > Mutual funds
-investments.stocks: Investments > Stocks
 other: Other
 other.cash: Other > Cash
 other.charges: Other > Charges
@@ -307,6 +302,18 @@ fn only_shop_names_and_the_category_list_leave() {
                 "icon": "heart", "counts": true}),
         );
     }
+    // Any the user added or renamed may hold one too, and one that does not count is not offered.
+    let save = |id: &str, new: bool, name: &str, parent: Option<&str>, counts: bool| {
+        w.act(
+            "category_save",
+            json!({"id": id, "new": new, "name": name, "parent": parent, "colour": "red",
+                "icon": "heart", "counts": counts}),
+        );
+    };
+    save("c3", true, "Devika fund", None, true);
+    save("food.delivery", false, "Amma tiffin", Some("food"), true);
+    save("health", false, "Devika health", None, true);
+    save("investments", false, "Investments", None, false);
     let id = w.row("zorba")["id"].clone();
     w.act("note", json!({"id": id, "text": "Present for Devika"}));
     turn(&w, true);
@@ -324,6 +331,108 @@ fn only_shop_names_and_the_category_list_leave() {
     ] {
         assert!(!everything.contains(private), "{private}: {everything}");
     }
+}
+
+/// Payments that Talaria reads as a shop's, most of which may be a person's.
+fn maybe_people() -> World {
+    let w = World::new();
+    add_maybe_people(&w);
+    w
+}
+
+fn add_maybe_people(w: &World) {
+    let savings = [
+        // A UPI ID that only looks like a business's.
+        "UPI/DR/633600000011/RAVI K/NWBK/sunilkumart@nw/upi",
+        "UPI/DR/633600000012/BINU T/NWBK/bishop.thomas@nw/upi",
+        // A cut surname, alone and joined with the whole one.
+        "UPI/DR/633600000013/ANIL PRI/NWBK/anil@nw/upi",
+        "MMT/IMPS/633600000014/rent share/Anil Priyadarshan",
+        // Drivers.
+        "MMT/IMPS/633600000015/fare/Raju Auto",
+        "UPI/DR/633600000016/MOHAN AUTO/NWBK/mohan@nw/upi",
+        "MMT/IMPS/633600000017/fare/Mohan Autorickshaw",
+        // A cut name, whatever it ends in.
+        "UPI/DR/633600000018/KAVYA MART/NWBK/kavya@nw/upi",
+        "MMT/IMPS/633600000020/fare/Kavya Martin",
+        // Shops: a whole business word, and a card at a counter.
+        "MMT/IMPS/633600000019/order/Nila Traders",
+        "POS 412345/ORRIN CORNER",
+    ];
+    let references: Vec<String> = (0..savings.len()).map(|n| format!("s{n}")).collect();
+    let lines: Vec<(&str, &str, i64, &str)> = savings
+        .iter()
+        .zip(&references)
+        .map(|(text, reference)| ("2026-11-03", *text, -50, reference.as_str()))
+        .collect();
+    w.first("nov.pdf", &harbour("2026-11-01", "2026-11-30", &lines));
+    let card = section(
+        "Harbour",
+        "credit_card",
+        "4000XXXXXXXX5310",
+        "2026-11-01",
+        "2026-11-30",
+        &[
+            ("2026-11-05", "NILA CRAFTS BENGALURU IN", -60, "c1"),
+            // Paid by UPI from the card: it may be anybody.
+            ("2026-11-06", "UPI-633600000021-MEENA VELLORE IN", -70, "c2"),
+        ],
+    );
+    w.first("card.pdf", &answer(vec![card]));
+}
+
+#[test]
+fn nobody_who_may_be_a_person_is_named() {
+    let ai = Arc::new(Fake::default());
+    let w = World::with_ai(ai.clone());
+    connect(&w);
+    add_maybe_people(&w);
+    turn(&w, true);
+    done(&w, &ai, 1);
+    assert_eq!(ai.names(0), ["Nila Crafts", "Nila Traders", "Orrin Corner"]);
+    quiet();
+    assert_eq!(ai.requests(), 1);
+}
+
+/// The test above would say nothing if these were not read as shops.
+#[test]
+fn those_left_out_are_read_as_shops() {
+    let w = maybe_people();
+    // "Anil" is `ANIL PRI`, whose end reads as a company's.
+    for name in [
+        "Ravi K",
+        "Binu T",
+        "Anil",
+        "Raju Auto",
+        "Mohan Autorickshaw",
+        "Kavya Martin",
+        "Meena Vellore",
+    ] {
+        let rows = w.rows();
+        let row = rows.iter().find(|r| r["face"]["name"] == name);
+        assert_eq!(row.expect(name)["face"]["kind"], "shop", "{name}");
+    }
+}
+
+#[test]
+fn a_guess_takes_nothing_out_of_spent() {
+    let (w, ai) = connected();
+    ai.says("Zorba Traders", "food.groceries", "high");
+    w.first("nov.pdf", &bought(&SHOPS[..1]));
+    turn(&w, true);
+    done(&w, &ai, 1);
+    let food = |counts: bool| {
+        w.act(
+            "category_save",
+            json!({"id": "food", "new": false, "name": "Food", "colour": "gold", "icon": "fork",
+                "counts": counts}),
+        );
+    };
+    food(false);
+    assert_eq!(filed(&w, "zorba"), said("unsorted"));
+    assert_eq!(w.month("2026-11")["total"]["spent"], 150_000);
+    food(true);
+    assert_eq!(filed(&w, "zorba"), guessed("food.groceries"));
 }
 
 #[test]
