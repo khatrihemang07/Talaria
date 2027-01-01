@@ -1352,6 +1352,24 @@ fn news_while_looking_goes_on_with_the_one_at_hand_and_then_the_others_again() {
 }
 
 #[test]
+fn a_look_that_failed_is_tried_again_before_new_senders_are_searched_for() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.given.lock().unwrap().broken_ask = Some("mails");
+    let before = asks(&giver);
+    tell(&giver);
+    w.until("the failure", || !mail(&w)["trouble"].is_null());
+    giver.given.lock().unwrap().broken_ask = None;
+    w.later.store(40, Ordering::SeqCst);
+    w.until("both", || {
+        sorts(&giver, before).contains(&"senders".to_string())
+    });
+    assert_eq!(sorts(&giver, before), ["mails", "mails", "senders"]);
+}
+
+#[test]
 fn it_says_which_sender_is_looked_at_and_how_the_last_look_went() {
     let (w, giver) = world();
     two_on(&w, &giver);

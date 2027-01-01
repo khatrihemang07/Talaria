@@ -85,11 +85,13 @@ impl Post {
             Job::All => self.jobs.push_front(job),
             Job::Newcomers => self.jobs.push_back(job),
             // The search for new senders is long: everything else is done before it.
-            _ => {
-                let at = self.jobs.iter().position(|j| *j == Job::Newcomers);
-                self.jobs.insert(at.unwrap_or(self.jobs.len()), job);
-            }
+            _ => self.before_newcomers(job),
         }
+    }
+
+    fn before_newcomers(&mut self, job: Job) {
+        let at = self.jobs.iter().position(|j| *j == Job::Newcomers);
+        self.jobs.insert(at.unwrap_or(self.jobs.len()), job);
     }
 
     /// Looks at one sender anew.
@@ -171,7 +173,7 @@ impl Post {
     /// Behind the others: one that failed holds none of them up.
     pub(super) fn behind(&mut self, job: &Job) {
         if let Some(job) = self.place(job).and_then(|at| self.jobs.remove(at)) {
-            self.jobs.push_back(job);
+            self.before_newcomers(job);
         }
     }
 
