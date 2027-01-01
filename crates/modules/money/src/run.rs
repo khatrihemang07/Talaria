@@ -89,8 +89,8 @@ pub(crate) struct Run {
     inner: Mutex<Option<Inner>>,
     bell: Condvar,
     pub stopped: AtomicBool,
-    /// Set, and the bell rung, to end the Mail thread's sleep.
-    /// One for each thread that asks Mail, as its kind is numbered.
+    /// Set, and the bell rung, to end the sleep of a thread that asks Mail: one for each, as
+    /// its kind is numbered.
     pub posted: Mutex<[bool; 2]>,
     /// How often the link to Mail was turned on or off.
     pub turned: AtomicU64,

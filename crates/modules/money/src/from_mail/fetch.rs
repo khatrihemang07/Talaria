@@ -261,7 +261,10 @@ impl Run {
                     inner.post.unready.clone_from(&unready);
                     if unready.is_some() {
                         inner.post.checking = false;
-                        inner.post.search = None;
+                        // One that Mail is at may still be answered.
+                        if !inner.post.asking {
+                            inner.post.search = None;
+                        }
                         inner.post.stall(now);
                     }
                     Ok((unready.is_none(), changed))
@@ -409,12 +412,18 @@ impl Run {
             if new {
                 inner.post.search = Some(began);
             }
+            inner.post.asking = true;
             Ok(new)
         });
         if shown.unwrap_or_default() {
             self.ctx.changed();
         }
-        self.ask(input, SEARCH_LIMIT, turned, wanted)
+        let answer = self.ask(input, SEARCH_LIMIT, turned, wanted);
+        let _ = self.with(|inner| {
+            inner.post.asking = false;
+            Ok(())
+        });
+        answer
     }
 
     /// The answer as what it should be. A fault of Mail as a whole pauses, longer each time;
@@ -583,9 +592,10 @@ impl Run {
         let now = (self.setup.clock.now)();
         let since = self.with(|inner| {
             let at: Option<i64> = inner.store.meta(SOUGHT)?.and_then(|a| a.parse().ok());
-            Ok(at.map_or(0, |at| (at - MARGIN).max(0)))
+            let since = at.map_or(0, |at| (at - MARGIN).max(0));
+            Ok((since, inner.post.newcomers))
         });
-        let Ok(since) = since else {
+        let Ok((since, nth)) = since else {
             return false;
         };
         let input = json!({"ask": "senders", "since": since});
@@ -608,7 +618,11 @@ impl Run {
                 }
                 store.set_meta(SOUGHT, &now.to_string())
             })?;
-            inner.post.done(&job);
+            // Asked for again meanwhile, it is made once more: Mail may have looked before
+            // what came since.
+            if inner.post.newcomers == nth {
+                inner.post.done(&job);
+            }
             Ok(())
         });
         self.ctx.changed();

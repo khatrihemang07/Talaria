@@ -134,6 +134,10 @@ pub(crate) struct Post {
     pub round: Option<Round>,
     /// When the search for senders that is shown was asked for, as said and in seconds.
     pub(super) search: Option<(String, i64)>,
+    /// Mail is being asked for senders.
+    pub(super) asking: bool,
+    /// How often new senders were to be searched for.
+    pub(super) newcomers: u64,
 }
 
 impl Post {
@@ -159,6 +163,9 @@ impl Post {
             self.searches.jobs.retain(|j| *j != Job::Newcomers);
         } else if job == Job::Newcomers && self.finding() {
             return;
+        }
+        if job == Job::Newcomers {
+            self.newcomers += 1;
         }
         let jobs = &mut self.lane(job.kind()).jobs;
         jobs.retain(|j| !j.about_the_same(&job));

@@ -1390,9 +1390,47 @@ fn statements_are_fetched_while_new_senders_are_searched_for() {
     w.until("the search", || giver.asked("senders").len() == 2);
     fetched_by_news_and_by_check_now(&w, &giver);
     assert_eq!(mail(&w)["search"]["whole"], false);
+    assert_eq!(giver.asked("senders").len(), 2);
     giver.hold_senders.store(false, Ordering::SeqCst);
     quiet(&w);
-    assert_eq!(giver.asked("senders").len(), 2);
+}
+
+#[test]
+fn news_that_comes_while_new_senders_are_searched_for_has_them_searched_for_once_more() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.park_next.store(true, Ordering::SeqCst);
+    giver.parked.store(true, Ordering::SeqCst);
+    tell(&giver);
+    w.until("the search", || giver.asked("senders").len() == 2);
+    // From an address not known, after Mail has looked.
+    let new = sender(ADDED, "Quayside", 1);
+    giver.given.lock().unwrap().senders.push(new);
+    let looks = giver.asked("mails").len();
+    tell(&giver);
+    w.until("the check", || giver.asked("mails").len() > looks);
+    giver.parked.store(false, Ordering::SeqCst);
+    w.until("the new sender", || listed(&w).len() == 2);
+    quiet(&w);
+    assert_eq!(giver.asked("senders").len(), 3);
+}
+
+#[test]
+fn a_search_under_way_is_still_shown_after_mail_could_not_give_for_a_moment() {
+    let (w, giver) = world();
+    found(&w);
+    giver.hold_senders.store(true, Ordering::SeqCst);
+    w.act("mail_find", Value::Null);
+    w.until("the search", || giver.asked("senders").len() == 2);
+    giver.given.lock().unwrap().unready = Some("Mail is starting.".into());
+    w.until("the reason", || mail(&w)["trouble"] == "Mail is starting.");
+    giver.given.lock().unwrap().unready = None;
+    w.until("no reason", || mail(&w)["trouble"].is_null());
+    assert_eq!(mail(&w)["search"]["whole"], true);
+    giver.hold_senders.store(false, Ordering::SeqCst);
+    quiet(&w);
 }
 
 #[test]
