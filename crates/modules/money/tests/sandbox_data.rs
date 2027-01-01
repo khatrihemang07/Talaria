@@ -357,7 +357,8 @@ fn two_payments_across_a_months_end_are_two() {
         .unwrap()
         .iter()
         .flat_map(|d| d["rows"].as_array().unwrap())
-        .filter(|r| r["amount"] == 74_800)
+        // One of June is another.
+        .filter(|r| r["amount"] == 74_800 && r["date"].as_str().unwrap() > "2026-07")
         .map(|r| r["date"].as_str().unwrap())
         .collect();
     assert_eq!(dates, ["2026-09-02", "2026-08-31"]);

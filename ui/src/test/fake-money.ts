@@ -1741,6 +1741,14 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       closes.reduce((n: number, c) => n + c!, 0) - later.reduce((n, o) => n + moved(o, card), 0);
     return balanceOf(t.account, amount, t.date);
   }
+  /** What the account on the other side of a transfer held or owed at the end of its day. */
+  function otherSide(t: Tx): MoneyDayBalance | null {
+    const paysCards = t.waiting !== undefined || state.txs.some((o) => o.paidBy === t.id);
+    if (t.way !== 'transfer' || t.plan || paysCards) return null;
+    const id = t.paidBy ? 'abank' : 'acard';
+    const amount = closing(id, t.date);
+    return amount === null ? null : balanceOf(id, amount, t.date);
+  }
   function planOf(t: Tx): MoneyTransaction['plan'] {
     if (!t.plan) return null;
     const all = state.txs.filter((o) => o.plan === t.plan).sort((a, b) => newest(b, a));
@@ -1765,6 +1773,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         .map(nameOfAccount),
       told: t.told ?? 'statement',
       net: netOn(t.date),
+      transferAfter: otherSide(t),
       printed: [
         {
           from: t.told

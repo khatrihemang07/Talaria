@@ -43,6 +43,10 @@ async function press(app: App, row: HTMLElement, said: string) {
 const fact = (name: string) =>
   text(within(pane()).getByText(name, { selector: 'dt' }).nextElementSibling!);
 
+/** What stands beneath a fact's amount. */
+const fact2 = (name: string) =>
+  text(within(pane()).getByText(name, { selector: 'dt' }).parentElement!.querySelector('dd + dd')!);
+
 describe('a balance in the list', () => {
   it('has “≈” past what the card’s statements cover, and “about” for a screen reader', async () => {
     await list();
@@ -67,10 +71,13 @@ describe('a payment in the panel', () => {
     const app = await list();
     const gold = dayRows('2026-12-06', 'Harbour Gold')[0]!;
     await press(app, gold, 'Harbour Gold, ending 7702');
-    expect(fact('Balance after')).toMatch(/^−₹[\d,.]+with Harbour Platinum$/);
-    expect(fact('Net balance that day')).toMatch(
-      /^₹[\d,.]+ After cards ≈?.*, with what they owe taken off/,
-    );
+    expect(fact('Balance after')).toMatch(/^−₹[\d,.]+$/);
+    expect(fact2('Balance after')).toBe('with Harbour Platinum');
+    expect(fact('Net balance that day')).toMatch(/^₹[\d,.]+$/);
+    // Beneath the amount, without the word on what it is: the facts stay one line each.
+    const under = fact2('Net balance that day');
+    expect(under).toMatch(/^After cards /);
+    expect(under).not.toContain('taken off');
   });
 
   it.each([
@@ -87,6 +94,13 @@ describe('a payment in the panel', () => {
     const app = await list({ money: { phonepe: true } });
     await press(app, rows('Maple Residency')[0]!, 'Harbour Bank, ending 4021');
     expect(text(pane())).not.toContain('From PhonePe');
+  });
+
+  it('says what the other side of a transfer held after it', async () => {
+    const app = await list();
+    await press(app, rows('Card bill, Harbour Card')[0]!, 'Harbour Bank, ending 4021');
+    expect(fact('The other side')).toBe('To Harbour Card');
+    expect(fact2('The other side')).toMatch(/^≈? ?−?₹[\d,.]+.* after$/);
   });
 });
 

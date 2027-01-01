@@ -36,12 +36,33 @@ export async function comeBack(host: ScreenHost, root: HTMLElement | undefined) 
     ?.focus({ preventScroll: true });
 }
 
+/** The day at the head of the list when it was left, and how far below the top it stood. */
+const LIST_AT = 'money:list-at';
+/** The same while Back is on its way there. */
+export const LIST_BACK = 'money:list-back';
+
+/** Where the list stands, nothing where it is at its top. */
+function listPlace(): string | undefined {
+  const list = document.querySelector<HTMLElement>('.tx-listpane .lscroll');
+  // Its own scroll, or else the page's.
+  const box = list?.hasAttribute('data-own') ? list : document.getElementById('scroll');
+  if (!list || !box?.scrollTop) return;
+  const { top } = box.getBoundingClientRect();
+  const bar = list.parentElement?.querySelector('.tx-monthbar')?.getBoundingClientRect().bottom;
+  const head = Math.max(top, bar ?? 0) + 1;
+  const day = [...list.querySelectorAll<HTMLElement>('[data-day]')].find(
+    (d) => d.getBoundingClientRect().bottom > head,
+  );
+  const offset = day && day.getBoundingClientRect().top - top;
+  return day && JSON.stringify({ day: day.dataset.day, offset });
+}
+
 /** Where a press that changes the place leads from, so that Back returns there. */
 function leaving(host: ScreenHost, to: Place): Partial<View> {
   const view = viewOf(host.view());
   if (view.place === to) return {};
-  if (view.place !== 'transactions')
-    host.setDraft(TOP, String(document.getElementById('scroll')?.scrollTop ?? 0));
+  if (view.place === 'transactions') host.setDraft(LIST_AT, listPlace());
+  else host.setDraft(TOP, String(document.getElementById('scroll')?.scrollTop ?? 0));
   return { from: view.place };
 }
 const TOP = 'money:top';
@@ -123,6 +144,7 @@ export const toPlace = (host: ScreenHost, place: Place) =>
 export function showList(host: ScreenHost, what: Partial<View> = {}) {
   const from = leaving(host, 'transactions');
   host.setDraft(INTO_LIST, 'yes');
+  host.setDraft(LIST_BACK, undefined);
   host.setView({ ...from, place: 'transactions', ...EVERYTHING, ...what });
   top();
 }
@@ -152,6 +174,7 @@ export function back(host: ScreenHost) {
 export function goBack(host: ScreenHost, place: Place) {
   host.setDraft(RETURN, place === 'transactions' ? undefined : (host.draft(TOP) ?? '0'));
   host.setDraft(INTO_LIST, place === 'transactions' ? 'yes' : undefined);
+  host.setDraft(LIST_BACK, place === 'transactions' ? host.draft(LIST_AT) : undefined);
   const view = viewOf(host.view());
   // Back to a page left for the list: its own list starts unnarrowed again.
   const again = place === 'accounts' && view.open ? EVERYTHING : {};

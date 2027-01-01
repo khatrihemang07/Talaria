@@ -13,7 +13,7 @@
   import Est from './Est.svelte';
   import { approx, dayName, plural, rupees } from './format';
   import { useApp } from '../../shell/store.svelte';
-  import { INTO_LIST, openAccount, type Other, SELECTED, showPayee } from './go';
+  import { INTO_LIST, LIST_BACK, openAccount, type Other, SELECTED, showPayee } from './go';
   import MonthBar from './MonthBar.svelte';
   import Picker from './Picker.svelte';
   import { reading } from './reading.svelte';
@@ -288,6 +288,30 @@
     });
   });
 
+  /* Back to the list as it was left: read on to the day that was at its head, then put there. */
+  let readTo: string | null = null;
+  $effect(() => {
+    const kept = host.draft(LIST_BACK);
+    if (!kept || !list || stale || !lscroll) return;
+    const { day, offset } = JSON.parse(kept) as { day: string; offset: number };
+    if (!left && !blockOf(day) && list.next && day < list.next) {
+      if (readTo !== list.next) {
+        readTo = list.next;
+        untrack(() => host.showMore());
+      }
+      return;
+    }
+    // After the list has set itself for what it now holds.
+    void tick().then(() => {
+      host.setDraft(LIST_BACK, undefined);
+      const box = scroller();
+      const block = blockOf(day);
+      if (left || !box || !block) return;
+      box.scrollTop +=
+        block.getBoundingClientRect().top - box.getBoundingClientRect().top - offset;
+    });
+  });
+
   /** The rows and the head change height as the panel comes and goes: this row stays where it
       is, unless that would leave some of it out of sight. */
   async function hold(id: string, change: () => void) {
@@ -519,7 +543,7 @@
         <MonthBar {host} months={list.months} {month} choose={showMonth} select={touch && !selecting ? () => (selecting = true) : null} />
       </div>
     {/if}
-    <div class="lscroll" bind:this={lscroll} aria-busy={(!!list && stale && !host.off) || undefined} inert={!!list && stale && !host.off}>
+    <div class="lscroll" data-own={own || undefined} bind:this={lscroll} aria-busy={(!!list && stale && !host.off) || undefined} inert={!!list && stale && !host.off}>
       {#if !list}
         <p class="quiet" role="status">{host.off ? 'That is not in the saved copy.' : 'Reading your transactions'}</p>
       {:else if stale && host.off}

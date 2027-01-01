@@ -118,3 +118,22 @@ describe('a date field', () => {
     expect(rule('.tx-when .field')).toMatch(/width: auto/);
   });
 });
+
+describe('an account’s headline balance', () => {
+  it('is shrunk to the room of its block, which the words do not decide', async () => {
+    const app = await renderApp({ modules: ['money'], money: {} }, 390);
+    await app.user.click(within(places()).getByRole('button', { name: /^Transactions/ }));
+    await app.user.click(await screen.findByRole('radio', { name: 'Accounts' }));
+    await app.user.click(await screen.findByRole('button', { name: /^Harbour Bank, / }));
+    // A block is as wide as its room, a figure as its words.
+    sizes = {
+      offsetWidth: (e) => (e.matches('.tx-ahead .held b > span') ? 500 : 0),
+      clientWidth: (e) => (e.matches('.tx-ahead .held b') ? 300 : 0),
+    };
+    const figure = await waitFor(
+      () => document.querySelector<HTMLElement>('.tx-ahead .held b > span')!,
+    );
+    resized();
+    expect(figure.style.fontSize).toBe('60%');
+  });
+});

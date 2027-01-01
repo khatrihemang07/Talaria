@@ -169,6 +169,33 @@ describe('the chart of a balance', () => {
     expect(balanceDrawn(course, of, size).points[1]!.rows).toEqual([]);
   });
 
+  it('keeps two values at the end apart on a phone, or leaves one out', () => {
+    // A climb all year that ends a little under its highest.
+    const course = [
+      point('2026-01-01', 59_000_00),
+      point('2026-06-30', 1_60_000_00),
+      point('2026-11-05', 2_44_000_00),
+      point('2026-12-26', 2_31_000_00),
+    ];
+    const of2 = { from: '2026-01-01', to: '2026-12-26', owed: false, today: '2026-12-26' };
+    const drawn = balanceDrawn(
+      course,
+      { ...of2, zero: true, tall: 240 },
+      {
+        width: 328,
+        zoom: 1,
+        phone: true,
+      },
+    );
+    const values = drawn.texts.filter((t) => t.cls === 'vlabel');
+    expect(values.map((t) => t.text)).toContain('₹2.31L');
+    for (const a of values)
+      for (const b of values) {
+        const across = a.x < b.x + b.text.length * 7.4 + 8 && b.x < a.x + a.text.length * 7.4 + 8;
+        if (a !== b && across) expect(Math.abs(a.y - b.y)).toBeGreaterThanOrEqual(28);
+      }
+  });
+
   it('shows one point as a mark, and none as nothing', () => {
     expect(balanceDrawn([point('2026-06-30', 100)], of, size).marks.length).toBeGreaterThan(0);
     const none = balanceDrawn([], of, size);

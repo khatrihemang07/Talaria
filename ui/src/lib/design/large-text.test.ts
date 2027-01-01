@@ -42,6 +42,18 @@ describe('what Android draws larger', () => {
       expect(rules(css).some((r) => r.on === '.minis span')).toBe(false);
   });
 
+  it('gives a payment’s name and category their whole words before it breaks one', () => {
+    const list = rules(sheet('money-list'));
+    const body = (on: string) =>
+      list
+        .filter((r) => r.on === on)
+        .map((r) => r.body)
+        .join('');
+    expect(body('.tx-dtop .tx-name h3')).toContain('overflow-wrap: break-word');
+    expect(body(':root[data-large] .tx-dtop .tx-dfig')).toContain('flex-basis: 100%');
+    expect(body(':root[data-large] .tx-dtop .tx-pill')).toContain('white-space: normal');
+  });
+
   const shell = ['overlays', 'companion', 'platform', 'responsive'].map(sheet).join('');
 
   it('wraps a dialog’s header, so that Close is never pushed off', () => {

@@ -176,7 +176,7 @@
         {#each gaps(holding) as gap (gap)}<p class="sub tx-missing"><Icon name="warn" />{gap}</p>{/each}
       </div>
       <div class="held">
-        <b {@attach shrinkToFit}><Est said={holding.balance ? figure(holding.balance) : 'Not known'} /></b>
+        <b><span {@attach shrinkToFit}><Est said={holding.balance ? figure(holding.balance) : 'Not known'} /></span></b>
         {#if under}<span class="sub">{under}</span>{/if}
       </div>
     </header>

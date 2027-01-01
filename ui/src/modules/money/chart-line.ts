@@ -326,6 +326,17 @@ export function flowDrawn(months: FlowMonth[], size: Size): Drawn {
   return drawn;
 }
 
+/** Whether a line through these spots runs through this box. */
+function crosses(spots: Spot[], left: number, right: number, top: number, bottom: number) {
+  return spots.some((b, i) => {
+    const a = spots[i - 1];
+    if (!a || !b || b.x < left || a.x > right) return false;
+    const y = (x: number) => a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x || 1);
+    const ends = [y(Math.max(a.x, left)), y(Math.min(b.x, right))];
+    return Math.max(...ends) > top && Math.min(...ends) < bottom;
+  });
+}
+
 export function balanceDrawn(
   course: MoneyPoint[],
   of: {
@@ -402,14 +413,18 @@ export function balanceDrawn(
     const above = spot.y - 10;
     const below = spot.y + 18 * zoom;
     const lowest = point.amount === min && min !== max;
-    const where = (lowest ? [below, above] : [above, below, above - 16 * zoom]).find(
+    const places = (lowest ? [below, above] : [above, below, above - 16 * zoom]).filter(
       (h) =>
         h > 10 * zoom &&
         h < drawn.base - 3 &&
+        // Two values one over the other need a line of room between them to be told apart.
         !taken.some(
-          (t) => Math.abs(t.y - h) < 15 * zoom && left < t.x + t.w + 4 && t.x < left + w + 4,
+          (t) => Math.abs(t.y - h) < 28 * zoom && left < t.x + t.w + 8 && t.x < left + w + 8,
         ),
     );
+    // Where the line does not run through it, if there is such a place.
+    const where =
+      places.find((h) => !crosses(spots, left, left + w, h - 11 * zoom, h + 2)) ?? places[0];
     drawn.marks.push({ x: spot.x, y: spot.y, cls, square: false });
     if (where === undefined) continue;
     taken.push({ x: left, y: where, w });

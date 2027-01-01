@@ -174,22 +174,27 @@
   <dl class="tx-facts">
     <div><dt>Date</dt><dd>{dayName(row.date, true)}{t.time ? `, ${t.time}` : ''}</dd></div>
     <div><dt>{row.way === 'transfer' && t.transfer?.startsWith('To ') ? 'From' : 'Account'}</dt><dd><button type="button" class="link" onclick={() => toAccount(row.accountId)}>{t.account}</button></dd></div>
-    {#if t.transfer && !paysCards}<div><dt>The other side</dt><dd>{t.transfer}</dd></div>{/if}
+    {#if t.transfer && !paysCards}
+      <div>
+        <dt>The other side</dt><dd>{t.transfer}</dd>
+        <!-- It has no row of its own in the list, so what it held after is said here. -->
+        {#if t.transferAfter}<dd class="tx-funder"><Est said="{signed(t.transferAfter)} after" /></dd>{/if}
+      </div>
+    {/if}
     {#if t.after}
       <!-- A loan says what is still owed of it; a card's is a balance below nothing. -->
       <div>
-        <dt>{t.after.owed && !onCard ? 'Owed after' : 'Balance after'}</dt>
-        <dd><Est said={signed(t.after)} />{#if t.afterWith.length}<small class="tx-fsub">with {names(t.afterWith)}</small>{/if}</dd>
+        <dt>{t.after.owed && !onCard ? 'Owed after' : 'Balance after'}</dt><dd><Est said={signed(t.after)} /></dd>
+        {#if t.afterWith.length}<dd class="tx-funder">with {names(t.afterWith)}</dd>{/if}
       </div>
     {/if}
     <!-- Of the day's end: banks print no time, so payments of two banks have no order. -->
     {#if t.net && t.net.amount !== null}
       <div>
         <dt>Net balance that day</dt>
-        <dd>
-          <button type="button" class="link" onclick={() => toDay(row.date)}><Est said={approx(rupees(t.net.amount), t.net.estimated)} /></button>{#if t.net.incomplete}{' '}<small>not every bank is in it</small>{/if}
-          {#if t.net.afterCards}<small class="tx-fsub"><AfterCards after={t.net.afterCards} /></small>{/if}
-        </dd>
+        <dd><button type="button" class="link" onclick={() => toDay(row.date)}><Est said={approx(rupees(t.net.amount), t.net.estimated)} /></button></dd>
+        {#if t.net.incomplete}<dd class="tx-funder">not every bank is in it</dd>{/if}
+        {#if t.net.afterCards}<dd class="tx-funder"><AfterCards after={t.net.afterCards} bare /></dd>{/if}
       </div>
     {/if}
   </dl>

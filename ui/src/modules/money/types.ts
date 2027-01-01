@@ -645,6 +645,7 @@ export type MoneyTransaction = {
 	net: MoneyPoint | null,
 	printed: MoneyPrinted[],
 	transfer: string | null,
+	transferAfter: MoneyDayBalance | null,
 	plan: MoneyPlan | null,
 	cardsPaid: MoneyCardPaid[],
 	canUnlink: boolean,
@@ -720,4 +721,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "fadb3e768218";
+export const CONTRACT = "a2b40a9cdf6e";
