@@ -2,6 +2,7 @@
 //! time. No lock is held while Mail is asked, and what is still to do is in the database, so
 //! that quitting at any moment loses and doubles nothing.
 
+use std::collections::BTreeSet;
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -14,13 +15,13 @@ use talaria_core::{AppError, ErrorCode, Note};
 
 use super::answers::{self, Handed, Mails, Senders};
 use super::kept::{had, keep_mails, keep_newcomers, keep_senders, since};
-use super::queue::{Job, Look, Post};
+use super::queue::{Job, Look, Post, Round, seconds};
 use super::{FROM, OFFER};
 use crate::intake;
 use crate::model::{Sender, State, Wanted};
 use crate::run::{Inner, Run};
 use crate::store::Store;
-use crate::types::{MoneyMailBusy, MoneyReaderState, MoneySenderState};
+use crate::types::{MoneyMailBusy, MoneyMailLast, MoneyReaderState, MoneySenderState};
 
 const EVERY: i64 = 6 * 60 * 60;
 /// A look for new senders starts this long before the last one.
@@ -83,6 +84,44 @@ fn checked(store: &mut Store, run: &Run) -> Result<(), AppError> {
     store.set_meta("mail_checked_at", &(run.setup.clock.now)().to_string())
 }
 
+/// Keeps how far the round of looks has come, and how it went once none is left.
+fn tally(run: &Run, inner: &mut Inner) -> Result<(), AppError> {
+    let now = (run.setup.clock.now)();
+    let waiting: Vec<String> = inner.post.waiting_looks().cloned().collect();
+    if !waiting.is_empty() {
+        let round = inner.post.round.get_or_insert_with(|| Round {
+            started: run.now(),
+            at: now,
+            senders: BTreeSet::new(),
+            statements: 0,
+        });
+        round.senders.extend(waiting);
+    } else if !inner.post.jobs.contains(&Job::All)
+        && let Some(round) = inner.post.round.take()
+    {
+        let last = MoneyMailLast {
+            seconds: seconds(round.at, now),
+            statements: round.statements,
+        };
+        log(&format!(
+            "checked {} senders in {} s, {} new statements",
+            round.senders.len(),
+            last.seconds,
+            last.statements
+        ));
+        if let Ok(last) = serde_json::to_string(&last) {
+            inner.store.set_meta("mail_last", &last)?;
+        }
+    }
+    Ok(())
+}
+
+/// How long the steps take, for the log. Durations and counts only: never an address, a subject
+/// or a file's name.
+fn log(line: &str) {
+    eprintln!("money mail: {line}");
+}
+
 /// Looks at the senders that are on and then, where all have been searched for once, for new
 /// ones.
 pub(super) fn look_for_news(inner: &mut Inner) -> Result<(), AppError> {
@@ -122,6 +161,7 @@ fn next(run: &Run, inner: &mut Inner, allowed: bool) -> Result<Option<Job>, AppE
         look_for_news(inner)?;
     }
     inner.post.begun = true;
+    tally(run, inner)?;
     if now < inner.post.paused_until {
         return Ok(None);
     }
@@ -229,7 +269,7 @@ impl Run {
             for address in on {
                 inner.post.look_again(address);
             }
-            Ok(())
+            tally(self, inner)
         });
         done.is_ok()
     }
@@ -242,6 +282,13 @@ impl Run {
         limit: Duration,
         wanted: impl Fn(&Inner) -> bool,
     ) -> Option<Result<Value, AppError>> {
+        let step = match input["ask"].as_str() {
+            Some("senders") if input["since"].is_null() => "finding senders",
+            Some("senders") => "searching for new senders",
+            Some("mails") => "listing a sender's mails",
+            _ => "fetching a file",
+        };
+        let began = Instant::now();
         let (sent, answered) = mpsc::channel();
         let asked = self
             .ctx
@@ -254,7 +301,20 @@ impl Run {
         }
         loop {
             match answered.recv_timeout(Duration::from_millis(100)) {
-                Ok(answer) => return Some(answer),
+                Ok(answer) => {
+                    let how = match &answer {
+                        Err(_) => ", failed".into(),
+                        Ok(value) => ["senders", "mails"]
+                            .iter()
+                            .find_map(|k| Some(format!(", {} {k}", value[k].as_array()?.len())))
+                            .unwrap_or_default(),
+                    };
+                    log(&format!(
+                        "{step} took {} ms{how}",
+                        began.elapsed().as_millis()
+                    ));
+                    return Some(answer);
+                }
                 Err(RecvTimeoutError::Disconnected) => return None,
                 Err(RecvTimeoutError::Timeout) => {
                     let still = !self.stopped.load(Ordering::Relaxed)
@@ -345,7 +405,18 @@ impl Run {
 
     /// Takes the job off once it is done.
     fn over(&self, inner: &mut Inner, job: &Job) -> Result<(), AppError> {
+        if let Job::Look(look) = job
+            && let Some(began) = look.began
+        {
+            let sender = inner.store.data.senders.get(&look.address);
+            log(&format!(
+                "a sender's look took {} s, {} new statements",
+                seconds(began, (self.setup.clock.now)()),
+                sender.map_or(0, |s| s.brought)
+            ));
+        }
         inner.post.done(job);
+        tally(self, inner)?;
         if inner.post.jobs.is_empty() {
             inner.post.busy = None;
         }
@@ -427,6 +498,9 @@ impl Run {
         let address = look.address.as_str();
         let now = (self.setup.clock.now)();
         let next = self.with(|inner| {
+            inner.post.change(&job, |look| {
+                look.began.get_or_insert(now);
+            });
             let data = &inner.store.data;
             let sender = data.senders.get(address);
             let Some(sender) = sender.filter(|s| s.state == MoneySenderState::On) else {
@@ -574,7 +648,13 @@ impl Run {
                     Some(whole) => intake::keep_fetched(self, store, name, whole)?,
                     None => false,
                 };
-                had(store, address, &mail.id, new)
+                had(store, address, &mail.id, new)?;
+                Ok(new)
+            })
+            .map(|new| {
+                if let Some(round) = inner.post.round.as_mut().filter(|_| new) {
+                    round.statements = round.statements.saturating_add(1);
+                }
             })
         });
         self.wake();

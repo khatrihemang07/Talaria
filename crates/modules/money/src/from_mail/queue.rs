@@ -1,8 +1,13 @@
 //! What is still to ask Mail, in order.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::types::MoneyMailBusy;
+use crate::types::{MoneyMailBusy, MoneyMailRun};
+
+/// The seconds between two moments.
+pub(super) fn seconds(from: i64, to: i64) -> u32 {
+    u32::try_from(to - from).unwrap_or_default()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Job {
@@ -33,6 +38,15 @@ pub(crate) struct Look {
     pub(super) began: Option<i64>,
 }
 
+/// The looks at senders from the first that waits until none does.
+pub(crate) struct Round {
+    pub started: String,
+    /// The same in seconds.
+    pub at: i64,
+    pub senders: BTreeSet<String>,
+    pub statements: u32,
+}
+
 impl Job {
     fn about_the_same(&self, other: &Job) -> bool {
         match (self, other) {
@@ -57,6 +71,7 @@ pub(crate) struct Post {
     pub(super) failures: u32,
     pub(super) paused_until: i64,
     pub busy: Option<MoneyMailBusy>,
+    pub round: Option<Round>,
 }
 
 impl Post {
@@ -107,6 +122,32 @@ impl Post {
         self.jobs
             .iter()
             .any(|j| matches!(j, Job::Look(l) if l.address == address))
+    }
+
+    /// How far the round has come. One looked at again counts as not done.
+    pub(super) fn run(&self, now: i64) -> Option<MoneyMailRun> {
+        let round = self.round.as_ref()?;
+        let waiting: BTreeSet<&String> = self.waiting_looks().collect();
+        if waiting.is_empty() {
+            return None;
+        }
+        let mut all: BTreeSet<&String> = round.senders.iter().collect();
+        all.extend(&waiting);
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        Some(MoneyMailRun {
+            at: count(all.len() - waiting.len() + 1),
+            of: count(all.len()),
+            started: round.started.clone(),
+            seconds: seconds(round.at, now),
+        })
+    }
+
+    /// Whose looks wait or run.
+    pub(super) fn waiting_looks(&self) -> impl Iterator<Item = &String> {
+        self.jobs.iter().filter_map(|j| match j {
+            Job::Look(l) => Some(&l.address),
+            _ => None,
+        })
     }
 
     pub(super) fn finding(&self) -> bool {

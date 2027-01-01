@@ -1348,6 +1348,34 @@ fn news_while_looking_goes_on_with_the_one_at_hand_and_then_the_others_again() {
 }
 
 #[test]
+fn it_says_which_sender_is_looked_at_and_how_the_last_look_went() {
+    let (w, giver) = world();
+    two_on(&w, &giver);
+    assert_eq!(mail(&w)["run"], Value::Null);
+    giver.mail("a", 30, &[("northway-nov.pdf", &statement("2026-11", "1"))]);
+    giver.hold_mails.store(true, Ordering::SeqCst);
+    giver.hold.store(true, Ordering::SeqCst);
+    w.act("mail_check", Value::Null);
+    w.until("the first", || giver.asked("mails").len() == 3);
+    let run = |at: u32, seconds: u32| json!({"at": at, "of": 2, "started": "2026-12-26T10:20",
+        "seconds": seconds});
+    assert_eq!(mail(&w)["run"], run(1, 0));
+    w.later.store(10, Ordering::SeqCst);
+    giver.hold_mails.store(false, Ordering::SeqCst);
+    w.until("the file", || giver.asked("file").len() == 1);
+    assert_eq!(mail(&w)["run"], run(2, 10));
+    w.later.store(30, Ordering::SeqCst);
+    giver.hold.store(false, Ordering::SeqCst);
+    quiet_senders(&w);
+    let last = json!({"seconds": 30, "statements": 1});
+    assert_eq!((&mail(&w)["run"], &mail(&w)["last"]), (&Value::Null, &last));
+    let mut w = w;
+    giver.given.lock().unwrap().unready = Some("Sign in to Google again.".into());
+    w.restart();
+    assert_eq!(mail(&w)["last"], last, "kept");
+}
+
+#[test]
 fn what_is_asked_of_it_says_nothing_more_than_the_page_shows() {
     let (w, _giver) = world();
     found(&w);

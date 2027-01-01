@@ -800,11 +800,35 @@ pub(crate) struct MoneyMail {
     pub trouble: Option<String>,
     /// Looking for senders, or fetching.
     pub busy: Option<MoneyMailBusy>,
+    /// How far the senders that are on have been looked at, while they are.
+    pub run: Option<MoneyMailRun>,
+    /// How the last finished round of looking at them went.
+    pub last: Option<MoneyMailLast>,
     /// When it last looked, `2026-12-27T21:00`.
     pub checked: Option<String>,
     /// Those that arrived first, then on, then those to decide about, then those turned off; the
     /// most mails first.
     pub senders: Vec<MoneySender>,
+}
+
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyMailRun {
+    /// Which sender is being looked at, from 1.
+    pub at: u32,
+    pub of: u32,
+    /// When the round started, as `checked` is written.
+    pub started: String,
+    /// How long it has gone on.
+    pub seconds: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyMailLast {
+    pub seconds: u32,
+    /// New statements it brought.
+    pub statements: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
