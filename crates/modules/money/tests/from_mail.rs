@@ -395,6 +395,13 @@ fn a_sender_turned_on_has_its_statements_fetched_oldest_first_and_counted() {
         (&sender["fetched"], &sender["left"]),
         (&json!(2), &json!(0))
     );
+    // Step times are kept in a file, which a run from the Finder would else lose.
+    let steps = std::fs::read_to_string(w.data().join("mail-steps.log")).unwrap();
+    assert!(steps.contains("checked 1 senders in"), "{steps}");
+    assert!(steps.contains(" ms"), "{steps}");
+    for private in [BANK, "Northway", "northway", ".pdf", "older"] {
+        assert!(!steps.contains(private), "{private}: {steps}");
+    }
 }
 
 #[test]

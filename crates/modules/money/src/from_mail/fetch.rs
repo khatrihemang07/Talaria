@@ -2,6 +2,8 @@
 //! time. No lock is held while Mail is asked, and what is still to do is in the database, so
 //! that quitting at any moment loses and doubles nothing.
 
+use std::fs::{self, OpenOptions};
+use std::io::Write as _;
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -102,12 +104,15 @@ fn tally(run: &Run, inner: &mut Inner) -> Result<(), AppError> {
             seconds: round.worked(now),
             statements: round.statements,
         };
-        log(&format!(
-            "checked {} senders in {} s, {} new statements",
-            round.senders.len(),
-            last.seconds,
-            last.statements
-        ));
+        log(
+            run,
+            &format!(
+                "checked {} senders in {} s, {} new statements",
+                round.senders.len(),
+                last.seconds,
+                last.statements
+            ),
+        );
         if let Ok(last) = serde_json::to_string(&last) {
             inner.store.set_meta("mail_last", &last)?;
         }
@@ -115,10 +120,23 @@ fn tally(run: &Run, inner: &mut Inner) -> Result<(), AppError> {
     Ok(())
 }
 
+/// The file of step times in the module's folder, and how large it grows before it starts anew,
+/// with the one before kept beside it.
+const STEPS: &str = "mail-steps.log";
+const STEPS_FULL: u64 = 128 * 1024;
+
 /// How long the steps take, for the log. Durations and counts only: never an address, a subject
-/// or a file's name.
-fn log(line: &str) {
+/// or a file's name. Kept in a file too: what a Mac app writes to its console is lost.
+fn log(run: &Run, line: &str) {
     eprintln!("money mail: {line}");
+    let path = run.dir.join(STEPS);
+    if fs::metadata(&path).is_ok_and(|m| m.len() >= STEPS_FULL) {
+        let _ = fs::rename(&path, path.with_extension("log.1"));
+    }
+    // A time that cannot be kept stops nothing.
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{} {line}", run.now());
+    }
 }
 
 /// Looks at the senders that are on and then, where all have been searched for once, for new
@@ -310,10 +328,10 @@ impl Run {
                             .find_map(|k| Some(format!(", {} {k}", value[k].as_array()?.len())))
                             .unwrap_or_default(),
                     };
-                    log(&format!(
-                        "{step} took {} ms{how}",
-                        began.elapsed().as_millis()
-                    ));
+                    log(
+                        self,
+                        &format!("{step} took {} ms{how}", began.elapsed().as_millis()),
+                    );
                     return Some(answer);
                 }
                 Err(RecvTimeoutError::Disconnected) => return None,
@@ -430,11 +448,14 @@ impl Run {
             && let Some(began) = look.began
         {
             let sender = inner.store.data.senders.get(&look.address);
-            log(&format!(
-                "a sender's look took {} s, {} new statements",
-                seconds(began, (self.setup.clock.now)()),
-                sender.map_or(0, |s| s.brought)
-            ));
+            log(
+                self,
+                &format!(
+                    "a sender's look took {} s, {} new statements",
+                    seconds(began, (self.setup.clock.now)()),
+                    sender.map_or(0, |s| s.brought)
+                ),
+            );
         }
         if let Some(round) = &mut inner.post.round {
             round.over = true;
