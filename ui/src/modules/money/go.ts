@@ -75,6 +75,8 @@ export function focusPlace() {
 const LISTED = 'money:listed';
 /** How far down Accounts was when a page was opened from it. */
 const ACCOUNTS_TOP = 'money:accounts-top';
+/** How far down an account's page was when a press on it narrowed its list. */
+export const NARROWED_FROM = 'money:narrowed-from';
 
 const onPage = (view: View) => view.place === 'accounts' && !!view.open;
 const filtersOf = (view: View) =>
@@ -84,7 +86,10 @@ const filtersOf = (view: View) =>
 function shut(host: ScreenHost): Partial<View> {
   const shown = onPage(viewOf(host.view()));
   const had = host.draft(LISTED);
-  if (shown) host.setDraft(LISTED, undefined);
+  if (shown) {
+    host.setDraft(LISTED, undefined);
+    host.setDraft(NARROWED_FROM, undefined);
+  }
   const filters = shown ? { ...EVERYTHING, ...JSON.parse(had ?? '{}') } : {};
   return { ...filters, open: undefined, via: undefined };
 }
@@ -137,6 +142,9 @@ export function stepBack(host: ScreenHost) {
 export function back(host: ScreenHost) {
   const view = viewOf(host.view());
   if (!onPage(view) || !NARROWED.some((k) => view[k])) return stepBack(host);
+  // Back up to what was pressed, where a press narrowed it.
+  host.setDraft(RETURN, host.draft(NARROWED_FROM));
+  host.setDraft(NARROWED_FROM, undefined);
   host.setView({ ...EVERYTHING });
 }
 

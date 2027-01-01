@@ -346,7 +346,9 @@ describe('Transactions', () => {
     );
     const hit = after.map((d) => d.querySelector<HTMLElement>('.tx-row .hit')).find(Boolean);
     await app.user.click(hit!);
-    await waitFor(() => expect(text(pane())).toMatch(/Net balance that day ?₹[\d,.]+ incomplete/));
+    await waitFor(() =>
+      expect(text(pane())).toMatch(/Net balance that day ?₹[\d,.]+ not all statements are in/),
+    );
   });
 
   it('opens a large payment pressed in Analysis, pages below its month’s start', async () => {
@@ -988,6 +990,26 @@ describe('what a real browser showed of the list', () => {
     expect(rule('.tx-split.listed:not(.own) .tx-monthbar')).toMatch(/position: sticky/);
     expect(rule('.tx-split.listed:not(.own) .tx-monthbar')).toMatch(/top: var\(--under/);
     expect(rule('.tx-split:not(.wide) .tx-selbar')).toMatch(/position: sticky/);
+  });
+
+  it('puts a month jumped to right under the bars that stay, on a phone', async () => {
+    // A day 500px down the page, under a top bar of 56 and a month bar of 80.
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.matches('.topbar') ? 56 : this.matches('.tx-monthbar') ? 80 : 0;
+    });
+    const app = await phoneList(390, { money: { page: 20 } });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return { top: this.dataset.day ? 500 : 0, bottom: 0 } as DOMRect;
+    });
+    const page = document.getElementById('scroll')!;
+    const moved = vi.spyOn(page, 'scrollTop', 'set');
+    await app.user.click(screen.getByRole('button', { name: 'Older month' }));
+    await waitFor(() => expect(moved).toHaveBeenLastCalledWith(364));
+    vi.restoreAllMocks();
   });
 
   it('stands the month under the phone’s own bar', async () => {
@@ -1834,6 +1856,36 @@ describe('instalments and card payments', () => {
 });
 
 describe('Back on an account’s page', () => {
+  it('goes back up to what was pressed, once the list is whole again', async () => {
+    const app = await phoneList();
+    await app.user.click(
+      within(rowsList()).getAllByRole('button', { name: /^Maple Residency/ })[0]!,
+    );
+    await app.user.click(
+      await within(dialog('Maple Residency')).findByRole('button', { name: /, ending 4021$/ }),
+    );
+    const press = await waitFor(() => {
+      const button = document.querySelector<HTMLElement>('[data-at^="cat-"]');
+      expect(button).toBeTruthy();
+      return button!;
+    });
+    const page = document.getElementById('scroll')!;
+    page.scrollTop = 340;
+    let top = 340;
+    vi.spyOn(page, 'scrollTop', 'get').mockImplementation(() => top);
+    vi.spyOn(page, 'scrollTop', 'set').mockImplementation((to) => (top = to));
+    await app.user.click(press);
+    const chips = () => within(screen.getByRole('group', { name: 'Filters' }));
+    await waitFor(() =>
+      expect(chips().getAllByRole('button', { name: /^Remove filter/ }).length).toBeGreaterThan(0),
+    );
+    top = 900;
+    await back();
+    await waitFor(() => expect(top).toBe(340));
+    expect(document.activeElement?.getAttribute('data-at')).toBe(press.dataset.at);
+    vi.restoreAllMocks();
+  });
+
   it('shows all of a narrowed list first, and then leaves the page', async () => {
     const app = await phoneList();
     await app.user.click(

@@ -161,21 +161,38 @@ body:not(.is-phone) .dialog.menu:has(.tx-ymd) {
   color: var(--text2);
   opacity: 0.5;
 }
-.tx-ymd .under {
+.tx-ymd .foot {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
-/* On a phone Done stays in view, however far the sheet has scrolled. */
-.tx-ymd .done {
-  position: sticky;
-  bottom: 0;
-  padding: 10px 0 2px;
-  background: var(--modal);
+/* A phone's sheet: the foot is always in view with the safe area under it, even with the keyboard
+   up, and the columns scroll above it. */
+body.is-phone .dialog.menu:has(.tx-ymd) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - var(--safe-top, 0px) - 8px);
+  overflow: hidden;
 }
-.tx-ymd .done .btn {
+body.is-phone .tx-ymd {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: calc(8px + var(--safe-bottom, 0px));
+}
+body.is-phone .tx-ymd > * {
+  flex: none;
+}
+body.is-phone .tx-ymd .cols {
+  flex: 0 1 auto;
+  min-height: 0;
+  grid-auto-rows: max-content;
+  overflow-y: auto;
+}
+.tx-ymd .foot .btn {
   width: 100%;
   min-height: 44px;
+  margin-top: 10px;
 }
 .tx-ymd > .field {
   min-height: 44px;

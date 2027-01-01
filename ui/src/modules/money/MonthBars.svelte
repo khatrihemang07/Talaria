@@ -60,7 +60,7 @@
   </header>
   <div class="tx-bars">
     {#each months as m (m.month)}
-      <button type="button" class:part={m.part} aria-label={said(m)} title={said(m).replace('. Show payments', '')} onclick={() => pick(m.month)}>
+      <button type="button" data-at="month-{m.month}" class:part={m.part} aria-label={said(m)} title={said(m).replace('. Show payments', '')} onclick={() => pick(m.month)}>
         <span class="plot" aria-hidden="true">
           {#each sides as s (s.word)}<i class={s.cls} style:height="{Math.max(0, s.of(m) / most) * 100}%"></i>{/each}
         </span>

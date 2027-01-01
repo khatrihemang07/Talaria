@@ -229,6 +229,14 @@
 
   /** A month asked for and not yet listed: the page goes to its start once it is. */
   let jumped = false;
+  /** Brings a day to the head of what shows: on a phone under the bars that stay, and by the
+      page's own scroll alone, which `scrollIntoView` would not keep to. */
+  function toHead(day: HTMLElement) {
+    const box = scroller();
+    if (!box) return;
+    const bars = own ? 0 : under + (bar?.offsetHeight ?? 0);
+    box.scrollTop += day.getBoundingClientRect().top - box.getBoundingClientRect().top - bars;
+  }
   function showMonth(to: string) {
     const first = list!.days.find((d) => d.date.startsWith(to));
     const newest = to === list!.months[0]?.month;
@@ -236,7 +244,8 @@
     // Its newest day is here where something newer is, or nothing newer is left out.
     else if (first && (first !== list!.days[0] || !prev || (view.at === to && !view.up))) {
       topDay = first.date;
-      blockOf(first.date)?.scrollIntoView?.({ block: 'start' });
+      const day = blockOf(first.date);
+      if (day) toHead(day);
       return;
     } else host.setView({ at: to, up: undefined });
     jumped = true;
@@ -244,6 +253,7 @@
 
   // Another list starts at its top. Newer days put above must not move what is in view.
   let listed: string | undefined;
+  let monthOfList: string | undefined;
   let anchor: { date: string; top: number } | null = null;
   $effect.pre(() => {
     void list;
@@ -258,15 +268,16 @@
     untrack(() => {
       const box = scroller();
       if (asked !== listed) {
+        // A month asked for from outside, such as by a chart on the page.
+        const came = listed !== undefined && view.at !== monthOfList;
         listed = asked;
+        monthOfList = view.at;
         topDay = undefined;
         // A month jumped to starts at its first day, with the way to newer days above it: that
         // day then stays put as they come.
-        const first = view.at ? blockOf(view.at) : null;
-        if (own && lscroll) {
-          lscroll.scrollTop = 0;
-          if (first) lscroll.scrollTop += first.getBoundingClientRect().top - lscroll.getBoundingClientRect().top;
-        } else if (jumped) first?.scrollIntoView?.({ block: 'start' });
+        const first = view.at ? blockOf(view.at) : jumped ? lscroll?.querySelector<HTMLElement>('[data-day]') : null;
+        if (own && lscroll) lscroll.scrollTop = 0;
+        if (first && (own || jumped || came)) toHead(first);
         jumped = false;
         return;
       }

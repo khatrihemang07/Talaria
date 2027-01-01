@@ -25,7 +25,7 @@
 <section class="surface tx-box" aria-label="Bills">
   <header><h3>Bills</h3></header>
   {#each shown as b (`${b.day} ${b.cards.join()}`)}
-    <button type="button" class="tx-acline" onclick={() => pick(b.day.slice(0, 7))}>
+    <button type="button" class="tx-acline" data-at="bill-{b.day}" onclick={() => pick(b.day.slice(0, 7))}>
       <span class="g">{dayLong(b.day, today)}<small>{names(b.cards)}</small></span>
       <span class="tx-sum"><b>{rupees(b.amount)}</b><small>{stands(b)}</small></span>
     </button>

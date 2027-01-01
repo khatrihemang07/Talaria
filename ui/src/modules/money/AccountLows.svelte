@@ -32,7 +32,7 @@
     {#if usual}<span>{usual}</span>{/if}
   </header>
   {#each lowest as l (l.month)}
-    <button type="button" class="tx-acline" onclick={() => pick(l.month)}>
+    <button type="button" class="tx-acline" data-at="low-{l.month}" onclick={() => pick(l.month)}>
       <span class="g">{named(l.month)}<small>on the {ordinal(Number(l.day.slice(8)))}</small></span>
       <b>{rupees(l.amount)}</b>
     </button>

@@ -37,7 +37,7 @@
       </p>
     {:else}
       {@const id = c.category}
-      <button type="button" class="tx-acline" onclick={() => category(id)}>
+      <button type="button" class="tx-acline" data-at="cat-{id}" onclick={() => category(id)}>
         <Tile {categories} {id} />
         <span class="g">{lookOf(categories, id).name}</span><small>{share(c.amount)}</small><b>{rupees(c.amount)}</b>
       </button>
@@ -46,7 +46,7 @@
   {#if payees.length}
     <h4>Most to</h4>
     {#each payees as p (p.face.id)}
-      <button type="button" class="tx-acline" onclick={() => payee(p.face.id!, p.face.name)}>
+      <button type="button" class="tx-acline" data-at="payee-{p.face.id}" onclick={() => payee(p.face.id!, p.face.name)}>
         <Face face={p.face} {categories} category={p.category} size="s" />
         <span class="g">{p.face.name}<small>{plural(p.payments, 'payment')}</small></span><b>{rupees(p.amount)}</b>
       </button>

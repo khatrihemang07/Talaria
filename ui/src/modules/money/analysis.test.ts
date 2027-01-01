@@ -135,8 +135,14 @@ describe('the date sheet of a phone', () => {
     expect(days.querySelectorAll('button')).toHaveLength(32);
     const css = readFileSync('src/lib/design/money-analysis.css', 'utf8');
     expect(css).toMatch(/\.tx-ymd \.tx-days \{\s*grid-template-columns: repeat\(7,/);
-    expect(inside.getByRole('button', { name: 'Done' })).toBeTruthy();
-    expect(inside.getByRole('textbox', { name: 'Type the first day' })).toBeTruthy();
+    // One foot: the days understood, then Done, and no hint, which the field's own words give.
+    const done = inside.getByRole('button', { name: 'Done' });
+    expect(done.closest('.foot')!.textContent).toMatch(/^1 December 2026 to .*Done$/);
+    expect(inside.queryByText(/31 June becomes/)).toBeNull();
+    const field = inside.getByRole('textbox', { name: 'Type the first day' });
+    expect(field.getAttribute('placeholder')).toBe('may 2026 or 12/6/26');
+    expect(css).toMatch(/body\.is-phone \.tx-ymd \.cols \{[^}]*overflow-y: auto/);
+    expect(css).toMatch(/body\.is-phone \.tx-ymd \{[^}]*var\(--safe-bottom/);
   });
 
   it('reads what is typed by the same rules, and says what is no date', async () => {

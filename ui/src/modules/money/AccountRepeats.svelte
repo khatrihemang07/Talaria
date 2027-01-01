@@ -31,7 +31,7 @@
   </header>
   {#each repeats as r, i (i)}
     {#if r.face.id}
-      <button type="button" class="tx-acline" onclick={() => payee(r.face.id!, r.face.name)}>{@render row(r)}</button>
+      <button type="button" class="tx-acline" data-at="repeat-{r.face.id}" onclick={() => payee(r.face.id!, r.face.name)}>{@render row(r)}</button>
     {:else}
       <p class="tx-acline">{@render row(r)}</p>
     {/if}

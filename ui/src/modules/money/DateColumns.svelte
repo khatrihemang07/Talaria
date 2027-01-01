@@ -84,7 +84,7 @@
 
 <div class="tx-ymd">
   {#if host.phone}
-    <input class="field" type="text" autocomplete="off" spellcheck="false" aria-label="Type the {end === 'from' ? 'first' : 'last'} day" placeholder="Type it, such as 5 March" value={now ? said(now) : ''} onchange={(e) => typed(e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && typed(e.currentTarget.value)} />
+    <input class="field" type="text" autocomplete="off" spellcheck="false" aria-label="Type the {end === 'from' ? 'first' : 'last'} day" placeholder="may 2026 or 12/6/26" value={now ? said(now) : ''} onchange={(e) => typed(e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && typed(e.currentTarget.value)} />
   {/if}
   <div class="cols">
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions (keys that move within the buttons) -->
@@ -118,11 +118,12 @@
       </div>
     </div>
   </div>
-  <div class="under">
+  <div class="foot">
     {#if days.wrong}<p class="err" role="alert">{days.wrong}</p>{:else}<p aria-live="polite">{spanSaid(days.from, days.to) || `Choose the ${end === 'from' ? 'first' : 'last'} day.`}</p>{/if}
-    <p class="sub">{host.phone ? 'Type or choose' : 'Or type it'}: “may 2026”, “12/6/26”, “2027”. 31 June becomes 30 June.</p>
+    {#if host.phone}
+      <button type="button" class="btn primary" onclick={() => host.close()}>Done</button>
+    {:else}
+      <p class="sub">Or type it: “may 2026”, “12/6/26”, “2027”. 31 June becomes 30 June.</p>
+    {/if}
   </div>
-  {#if host.phone}
-    <div class="done"><button type="button" class="btn primary" onclick={() => host.close()}>Done</button></div>
-  {/if}
 </div>

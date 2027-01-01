@@ -17,7 +17,7 @@
   import Choices from './Choices.svelte';
   import { spanSaid } from './dates';
   import { dayLong, monthFull, rupees } from './format';
-  import { closePage, openDay, stepBack } from './go';
+  import { closePage, comeBack, NARROWED_FROM, openDay, pressed, RETURN, stepBack } from './go';
   import LineChart from './LineChart.svelte';
   import List from './List.svelte';
   import MonthBars from './MonthBars.svelte';
@@ -135,9 +135,16 @@
     host.setView({ ...EVERYTHING, ...what });
     // The page alone: `scrollIntoView` would move the whole window under it too.
     const page = document.getElementById('scroll');
+    if (page) host.setDraft(NARROWED_FROM, String(page.scrollTop));
     if (page && listing)
       page.scrollTop += listing.getBoundingClientRect().top - page.getBoundingClientRect().top - 12;
   }
+  // After Back has shown all of the list again: up to what was pressed.
+  let root = $state<HTMLElement>();
+  $effect(() => {
+    const narrowed = view.at || view.category || view.payee;
+    if (!narrowed && host.draft(RETURN) !== undefined && page) untrack(() => void comeBack(host, root));
+  });
   /** What was pressed of the period's sums lists that period, so that the two agree. */
   const within = () => ({ tfrom: page!.span.from, tto: page!.span.to });
   const category = (id: string) => narrow({ category: id, ...within() });
@@ -150,7 +157,7 @@
   );
 </script>
 
-<div class="tx-account-page">
+<div class="tx-account-page" bind:this={root} onclickcapture={pressed(host)}>
   <button type="button" class="tx-crumb" onclick={() => stepBack(host)}><Icon name="back" />{backTo}</button>
   {#if !page || !holding}
     <p class="quiet" role="status">{host.off ? 'That is not in the saved copy.' : 'Reading this account'}</p>

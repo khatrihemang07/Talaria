@@ -169,7 +169,7 @@
     <!-- Only what a statement printed: banks and loans do after each payment, cards do not. -->
     {#if t.after}<div><dt>{t.after.owed ? 'Owed after' : 'Balance after'}</dt><dd>{rupees(t.after.owed ? -t.after.amount : t.after.amount)}</dd></div>{/if}
     <!-- Of the day's end: banks print no time, so payments of two banks have no order. -->
-    {#if t.net && t.net.amount !== null}<div><dt>Net balance that day</dt><dd><button type="button" class="link" onclick={() => toDay(row.date)}>{rupees(t.net.amount)}</button>{#if t.net.incomplete}{' '}<small>incomplete</small>{/if}</dd></div>{/if}
+    {#if t.net && t.net.amount !== null}<div><dt>Net balance that day</dt><dd><button type="button" class="link" onclick={() => toDay(row.date)}>{rupees(t.net.amount)}</button>{#if t.net.incomplete}{' '}<small>not all statements are in</small>{/if}</dd></div>{/if}
   </dl>
 
   <textarea
