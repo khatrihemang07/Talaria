@@ -249,7 +249,7 @@ fn a_file_of_card_bills_brings_a_payment_waiting_for_the_cards() {
             .unwrap()
     };
     assert_eq!(waiting(), Vec::<Value>::new());
-    assert_eq!(december()["cover"], "Cards up to 18 December");
+    assert_eq!(december()["cover"], "Card statements go up to 18 December");
     let spent = december()["total"]["spent"].clone();
     let owed = held("cards", "Harbour Card", "2026-12-18");
     let bank = held("bank", "Harbour Bank", "2026-11-30");

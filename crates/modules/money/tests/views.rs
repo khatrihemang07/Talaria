@@ -110,7 +110,10 @@ fn a_month_is_open_once_every_savings_account_reaches_its_end() {
     );
     let month = w.month("2026-11");
     assert_eq!(month["months"][0]["state"], "open");
-    assert_eq!(month["cover"], "Harbour Card up to 17 November");
+    assert_eq!(
+        month["cover"],
+        "Harbour Card's statements go up to 17 November"
+    );
 
     w.first(
         "other.pdf",
@@ -125,7 +128,7 @@ fn a_month_is_open_once_every_savings_account_reaches_its_end() {
     );
     let month = w.month("2026-11");
     assert_eq!(month["months"][0]["state"], "partly");
-    assert_eq!(month["cover"], "Statements up to 18 November");
+    assert_eq!(month["cover"], "Bank statements go up to 18 November");
     assert_eq!(month["pace"]["to"], "2026-11-18");
 }
 
@@ -156,12 +159,12 @@ fn two_single_cards_behind_on_one_day_are_both_named() {
     a_card(&w, "Cedar Card", "XXXX6628", "2026-11-01", "2026-11-17");
     assert_eq!(
         november_says(&w),
-        "Harbour Card and Cedar Card up to 17 November"
+        "Statements of Harbour Card and Cedar Card go up to 17 November"
     );
     a_card(&w, "Quill Card", "XXXX2041", "2026-11-01", "2026-11-17");
     assert_eq!(
         november_says(&w),
-        "Harbour Card up to 17 November, 2 more behind"
+        "Harbour Card's statements go up to 17 November, 2 more behind"
     );
 }
 
@@ -172,23 +175,23 @@ fn cards_behind_on_different_days_name_the_furthest_and_count_the_rest() {
     a_card(&w, "Harbour Card", "XXXX5310", "2026-11-01", "2026-11-17");
     assert_eq!(
         november_says(&w),
-        "Harbour Card up to 17 November, 1 more behind"
+        "Harbour Card's statements go up to 17 November, 1 more behind"
     );
     a_card(&w, "Quill Card", "XXXX2041", "2026-11-01", "2026-11-20");
     assert_eq!(
         november_says(&w),
-        "Harbour Card up to 17 November, 2 more behind"
+        "Harbour Card's statements go up to 17 November, 2 more behind"
     );
     // Two share the earliest day, then three.
     a_card(&w, "Northway Card", "XXXX7004", "2026-11-01", "2026-11-17");
     assert_eq!(
         november_says(&w),
-        "Harbour Card and Northway Card up to 17 November, 2 more behind"
+        "Statements of Harbour Card and Northway Card go up to 17 November, 2 more behind"
     );
     a_card(&w, "Lumen Card", "XXXX9012", "2026-11-01", "2026-11-17");
     assert_eq!(
         november_says(&w),
-        "Harbour Card up to 17 November, 4 more behind"
+        "Harbour Card's statements go up to 17 November, 4 more behind"
     );
 }
 
@@ -207,7 +210,7 @@ fn a_bill_counts_once_however_many_cards_it_lists() {
     one_bill(&w, "nov.pdf", &four[..2], "2026-11-01", "2026-11-28");
     assert_eq!(
         november_says(&w),
-        "Harbour Card up to 17 November, 1 more behind"
+        "Harbour Card's statements go up to 17 November, 1 more behind"
     );
 }
 
@@ -221,7 +224,7 @@ fn a_bill_of_three_cards_or_more_is_counted_by_its_newest() {
     // A bill of several is not named beside another.
     assert_eq!(
         november_says(&w),
-        "3 cards on one bill up to 17 November, 1 more behind"
+        "Statements of 3 cards on one bill go up to 17 November, 1 more behind"
     );
 }
 
@@ -231,7 +234,10 @@ fn a_bill_goes_by_the_cards_on_the_newest() {
     let three = [HARBOUR, TRAVEL, ("Cedar Card", "XXXX2041")];
     one_bill(&w, "oct.pdf", &three, "2026-10-01", "2026-10-31");
     one_bill(&w, "nov.pdf", &[TRAVEL], "2026-11-01", "2026-11-17");
-    assert_eq!(november_says(&w), "Travel Card up to 17 November");
+    assert_eq!(
+        november_says(&w),
+        "Travel Card's statements go up to 17 November"
+    );
 }
 
 /// November, with two cards that shared one bill in October.
@@ -254,7 +260,10 @@ fn a_card_not_used_is_only_as_far_as_the_shared_bill() {
     let w = a_shared_bill_in_october();
     let half = ("2026-11-01", "2026-11-17");
     w.add("bill.pdf", &answer(vec![billed(MAIN, half, (0, 0), &[])]));
-    assert_eq!(november_says(&w), "Harbour Card 5310 up to 17 November");
+    assert_eq!(
+        november_says(&w),
+        "Harbour Card 5310's statements go up to 17 November"
+    );
 }
 
 /// Adds one bill that lists these cards.
@@ -284,7 +293,7 @@ fn a_bill_of_two_cards_names_both() {
     );
     assert_eq!(
         november_says(&w),
-        "Harbour Card and Travel Card up to 17 November"
+        "Statements of Harbour Card and Travel Card go up to 17 November"
     );
 }
 
@@ -294,7 +303,10 @@ fn a_card_that_left_its_bill_is_only_as_far_as_its_own() {
     w.add("bill.pdf", &answer(vec![billed(MAIN, NOV, (0, 0), &[])]));
     let own = ("2026-11-05", "2026-11-17");
     w.add("own.pdf", &answer(vec![billed(SECOND, own, (0, 0), &[])]));
-    assert_eq!(november_says(&w), "Harbour Card 6628 up to 17 November");
+    assert_eq!(
+        november_says(&w),
+        "Harbour Card 6628's statements go up to 17 November"
+    );
 }
 
 #[test]
@@ -303,7 +315,10 @@ fn the_bills_of_a_card_that_left_do_not_cover_those_that_stayed() {
     let half = ("2026-11-01", "2026-11-17");
     w.add("bill.pdf", &answer(vec![billed(MAIN, half, (0, 0), &[])]));
     w.add("own.pdf", &answer(vec![billed(SECOND, NOV, (0, 0), &[])]));
-    assert_eq!(november_says(&w), "Harbour Card 5310 up to 17 November");
+    assert_eq!(
+        november_says(&w),
+        "Harbour Card 5310's statements go up to 17 November"
+    );
 }
 
 #[test]
@@ -313,7 +328,10 @@ fn a_card_long_silent_is_not_behind() {
     a_card(&w, "Cedar Card", "XXXX6628", "2026-09-01", "2026-09-30");
     assert_eq!(november_says(&w), Value::Null);
     a_card(&w, "Harbour Card", "XXXX5310", "2026-09-01", "2026-10-01");
-    assert_eq!(november_says(&w), "Harbour Card up to 1 October");
+    assert_eq!(
+        november_says(&w),
+        "Harbour Card's statements go up to 1 October"
+    );
 }
 
 #[test]

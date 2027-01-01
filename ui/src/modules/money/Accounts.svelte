@@ -96,6 +96,11 @@
       ? `No amount is known for ${names(shown.unknownCards)} on this day.`
       : '',
   );
+  const stopped = $derived(
+    shown?.old.flatMap((h) => [...h.accounts, ...h.older]).length === 1
+      ? 'Its statements stopped more than 60 days before this day. It is not in net.'
+      : 'Their statements stopped more than 60 days before this day. They are not in net.',
+  );
   const owed = (amount: number) => figure({ amount, owed: true });
   const loans = (all: MoneyHolding[]) => all.reduce((n, h) => n + (h.balance?.amount ?? 0), 0);
 
@@ -178,7 +183,7 @@
       {@render group('Bank accounts', rupees(shown.held), shown.bank)}
       {@render group('Cards', owed(shown.owed), shown.cards, noCardAmount)}
       {@render group('Loans', owed(loans(shown.loans)), shown.loans)}
-      {@render group('Older accounts', '', shown.old, shown.old.length ? 'Their statements stopped more than 60 days before this day. They are not in net.' : '')}
+      {@render group('Older accounts', '', shown.old, shown.old.length ? stopped : '')}
     </div>
   {/if}
 </div>

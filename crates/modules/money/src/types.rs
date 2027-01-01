@@ -1114,7 +1114,7 @@ pub(crate) struct MoneyAnalysis {
     pub compared_to: Option<String>,
     /// How a single month goes. None for any other period.
     pub pace: Option<MoneyPace>,
-    /// How far a single month goes, such as "Statements up to 28 December". None when all is in.
+    /// How far a single month goes, such as "Bank statements go up to 28 December". None when all is in.
     pub cover: Option<String>,
     /// Oldest first. The first and last may be part of a month.
     pub months: Vec<MoneyFlow>,

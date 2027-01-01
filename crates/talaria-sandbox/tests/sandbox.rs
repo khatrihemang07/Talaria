@@ -464,7 +464,7 @@ fn the_sandbox_has_the_designs_months_and_one_stop_of_each_kind() {
     assert_eq!(states[..11], ["open"; 11]);
     assert_eq!(states[11], "partly");
     let december = query(&engine, "money", "analysis", json!({}));
-    assert_eq!(december["cover"], "Cards up to 18 December");
+    assert_eq!(december["cover"], "Card statements go up to 18 December");
     let span = json!({"from": "2026-11-01", "to": "2026-11-30"});
     let november = query(&engine, "money", "transactions", span)["count"]
         .as_u64()

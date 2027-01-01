@@ -389,7 +389,7 @@ fn the_pace_stops_where_the_account_furthest_behind_does() {
     w.first("june.pdf", &common::answer(vec![silent]));
     let a = analysis(&w, json!({}));
     assert_eq!(a["kind"], "this_month");
-    assert_eq!(a["cover"], "Statements up to 20 December");
+    assert_eq!(a["cover"], "Bank statements go up to 20 December");
     assert_eq!(a["pace"]["to"], "2026-12-20");
     assert_eq!(numbers(&a["pace"]["spent"]).len(), 20);
     assert_eq!(numbers(&a["pace"]["usual"]).len(), 31);

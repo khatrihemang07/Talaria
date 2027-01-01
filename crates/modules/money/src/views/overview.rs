@@ -160,7 +160,7 @@ fn figure(book: &Book, today: i64) -> Option<Figure> {
     };
     let detail = match pace(book, month, today).change {
         None if book.open_months().len() < 3 => "A usual month shows after three months".into(),
-        None => "So far".into(),
+        None => format!("Compared once bank statements reach {}", month_name(month)),
         Some(d) if d.abs() < AS_USUAL => "About the same as usual".into(),
         Some(d) => format!(
             "{} {} than usual",
