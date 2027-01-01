@@ -118,7 +118,9 @@ describe('Accounts', () => {
 
   it('lists accounts long silent last', async () => {
     await accounts({ money: { old: true } });
-    expect(text(region('Older accounts'))).toContain('Its statements stopped more than 60 days before this day. It is not in net.');
+    expect(text(region('Older accounts'))).toContain(
+      'Its statements stopped more than 60 days before this day. It is not in net.',
+    );
     expect(row('Older accounts', /^Quayside Savings/)).toBeTruthy();
   });
 
