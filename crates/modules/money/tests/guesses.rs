@@ -349,14 +349,14 @@ fn add_maybe_people(w: &World) {
         "UPI/DR/633600000013/ANIL PRI/NWBK/anil@nw/upi",
         "MMT/IMPS/633600000014/rent share/Anil Priyadarshan",
         // Drivers.
-        "MMT/IMPS/633600000015/fare/Raju Auto",
+        "RAJU AUTO UPI/RAJU AUT/raju@nw/fare/NWBK/633600000015/ICI",
         "UPI/DR/633600000016/MOHAN AUTO/NWBK/mohan@nw/upi",
         "MMT/IMPS/633600000017/fare/Mohan Autorickshaw",
         // A cut name, whatever it ends in.
         "UPI/DR/633600000018/KAVYA MART/NWBK/kavya@nw/upi",
         "MMT/IMPS/633600000020/fare/Kavya Martin",
         // Shops: a whole business word, and a card at a counter.
-        "MMT/IMPS/633600000019/order/Nila Traders",
+        "NILA TRADERS UPI/NILA TRAD/nila@nw/order/NWBK/633600000019/ICI",
         "POS 412345/ORRIN CORNER",
     ];
     let references: Vec<String> = (0..savings.len()).map(|n| format!("s{n}")).collect();
@@ -392,6 +392,101 @@ fn nobody_who_may_be_a_person_is_named() {
     assert_eq!(ai.names(0), ["Nila Crafts", "Nila Traders", "Orrin Corner"]);
     quiet();
     assert_eq!(ai.requests(), 1);
+}
+
+/// One account's card statement of these lines.
+fn card_of(lines: &[&str]) -> String {
+    let references: Vec<String> = (0..lines.len()).map(|n| format!("k{n}")).collect();
+    let rows: Vec<(&str, &str, i64, &str)> = lines
+        .iter()
+        .zip(&references)
+        .map(|(text, reference)| ("2026-11-05", *text, -60, reference.as_str()))
+        .collect();
+    answer(vec![section(
+        "Harbour",
+        "credit_card",
+        "4000XXXXXXXX5310",
+        "2026-11-01",
+        "2026-11-30",
+        &rows,
+    )])
+}
+
+/// What is sent for a savings statement and a card statement of these lines.
+fn sent_for(savings: &[&str], card: &[&str]) -> Vec<String> {
+    let ai = Arc::new(Fake::default());
+    let w = World::with_ai(ai.clone());
+    connect(&w);
+    let references: Vec<String> = (0..savings.len()).map(|n| format!("s{n}")).collect();
+    let lines: Vec<(&str, &str, i64, &str)> = savings
+        .iter()
+        .zip(&references)
+        .map(|(text, reference)| ("2026-11-03", *text, -50, reference.as_str()))
+        .collect();
+    w.first("nov.pdf", &harbour("2026-11-01", "2026-11-30", &lines));
+    w.first("card.pdf", &card_of(card));
+    turn(&w, true);
+    done(&w, &ai, 1);
+    ai.names(0)
+}
+
+#[test]
+fn only_a_purchase_is_asked_about() {
+    let sent = sent_for(
+        &[
+            // A bank transfer, whoever it went to.
+            "NEFT-N633600000031-LUMEN TRADERS",
+            "MMT/IMPS/633600000032/order/Quill Traders",
+        ],
+        &[
+            "PRINCIPAL AMOUNT AMORTIZATION",
+            "INTEREST AMOUNT AMORTIZATION",
+            "OFFUS EMI PRINCIPAL ZORBA STORES",
+            "INSTALMENT CONVERSION ZORBA STORES",
+            "FCY MARKUP",
+            "FOREIGN CURRENCY CONVERSION MARK UP",
+            "IGST ON MARKUP",
+            "ANNUAL FEE",
+            "LOAN PROCESSING CHARGES",
+            "REWARD POINTS REDEMPTION",
+            "IMPS TRANSFER TO SAVINGS",
+            "ORRIN CORNER BENGALURU IN",
+        ],
+    );
+    assert_eq!(sent, ["Orrin Corner"]);
+}
+
+#[test]
+fn a_name_like_the_holders_or_a_persons_is_not_sent() {
+    let sent = sent_for(
+        &[
+            "NEFT OF MR TARUN VELK",
+            "UPI/DR/633600000041/ASHA VELLORE/NWBK/asha@nw/upi",
+        ],
+        &[
+            "TARUN VELK BENGALURU IN",
+            "VELK STORES BENGALURU IN",
+            "VELLORE ASHA BOUTIQUE BENGALURU IN",
+            // One word of a person's name is not that person.
+            "ASHA SILKS BENGALURU IN",
+        ],
+    );
+    assert_eq!(sent, ["Asha Silks"]);
+}
+
+#[test]
+fn no_amount_or_currency_goes_with_a_name() {
+    let sent = sent_for(
+        &["ATM WDL HARBOUR ROAD"],
+        &[
+            "ZORBA DECOR USD 12.50",
+            "LUMEN BOOKS EUR12,00",
+            "QUILL PRESS 45",
+            "USD 20.00",
+            "AB 7 SGD",
+        ],
+    );
+    assert_eq!(sent, ["Lumen Books", "Quill Press", "Zorba Decor"]);
 }
 
 /// The test above would say nothing if these were not read as shops.

@@ -16,7 +16,8 @@ mod transfers;
 use std::collections::{HashMap, HashSet};
 
 pub(crate) use plans::Part;
-pub(crate) use printed::Readings;
+pub(crate) use printed::{Readings, holder_in};
+pub(crate) use text::is_business_word;
 pub(crate) use transfers::prints_number;
 
 /// Whether a savings row's words say it is money that came back: a reversal, or a payment
