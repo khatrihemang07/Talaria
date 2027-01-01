@@ -79,6 +79,8 @@ pub(crate) struct Choices {
     pub not_transfers: HashSet<i64>,
     /// The categories there are.
     pub categories: HashSet<String>,
+    /// For each subcategory, its category.
+    pub parents: HashMap<String, String>,
     /// Where the payees of a removed category went. Followed until one that exists.
     pub moved: HashMap<String, String>,
 }

@@ -54,10 +54,42 @@ business_words = [
 # What a savings row says when it pays a card bill, and a card row when it receives one.
 bill_payee = ["cred club", "cred clu", "credit ca", "payment on cred", "creditcard", "card bill", "cc payment", "cc bill", "ccbill", "billdesk card", "sbi card", "sbicard", "bobcard", "onecard", "autopay si"]
 
+# What a row says when it is a tax, unless it is paid to somebody by name.
+tax_marks = ['\b[ics]gst\b', '\bgst db\b', '\b(?:income|advance|self.assessment) tax\b', '\btds\b']
+
 # Plain words that say what a shop sells. Whole words, shops only; the last one in a name wins.
 [category_words]
-travel = ["fuel", "fuels", "petroleum", "petroleums", "petrol", "travels", "bus", "transport", "hotel", "hospitality"]
-eating_out = ["restaurant", "cafe", "foods", "rasoi", "sweets", "sweet", "bakery", "dhaba", "pizza"]
-groceries = ["kirana", "mart", "super", "bazar", "bazaar", "supermarket", "supermart", "superbazar", "superbazaar", "minimart", "dairy", "provision", "vegetables"]
-other = ["pharmacy", "medical", "hospital", "clinic", "diagnostic", "salon", "institute", "college", "university", "school", "courses"]
-home = ["broadband", "electricity", "gas", "water"]
+"transport" = ["transport"]
+"transport.fuel" = ["fuel", "fuels", "petroleum", "petroleums", "petrol"]
+"trips" = ["travels"]
+"trips.bus" = ["bus"]
+"trips.hotels" = ["hotel", "hospitality"]
+"food.eating_out" = ["restaurant", "cafe", "foods", "rasoi", "sweets", "sweet", "bakery", "dhaba", "pizza"]
+"food.groceries" = ["kirana", "mart", "super", "bazar", "bazaar", "supermarket", "supermart", "superbazar", "superbazaar", "minimart", "dairy", "provision", "vegetables"]
+"health.pharmacy" = ["pharmacy", "pharma", "chemist", "medical", "medicals"]
+"health.doctor" = ["hospital", "clinic", "diagnostic", "diagnostics"]
+"leisure.gym" = ["gym", "fitness"]
+"leisure.sports" = ["sports", "badminton", "cricket", "turf"]
+"leisure.movies" = ["cinema", "cinemas"]
+"shopping" = ["jewellers", "jewellery"]
+"bills.internet" = ["broadband"]
+"home.electricity" = ["electricity"]
+"home.gas" = ["gas"]
+"home.water" = ["water"]
+"other" = ["salon", "institute", "college", "university", "school", "courses"]
+
+# Words in a payer's note that say what one payment was for. Whole words, money out only; the
+# first in a note wins.
+[note_words]
+"home.rent" = ["rent"]
+"home.domestic_help" = ["maid", "cook"]
+"home.electricity" = ["electricity"]
+"leisure.gym" = ["gym"]
+"leisure.sports" = ["badminton", "cricket", "turf", "football"]
+"leisure.movies" = ["movie"]
+"transport.fuel" = ["petrol", "diesel", "fuel"]
+"food.groceries" = ["grocery", "groceries", "vegetables", "milk"]
+"food.eating_out" = ["lunch", "dinner", "breakfast"]
+"bills.mobile" = ["recharge"]
+"health.pharmacy" = ["medicine"]
+"health.doctor" = ["doctor"]

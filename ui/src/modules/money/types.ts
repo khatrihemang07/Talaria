@@ -149,6 +149,7 @@ export type MoneyCategory = {
 	colour: MoneyColour,
 	icon: MoneyIcon,
 	counts: boolean,
+	parent: string | null,
 };
 
 export type MoneyCategoryInput = {
@@ -158,6 +159,7 @@ export type MoneyCategoryInput = {
 	colour: MoneyColour,
 	icon: MoneyIcon,
 	counts: boolean,
+	parent?: string | null,
 };
 
 export type MoneyCategoryRemoveInput = {
@@ -190,7 +192,7 @@ export type MoneyChoice = {
 	kind: MoneyAccountKind,
 };
 
-export type MoneyColour = "blue" | "orange" | "violet" | "green" | "pink" | "gold" | "teal" | "red" | "indigo" | "grey";
+export type MoneyColour = "blue" | "orange" | "violet" | "green" | "pink" | "gold" | "teal" | "red" | "indigo" | "grey" | "cyan" | "brown" | "lime" | "slate";
 
 export type MoneyColumn = {
 	month: string,
@@ -200,6 +202,7 @@ export type MoneyColumn = {
 
 export type MoneyCompared = {
 	category: string,
+	subcategories: MoneyCompared[],
 	amount: number,
 	payments: number,
 	change: number | null,
@@ -457,6 +460,7 @@ export type MoneyPaidFor = {
 	category: string | null,
 	amount: number,
 	payments: number,
+	subcategories: MoneyPaidFor[],
 };
 
 export type MoneyPart = {
@@ -721,4 +725,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "a2b40a9cdf6e";
+export const CONTRACT = "91646aa5f2b5";

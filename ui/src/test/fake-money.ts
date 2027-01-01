@@ -330,7 +330,7 @@ const category = (
   colour: MoneyCategory['colour'],
   icon: MoneyCategory['icon'],
   counts = true,
-): MoneyCategory => ({ id, name, colour, icon, counts });
+): MoneyCategory => ({ id, name, colour, icon, counts, parent: null });
 
 const CATEGORIES = () => [
   category('family', 'Family', 'orange', 'heart'),
@@ -1305,6 +1305,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           const amount = categorySum(mine, c.id);
           return {
             category: c.id,
+            subcategories: [],
             amount,
             payments: mine.filter((t) => categoryOf(t) === c.id && t.way === 'out').length,
             change: paced
@@ -1387,6 +1388,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         category: c.id as string | null,
         amount: categorySum(mine, c.id),
         payments: mine.filter((t) => categoryOf(t) === c.id && t.way === 'out').length,
+        subcategories: [],
       }))
       .filter((c) => c.amount > 0)
       .sort((a, b) => b.amount - a.amount);
@@ -1400,6 +1402,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
               category: null,
               amount: sum(rest),
               payments: rest.reduce((n, c) => n + c.payments, 0),
+              subcategories: [],
             },
           ];
 

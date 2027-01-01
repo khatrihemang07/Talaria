@@ -221,8 +221,16 @@ The person, shop or company on the other side of a transaction, whichever way th
 _Avoid_: Counterparty, merchant, party
 
 **Category**:
-What payments to a payee are for, such as Groceries. There is one level, and each belongs to a payee; one transaction can be given its own.
-_Avoid_: Tag, label, bucket, subcategory
+What payments to a payee are for, such as Food. It belongs to a payee; one transaction can be given its own.
+_Avoid_: Tag, label, bucket, group
+
+**Subcategory**:
+A narrower part of one category, such as Groceries in Food. There are no parts of a part, and a payee need not have one.
+_Avoid_: Child, tag, type
+
+**Placed**:
+A payee whose category the user said, or that is known without asking. A person is unplaced until the user says.
+_Avoid_: Classified, mapped, tagged
 
 **Not sorted**:
 Where a shop's payments are until someone says what they are for. They count as spent.

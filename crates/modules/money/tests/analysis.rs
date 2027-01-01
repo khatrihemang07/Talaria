@@ -70,7 +70,7 @@ fn half_a_year() -> World {
     }
     for (name, category) in [
         ("landlord", "home"),
-        ("grocers", "groceries"),
+        ("grocers", "food"),
         ("gadgets", "shopping"),
         ("summit", "investments"),
         ("marlin", "loans"),
@@ -154,7 +154,7 @@ fn three_months_against_the_three_before() {
     assert_eq!(category(&a, "home"), (6_000_000, json!(0)));
     assert_eq!(category(&a, "shopping"), (1_500_000, json!(1_500_000)));
     assert_eq!(category(&a, "investments"), (1_500_000, json!(0)));
-    assert_eq!(category(&a, "groceries"), (600_000, json!(0)));
+    assert_eq!(category(&a, "food"), (600_000, json!(0)));
     assert_eq!(a["uncounted"], json!([]));
     assert_eq!(sum(&a["categories"]), 10_500_000);
     assert_eq!(sum(&a["total"]["parts"]), 10_500_000);
@@ -396,7 +396,7 @@ fn the_pace_stops_where_the_account_furthest_behind_does() {
     assert_eq!(a["pace"]["change"], -2_000_000);
     assert_eq!(
         a["pace"]["sentence"],
-        "₹20,000 less than usual by the 20th, mostly Home and bills."
+        "₹20,000 less than usual by the 20th, mostly Home."
     );
     let behind = section(
         "Northway Bank",

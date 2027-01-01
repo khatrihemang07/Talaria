@@ -61,22 +61,21 @@ pub(super) fn upi(name: &str, id: &str, note: &str) -> String {
     format!("UPI/DR/000000000000/{name}/HARB/{id}/{note}")
 }
 
+/// The categories there are at first.
+const CATEGORIES: &str = "
+    food food.groceries food.eating_out food.delivery
+    home home.rent home.domestic_help home.electricity home.gas home.water
+    bills bills.mobile bills.internet bills.subscriptions
+    transport transport.fuel transport.cabs transport.tolls
+    trips trips.trains trips.bus trips.flights trips.hotels
+    shopping health health.pharmacy health.doctor
+    leisure leisure.sports leisure.gym leisure.movies leisure.events
+    insurance loans investments investments.mutual_funds investments.stocks
+    family people people.friends other other.cash other.charges other.taxes";
+
 pub(super) fn choices() -> Choices {
     Choices {
-        categories: [
-            "family",
-            "home",
-            "groceries",
-            "eating_out",
-            "travel",
-            "shopping",
-            "friends",
-            "loans",
-            "investments",
-            "other",
-        ]
-        .map(String::from)
-        .into(),
+        categories: CATEGORIES.split_whitespace().map(String::from).collect(),
         ..Choices::default()
     }
 }

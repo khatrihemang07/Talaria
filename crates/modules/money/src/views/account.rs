@@ -168,23 +168,41 @@ impl<'a> Of<'a> {
 
     /// What was spent from them, by category: the largest, and the rest together.
     fn categories(&self, items: &[&Item]) -> Vec<MoneyPaidFor> {
-        let mut all: Vec<MoneyPaidFor> = sums(items)
-            .into_iter()
-            .filter(|(category, (amount, _))| *amount > 0 && self.book.counts(category))
-            .map(|(category, (amount, payments))| MoneyPaidFor {
-                category: Some(category.to_string()),
-                amount,
-                payments,
-            })
-            .collect();
-        all.sort_by(|a, b| (b.amount, &a.category).cmp(&(a.amount, &b.category)));
+        let sums = sums(items);
+        let under = |parent: Option<&str>| {
+            let mut all: Vec<MoneyPaidFor> = self
+                .book
+                .categories
+                .iter()
+                .filter(|c| c.counts && c.parent.as_deref() == parent)
+                .filter_map(|c| {
+                    let all = sums.iter().map(|(id, s)| (*id, *s));
+                    let (amount, payments) = self.book.sum_of(all, &c.id);
+                    (amount > 0).then(|| MoneyPaidFor {
+                        category: Some(c.id.clone()),
+                        amount,
+                        payments,
+                        subcategories: Vec::new(),
+                    })
+                })
+                .collect();
+            all.sort_by(|a, b| (b.amount, &a.category).cmp(&(a.amount, &b.category)));
+            all
+        };
+        let mut all = under(None);
         if all.len() > CATEGORIES {
             let rest = all.split_off(CATEGORIES - 1);
             all.push(MoneyPaidFor {
                 category: None,
                 amount: rest.iter().map(|r| r.amount).sum(),
                 payments: rest.iter().map(|r| r.payments).sum(),
+                subcategories: Vec::new(),
             });
+        }
+        for top in &mut all {
+            if let Some(id) = &top.category {
+                top.subcategories = under(Some(id));
+            }
         }
         all
     }

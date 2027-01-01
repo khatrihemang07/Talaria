@@ -7,7 +7,7 @@ The app this replaces had 67 categories in two levels, an ordered list of rules,
 ## Considered options
 
 - **Rules the user writes**: rejected. They answer cases that hardly occur, and nobody can tell which rule decided.
-- **Subcategories**: rejected. Opening a category shows its payees, which can be renamed, such as "Maid" or "Rent".
+- **Subcategories**: rejected (superseded by ADR 0025). Opening a category shows its payees, which can be renamed, such as "Maid" or "Rent".
 - **Storing what was worked out**: rejected. It drifts from the statements, and every better rule needs old data changed.
 
 ## Consequences

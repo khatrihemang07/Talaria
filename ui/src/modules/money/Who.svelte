@@ -24,12 +24,12 @@
   const next = $derived(names[0]);
 
   /** The usual answers; the rest are behind Something else. */
-  const FIRST = ['friends', 'family', 'home', 'eating_out', 'groceries', 'travel'];
+  const FIRST = ['people.friends', 'family', 'home.rent', 'food.eating_out', 'food.groceries', 'transport'];
   const RARELY = ['shopping', 'loans', 'investments', 'other'];
   const choosable = $derived(categories.filter((c) => c.id !== 'unsorted' && c.counts));
   const first = $derived.by(() => {
     const usual = FIRST.flatMap((id) => choosable.filter((c) => c.id === id));
-    const own = choosable.filter((c) => !FIRST.includes(c.id) && !RARELY.includes(c.id));
+    const own = choosable.filter((c) => !c.parent && !FIRST.includes(c.id) && !RARELY.includes(c.id));
     return usual.length ? [...usual, ...own] : choosable.slice(0, 6);
   });
   let more = $state(false);

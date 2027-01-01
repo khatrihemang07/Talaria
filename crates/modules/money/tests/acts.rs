@@ -57,14 +57,17 @@ fn one_transaction_or_all_of_a_payee_can_be_filed() {
     let row = w.row("ZORBA");
     let one = w.act(
         "categorise",
-        json!({"ids": [row["id"]], "category": "eating_out", "payee": false}),
+        json!({"ids": [row["id"]], "category": "food.eating_out", "payee": false}),
     );
-    assert_eq!(categories(&w), ["unsorted", "eating_out", "unsorted"]);
+    assert_eq!(categories(&w), ["unsorted", "food.eating_out", "unsorted"]);
     let all = w.act(
         "categorise",
-        json!({"ids": [row["id"]], "category": "groceries", "payee": true}),
+        json!({"ids": [row["id"]], "category": "food.groceries", "payee": true}),
     );
-    assert_eq!(categories(&w), ["unsorted", "groceries", "groceries"]);
+    assert_eq!(
+        categories(&w),
+        ["unsorted", "food.groceries", "food.groceries"]
+    );
 
     // The older one cannot come back over the newer.
     let refused = w.undo(&one).unwrap_err();
@@ -73,11 +76,14 @@ fn one_transaction_or_all_of_a_payee_can_be_filed() {
         refused.message,
         "This was changed again since. Undo the later change first."
     );
-    assert_eq!(categories(&w), ["unsorted", "groceries", "groceries"]);
+    assert_eq!(
+        categories(&w),
+        ["unsorted", "food.groceries", "food.groceries"]
+    );
     w.restart();
     w.settle();
     w.undo(&all).unwrap();
-    assert_eq!(categories(&w), ["unsorted", "eating_out", "unsorted"]);
+    assert_eq!(categories(&w), ["unsorted", "food.eating_out", "unsorted"]);
     w.undo(&one).unwrap();
     assert_eq!(categories(&w), ["unsorted", "unsorted", "unsorted"]);
 }
@@ -87,7 +93,7 @@ fn changes_to_different_things_come_back_in_any_order() {
     let w = two_months();
     let zorba = w.row("ZORBA")["face"]["id"].clone();
     let quill = w.row("QUILL")["face"]["id"].clone();
-    let first = w.act("place", json!({"id": zorba, "category": "eating_out"}));
+    let first = w.act("place", json!({"id": zorba, "category": "food.eating_out"}));
     let second = w.act("place", json!({"id": quill, "category": "shopping"}));
     let third = w.act("rename_payee", json!({"id": zorba, "name": "Tea man"}));
     w.undo(&first).unwrap();
@@ -103,9 +109,9 @@ fn a_change_made_twice_is_taken_back_newest_first() {
     let w = two_months();
     let zorba = w.row("ZORBA")["face"]["id"].clone();
     let place = |c: &str| w.act("place", json!({"id": zorba, "category": c}));
-    let a = place("eating_out");
-    let b = place("groceries");
-    let c = place("eating_out");
+    let a = place("food.eating_out");
+    let b = place("food.groceries");
+    let c = place("food.eating_out");
     assert!(
         w.undo(&a).is_err(),
         "the same value again is still a later change"
@@ -192,8 +198,8 @@ fn categories_are_added_changed_and_removed() {
     );
     assert_eq!(
         uses.as_array().unwrap().len(),
-        11,
-        "Not sorted is not one to change"
+        45,
+        "the 44 shipped and one added: Not sorted is not one to change"
     );
 }
 
@@ -263,13 +269,13 @@ fn refusals_change_nothing_and_leave_no_entry() {
     for (name, input) in [
         (
             "categorise",
-            json!({"ids": ["t999"], "category": "eating_out", "payee": false}),
+            json!({"ids": ["t999"], "category": "food.eating_out", "payee": false}),
         ),
         (
             "categorise",
             json!({"ids": [w.row("ZORBA")["id"]], "category": "unsorted", "payee": true}),
         ),
-        ("place", json!({"id": "p0", "category": "eating_out"})),
+        ("place", json!({"id": "p0", "category": "food.eating_out"})),
         (
             "password",
             json!({"id": "s99", "password": "x", "keep": false}),

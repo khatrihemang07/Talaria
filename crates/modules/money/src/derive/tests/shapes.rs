@@ -399,7 +399,7 @@ fn a_persons_handle_names_them_and_the_words_are_the_message() {
     ] {
         let derived = run(&[paid(1, "2026-03-04", 500, &text)]);
         assert!(name(&derived, 1).starts_with("Tarunvelk"), "{text}");
-        assert_eq!(category(&derived, 1), "friends");
+        assert_eq!(category(&derived, 1), "people");
     }
     let derived = run(&[paid(
         1,

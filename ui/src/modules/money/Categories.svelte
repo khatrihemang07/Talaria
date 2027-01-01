@@ -66,7 +66,8 @@
           <span class="tx-tile" style:--c={colourOf(c.colour)} aria-hidden="true"><Icon name={ICON_NAMES[c.icon].icon} /></span>
         </button>
         <textarea class="field bare" rows="1" aria-label="Name of {c.name}" value={c.name} maxlength="30" readonly={host.off} onchange={(e) => rename(e.currentTarget, c)} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), e.currentTarget.blur())}></textarea>
-        <Switch label="Count {c.name} as spent" checked={c.counts} disabled={host.off} onchange={(counts) => save(c, { counts })} />
+        <!-- A subcategory counts as its category does. -->
+        {#if !c.parent}<Switch label="Count {c.name} as spent" checked={c.counts} disabled={host.off} onchange={(counts) => save(c, { counts })} />{/if}
       </div>
       {#if editing === c.id}
         <div class="editing">
@@ -85,7 +86,7 @@
           </div>
           {#if removing === c.id}
             <div class="move">
-              <Choose id="tx-move-to" label="Move its payees to" value={to} options={[...categories.filter((x) => x.category.id !== c.id && x.category.id !== 'unsorted').map((x) => ({ value: x.category.id, label: x.category.name })), { value: 'unsorted', label: 'Not sorted' }]} {host} onchange={(v) => (to = v)} />
+              <Choose id="tx-move-to" label="Move its payees to" value={to} options={[...categories.filter((x) => x.category.id !== c.id && x.category.parent !== c.id && x.category.id !== 'unsorted').map((x) => ({ value: x.category.id, label: x.category.name })), { value: 'unsorted', label: 'Not sorted' }]} {host} onchange={(v) => (to = v)} />
               <button type="button" class="btn danger" disabled={host.off} onclick={() => remove(c.id)}>Remove {c.name}</button>
               <button type="button" class="btn" onclick={() => (removing = null)}>Cancel</button>
             </div>

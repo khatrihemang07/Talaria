@@ -214,6 +214,23 @@ fn revert_things(
                         "Payments are in this category now. Remove the category instead.",
                     ));
                 }
+                let under = |parent: &str| {
+                    let all = store.data.categories.values();
+                    all.into_iter().any(|c| c.parent.as_deref() == Some(parent))
+                };
+                if before.is_none() && under(id) {
+                    return Err(refuse(
+                        "It has subcategories now. Remove the category instead.",
+                    ));
+                }
+                if let Some(parent) = before.as_ref().and_then(|c| c.parent.as_deref()) {
+                    let top = store.data.categories.get(parent);
+                    if top.is_none_or(|p| p.parent.is_some()) || under(id) {
+                        return Err(refuse(
+                            "The category it was under has changed. Change it by hand instead.",
+                        ));
+                    }
+                }
                 if let Some(old) = before
                     && store
                         .data

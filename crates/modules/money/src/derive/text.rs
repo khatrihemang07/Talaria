@@ -25,6 +25,8 @@ struct Raw {
     business_words: Vec<String>,
     bill_payee: Vec<String>,
     category_words: BTreeMap<String, Vec<String>>,
+    note_words: BTreeMap<String, Vec<String>>,
+    tax_marks: Vec<String>,
 }
 
 struct Words {
@@ -39,6 +41,7 @@ struct Words {
     handles: RegexSet,
     shared_ids: RegexSet,
     business_ids: RegexSet,
+    taxes: RegexSet,
     id: Option<Regex>,
 }
 
@@ -64,6 +67,7 @@ fn words() -> &'static Words {
                 .collect::<Vec<_>>()),
             shared_ids: set(&raw.shared_ids),
             business_ids: set(&raw.business_ids),
+            taxes: set(&raw.tax_marks),
             id: Regex::new(r"\S*@\S*").ok(),
             raw,
         }
@@ -274,6 +278,22 @@ pub(super) fn category_of(name: &str) -> Option<&'static str> {
             .and_then(|word| find(&word))
             .or_else(|| find(parts[i]))
     })
+}
+
+/// What a payment was for, when a whole word of the payer's note says so: the first that does.
+pub(super) fn noted(note: &str) -> Option<&'static str> {
+    let listed = &words().raw.note_words;
+    note.split(|c: char| !c.is_alphanumeric()).find_map(|word| {
+        listed
+            .iter()
+            .find(|(_, list)| list.iter().any(|w| word.eq_ignore_ascii_case(w)))
+            .map(|(category, _)| category.as_str())
+    })
+}
+
+/// Whether a printed row is a tax.
+pub(super) fn is_tax(text: &str) -> bool {
+    words().taxes.is_match(text)
 }
 
 /// The words of a text, lower-cased, each after one space.

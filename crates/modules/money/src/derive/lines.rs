@@ -6,6 +6,7 @@ use super::payees::{Group, Grouped};
 use super::plans;
 use super::printed::What;
 use super::rows::Row;
+use super::text;
 use super::transfers::{Found, mentions, references};
 use super::{Choices, Derived, Line, MoneyAccountKind, MoneyKind, Payee, Way};
 
@@ -50,15 +51,52 @@ impl<'a> Said<'a> {
     }
 }
 
-/// What is known without the user: a card bill or loan, a brand or bank, else who it is.
+/// What is known of a payee without the user: how it was paid, a brand or a shop's name, else
+/// who it is.
 fn shipped(choices: &Choices, special: Option<&str>, group: &Group) -> (String, bool) {
     let known = special.or(group.known).and_then(|c| follow(choices, c));
     if let Some(known) = known {
         return (known, true);
     }
     let person = group.kind == MoneyKind::Person;
-    let guess = person.then(|| follow(choices, "friends")).flatten();
+    let guess = person.then(|| follow(choices, "people")).flatten();
     (guess.unwrap_or_else(|| UNSORTED.to_owned()), false)
+}
+
+/// What one payment was for, where the user said nothing: as its payee, and where that tells
+/// nothing, as the payer's note does.
+fn unasked(choices: &Choices, row: &Row<'_>, special: Option<&str>, group: &Group) -> String {
+    let (category, known) = shipped(choices, special, group);
+    let noted = || {
+        let note = row.message.as_deref().filter(|_| row.held.out)?;
+        follow(choices, text::noted(note)?)
+    };
+    (!known).then(noted).flatten().unwrap_or(category)
+}
+
+/// What the way a payment was made says of it, whoever was paid.
+fn paid_how(row: &Row<'_>, group: &Group) -> Option<&'static str> {
+    // A lender's charges and interest are of the loan.
+    if !row.held.out || group.known == Some("loans") {
+        return None;
+    }
+    let by_name = matches!(row.what, What::Upi | What::Card | What::Account);
+    if !by_name && row.texts().any(text::is_tax) {
+        return Some("other.taxes");
+    }
+    match row.what {
+        What::Cash => Some("other.cash"),
+        What::Charge | What::Interest => Some("other.charges"),
+        _ => None,
+    }
+}
+
+/// The top category of a category.
+fn top<'a>(choices: &'a Choices, category: &'a str) -> &'a str {
+    choices
+        .parents
+        .get(category)
+        .map_or(category, String::as_str)
 }
 
 fn way(row: &Row<'_>, i: usize, found: &Found) -> Way {
@@ -109,7 +147,7 @@ fn payees(
         let category = chosen.unwrap_or(category);
         // A lender or a fund has no initials. Someone named as a person, whom the user put
         // there, stays one.
-        let held = ["loans", "investments"].contains(&category.as_str());
+        let held = ["loans", "investments"].contains(&top(said.choices, &category));
         let person = group.kind == MoneyKind::Person
             && by_user
             && !names_a_holder(&name)
@@ -255,10 +293,15 @@ pub(super) fn lines(
         if way == Way::In && kept && is_refund(row, group, before) {
             way = Way::Refund;
         }
+        // Money back that undoes one payment, and an instalment, go where that one went: by
+        // how it was paid, and by its note.
+        let at = paid.or(bought).unwrap_or(i);
         let special = if found.loans.contains(&i) {
             Some("loans")
+        } else if found.bills.contains(&i) {
+            Some("other")
         } else {
-            found.bills.contains(&i).then_some("other")
+            paid_how(&rows[at], group)
         };
         let has_payee = matches!(way, Way::Out | Way::In | Way::Refund);
         if way == Way::Out {
@@ -271,13 +314,12 @@ pub(super) fn lines(
             .flatten();
         let only_this = only.is_some();
         let category = spent.then(|| {
-            // Money back that undoes one payment, and an instalment, go where that one went.
             only.or_else(|| {
                 let id = paid.or(bought).map(|at| rows[at].held.id)?;
                 follow(choices, choices.transactions.get(&id)?)
             })
             .or_else(|| said.category(key))
-            .unwrap_or_else(|| shipped(choices, special, group).0)
+            .unwrap_or_else(|| unasked(choices, &rows[at], special, group))
         });
         let other = found.other.get(&i).map(|&at| rows[at].held.id);
         derived.lines.insert(

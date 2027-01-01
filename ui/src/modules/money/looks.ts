@@ -13,6 +13,10 @@ export const COLOURS: [MoneyColour, string][] = [
   ['red', 'Red'],
   ['indigo', 'Indigo'],
   ['grey', 'Grey'],
+  ['cyan', 'Cyan'],
+  ['brown', 'Brown'],
+  ['lime', 'Lime'],
+  ['slate', 'Slate'],
 ];
 
 export const ICON_NAMES: Record<MoneyIcon, { icon: IconName; label: string }> = {

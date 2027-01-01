@@ -32,11 +32,11 @@ fn brands_people_banks_and_the_rest() {
     assert_eq!(
         all,
         [
-            "eating_out",
-            "friends",
+            "food.delivery",
+            "people",
             "unsorted",
-            "other",
-            "unsorted",
+            "other.charges",
+            "other.cash",
             "loans"
         ]
     );
@@ -50,10 +50,10 @@ fn the_users_choices_come_first() {
     let swiggy = key(&run(&held), 1).to_owned();
     let mut chosen = choices();
     chosen.payees.insert(swiggy.clone(), "family".into());
-    chosen.transactions.insert(2, "travel".into());
+    chosen.transactions.insert(2, "trips.bus".into());
     let derived = derive(&held, &own(), &chosen);
     assert_eq!(category(&derived, 1), "family");
-    assert_eq!(category(&derived, 2), "travel");
+    assert_eq!(category(&derived, 2), "trips.bus");
     assert!(derived.lines[&2].only_this && !derived.lines[&1].only_this);
     assert_eq!(derived.payees[&swiggy].category, "family");
 }
@@ -61,16 +61,18 @@ fn the_users_choices_come_first() {
 #[test]
 fn a_removed_category_is_followed_and_never_returned() {
     let mut chosen = choices();
-    chosen.categories.remove("eating_out");
-    chosen.moved.insert("eating_out".into(), "gone".into());
+    chosen.categories.remove("food.delivery");
+    chosen.moved.insert("food.delivery".into(), "gone".into());
     chosen.moved.insert("gone".into(), "other".into());
     let held = [shop(1, true, "SWIGGY")];
     assert_eq!(category(&derive(&held, &own(), &chosen), 1), "other");
 
-    chosen.moved.insert("gone".into(), "eating_out".into());
+    chosen.moved.insert("gone".into(), "food.delivery".into());
     assert_eq!(category(&derive(&held, &own(), &chosen), 1), "unsorted");
 
-    chosen.moved.insert("eating_out".into(), "unsorted".into());
+    chosen
+        .moved
+        .insert("food.delivery".into(), "unsorted".into());
     assert_eq!(category(&derive(&held, &own(), &chosen), 1), "unsorted");
 }
 
@@ -95,7 +97,7 @@ fn money_back_is_a_refund_from_a_shop_and_never_from_a_person() {
     assert_eq!(way(&derived, 8), Way::In);
     assert_eq!(
         (way(&derived, 1), category(&derived, 1)),
-        (Way::Refund, "eating_out")
+        (Way::Refund, "food.delivery")
     );
     assert_eq!(way(&derived, 2), Way::In);
     assert_eq!(way(&derived, 4), Way::In);
@@ -195,16 +197,30 @@ fn upi_lite_top_ups_and_card_instalments() {
 #[test]
 fn plain_words_place_a_shop_and_never_a_person() {
     for (text, expected) in [
-        ("Lumen Fuels", "travel"),
-        ("Lumen Travels", "travel"),
-        ("Orla Dhaba", "eating_out"),
-        ("Orla Sweets", "eating_out"),
-        ("Quill Kirana", "groceries"),
-        ("Quill Super Bazar", "groceries"),
-        ("Zed Pharmacy", "other"),
-        ("Zed Broadband", "home"),
+        ("Lumen Fuels", "transport.fuel"),
+        ("Lumen Travels", "trips"),
+        ("Orla Bus", "trips.bus"),
+        ("Orla Transport", "transport"),
+        ("Orla Hospitality", "trips.hotels"),
+        ("Orla Dhaba", "food.eating_out"),
+        ("Orla Sweets", "food.eating_out"),
+        ("Quill Kirana", "food.groceries"),
+        ("Quill Super Bazar", "food.groceries"),
+        ("Zed Pharmacy", "health.pharmacy"),
+        ("Zed Medical", "health.pharmacy"),
+        ("Zed Broadband", "bills.internet"),
+        ("Zed Electricity", "home.electricity"),
+        ("Zed Gas", "home.gas"),
+        ("Zed Water", "home.water"),
         ("Pippa College", "other"),
-        ("Zed Superspeciality Hospital", "other"),
+        ("Zed Salon", "other"),
+        ("Zed Superspeciality Hospital", "health.doctor"),
+        ("Zed Diagnostic", "health.doctor"),
+        ("Zed Gym", "leisure.gym"),
+        ("Zed Badminton", "leisure.sports"),
+        ("Zed Turf", "leisure.sports"),
+        ("Zed Cinema", "leisure.movies"),
+        ("Zed Jewellers", "shopping"),
     ] {
         let derived = run(&[paid(1, "2026-03-01", 100, &upi(text, "q@okx", "a"))]);
         let payee = &derived.payees[key(&derived, 1)];
@@ -222,18 +238,43 @@ fn plain_words_place_a_shop_and_never_a_person() {
         100,
         &upi("Asha Gascoyne", "a@okx", "a"),
     )]);
-    assert_eq!(category(&derived, 1), "friends");
+    assert_eq!(category(&derived, 1), "people");
 }
 
 #[test]
 fn more_brands() {
     for (text, expected) in [
-        ("AbhiBus", "travel"),
+        ("AbhiBus", "trips.bus"),
         ("ASSPL", "shopping"),
         ("Amazon Seller Services", "shopping"),
         ("State Bank Collect", "other"),
-        ("KSRTC", "travel"),
-        ("MSRTC", "travel"),
+        ("KSRTC", "trips.bus"),
+        ("MSRTC", "trips.bus"),
+        ("Swiggy", "food.delivery"),
+        ("Starbucks", "food.eating_out"),
+        ("Zepto", "food.groceries"),
+        ("Uber", "transport.cabs"),
+        ("Indian Oil", "transport.fuel"),
+        ("FASTag", "transport.tolls"),
+        ("Delhi Metro", "transport"),
+        ("IRCTC", "trips.trains"),
+        ("IndiGo", "trips.flights"),
+        ("Agoda", "trips.hotels"),
+        ("MakeMyTrip", "trips"),
+        ("Airtel", "bills.mobile"),
+        ("Hathway", "bills.internet"),
+        ("Tata Play", "bills"),
+        ("Netflix", "bills.subscriptions"),
+        ("BESCOM", "home.electricity"),
+        ("Indane", "home.gas"),
+        ("Urban Company", "home"),
+        ("Star Health", "insurance"),
+        ("Zerodha", "investments.stocks"),
+        ("Groww", "investments.mutual_funds"),
+        ("ICCLGRO", "investments.mutual_funds"),
+        ("PPF", "investments"),
+        ("BookMyShow", "leisure.events"),
+        ("PVR", "leisure.movies"),
     ] {
         let derived = run(&[paid(1, "2026-03-01", 100, &upi(text, "", "a"))]);
         assert_eq!(category(&derived, 1), expected, "{text}");
@@ -254,7 +295,7 @@ fn a_reversal_goes_back_to_who_was_paid() {
     assert_eq!(key(&derived, 2), key(&derived, 1));
     assert_eq!(
         (way(&derived, 2), category(&derived, 2)),
-        (Way::Refund, "eating_out")
+        (Way::Refund, "food.delivery")
     );
     assert_eq!(way(&derived, 3), Way::In);
     let lone = &derived.payees[key(&derived, 3)];
@@ -295,11 +336,11 @@ fn a_purchase_moved_to_instalments_is_cancelled() {
 #[test]
 fn plain_words_in_their_other_forms() {
     for (text, expected) in [
-        ("Lumen Petroleums", "travel"),
-        ("Lumen Petrol Eums", "travel"),
-        ("Orla Foo Ds", "eating_out"),
-        ("Quill Bazaar", "groceries"),
-        ("Quill Supermart", "groceries"),
+        ("Lumen Petroleums", "transport.fuel"),
+        ("Lumen Petrol Eums", "transport.fuel"),
+        ("Orla Foo Ds", "food.eating_out"),
+        ("Quill Bazaar", "food.groceries"),
+        ("Quill Supermart", "food.groceries"),
         ("Zed And Co", "unsorted"),
         ("Zed & Co", "unsorted"),
         ("Zed Traders", "unsorted"),
@@ -419,10 +460,10 @@ fn the_category_chosen_for_the_instalment_comes_before_the_purchases_and_the_pay
     let mut chosen = choices();
     chosen.payees.insert(croma, "home".into());
     chosen.transactions.insert(1, "family".into());
-    chosen.transactions.insert(4, "travel".into());
+    chosen.transactions.insert(4, "trips".into());
     let derived = derive(&held, &own(), &chosen);
     assert_eq!(category(&derived, 3), "family");
-    assert_eq!(category(&derived, 4), "travel");
+    assert_eq!(category(&derived, 4), "trips");
     assert!(derived.lines[&4].only_this && !derived.lines[&3].only_this);
     chosen.transactions.remove(&1);
     assert_eq!(category(&derive(&held, &own(), &chosen), 3), "home");
@@ -503,6 +544,94 @@ fn plans_of(held: &[Held]) -> Vec<(i64, i64)> {
 }
 
 const TWO_PLANS: [(i64, i64); 5] = [(3, 3), (4, 3), (5, 3), (13, 13), (14, 13)];
+
+#[test]
+fn how_it_was_paid_places_it() {
+    for (account, text, expected) in [
+        (SAVINGS, "ATM WDL ATM CASH 0042 MARKET ROAD", "other.cash"),
+        (SAVINGS, "MIN BAL CHARGES", "other.charges"),
+        (CARD, "FINANCE CHARGE", "other.charges"),
+        (CARD, "IGST DB @ 18.00%", "other.taxes"),
+        (CARD, "ANNUAL FEE", "other.charges"),
+        (SAVINGS, "ADVANCE TAX PAYMENT", "other.taxes"),
+    ] {
+        let derived = run(&[on(account, paid(1, "2026-03-01", 100, text))]);
+        assert_eq!(category(&derived, 1), expected, "{text}");
+    }
+}
+
+/// A payment to `name` with the payer's note.
+fn noted(id: i64, name: &str, note: &str) -> Held {
+    let upi_id = format!("{}@okx", name.to_lowercase().replace(' ', "."));
+    paid(id, "2026-03-04", 500, &upi(name, &upi_id, note))
+}
+
+#[test]
+fn a_clear_word_in_the_note_places_that_payment() {
+    for (note, expected) in [
+        ("march rent", "home.rent"),
+        ("maid", "home.domestic_help"),
+        ("cook salary", "home.domestic_help"),
+        ("gym fees", "leisure.gym"),
+        ("badminton", "leisure.sports"),
+        ("football", "leisure.sports"),
+        ("movie", "leisure.movies"),
+        ("diesel", "transport.fuel"),
+        ("vegetables", "food.groceries"),
+        ("milk", "food.groceries"),
+        ("dinner", "food.eating_out"),
+        ("electricity", "home.electricity"),
+        ("recharge", "bills.mobile"),
+        ("medicine", "health.pharmacy"),
+        ("doctor", "health.doctor"),
+        ("parents", "people"),
+        ("current", "people"),
+    ] {
+        let derived = run(&[noted(1, "ASHA KUM", note)]);
+        assert_eq!(category(&derived, 1), expected, "{note}");
+        // It says nothing of the next payment, so the person is still unplaced.
+        assert!(!derived.payees[key(&derived, 1)].placed, "{note}");
+    }
+}
+
+#[test]
+fn a_note_places_only_what_nothing_before_it_does() {
+    // A known brand and a telling name come first; money in has no category.
+    let mut back = noted(3, "ASHA KUM", "rent");
+    back.out = false;
+    let derived = run(&[
+        noted(1, "SWIGGY", "rent"),
+        noted(2, "Zed Pharmacy", "rent"),
+        back,
+        noted(4, "ASHA KUM", "rent"),
+        noted(5, "ASHA KUM", "thanks"),
+    ]);
+    assert_eq!(category(&derived, 1), "food.delivery");
+    assert_eq!(category(&derived, 2), "health.pharmacy");
+    assert_eq!(derived.lines[&3].category, None);
+    assert_eq!(category(&derived, 4), "home.rent");
+    assert_eq!(category(&derived, 5), "people");
+
+    let mut chosen = choices();
+    chosen
+        .payees
+        .insert(key(&derived, 4).to_owned(), "family".into());
+    let held = [noted(4, "ASHA KUM", "rent")];
+    assert_eq!(category(&derive(&held, &own(), &chosen), 4), "family");
+}
+
+#[test]
+fn money_back_goes_where_the_noted_payment_went() {
+    let mut sent = noted(1, "ASHA KUM", "rent");
+    let mut back = got(2, "2026-03-05", 500, "UPI/REV/000011112222");
+    sent.reference = Some("000011112222".into());
+    back.reference = Some("000011112222".into());
+    let derived = run(&[sent, back]);
+    assert_eq!(
+        (way(&derived, 2), category(&derived, 2)),
+        (Way::Refund, "home.rent")
+    );
+}
 
 #[test]
 fn plans_a_week_apart_are_grouped_each_with_its_own() {

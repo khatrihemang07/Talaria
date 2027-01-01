@@ -274,6 +274,11 @@ pub(crate) fn sums<'a>(items: &[&'a Item]) -> Sums<'a> {
     all
 }
 
+/// What `sums` has of a category, its subcategories included.
+fn of(book: &Book, sums: &Sums, category: &str) -> (i64, u32) {
+    book.sum_of(sums.iter().map(|(c, s)| (*c, *s)), category)
+}
+
 fn flow(book: &Book, month: Option<i32>, state: MoneyMonthState, items: &[&Item]) -> MoneyFlow {
     let money_in = total(
         items
@@ -286,9 +291,9 @@ fn flow(book: &Book, month: Option<i32>, state: MoneyMonthState, items: &[&Item]
     let parts = book
         .categories
         .iter()
-        .filter(|c| c.counts)
+        .filter(|c| c.counts && c.parent.is_none())
         .filter_map(|c| {
-            let amount = sums.get(c.id.as_str())?.0;
+            let amount = of(book, &sums, &c.id).0;
             (amount > 0).then(|| MoneyPart {
                 category: c.id.clone(),
                 amount,
@@ -316,14 +321,14 @@ enum Against<'a> {
 
 impl Against<'_> {
     /// What a category has more than it.
-    fn change(&self, category: &str) -> Option<i64> {
+    fn change(&self, book: &Book, category: &str) -> Option<i64> {
         match self {
             Self::Nothing => None,
             Self::Before(now, then) => {
-                let of = |sums: &Sums| sums.get(category).map_or(0, |s| s.0);
+                let of = |sums: &Sums| of(book, sums, category).0;
                 Some(of(now).saturating_sub(of(then)))
             }
-            Self::Usual(month) => month.change(category),
+            Self::Usual(month) => month.change(book, category),
         }
     }
 }
@@ -367,7 +372,8 @@ fn by_month<'a>(items: &[&'a Item], trend: &[i32], span: Days, single: bool) -> 
         .collect()
 }
 
-/// The categories that count, or those that do not, largest first.
+/// The categories that count, or those that do not, largest first, each with its
+/// subcategories.
 fn categories(
     book: &Book,
     counts: bool,
@@ -375,28 +381,33 @@ fn categories(
     against: &Against,
     months: &[Sums],
 ) -> Vec<MoneyCompared> {
-    let mut all: Vec<MoneyCompared> = book
-        .categories
-        .iter()
-        .filter(|c| c.counts == counts)
-        .filter_map(|c| {
-            let (amount, payments) = now.get(c.id.as_str()).copied().unwrap_or_default();
-            let change = against.change(&c.id);
-            // One with nothing now is there for what it had before, or usually has.
-            let gone = change.is_some_and(|c| c != 0);
-            (amount != 0 || payments > 0 || gone).then(|| MoneyCompared {
-                category: c.id.clone(),
-                amount,
-                payments,
-                change,
-                months: months
-                    .iter()
-                    .map(|m| m.get(c.id.as_str()).map_or(0, |s| s.0))
-                    .collect(),
+    let under = |parent: Option<&str>| {
+        let mut all: Vec<MoneyCompared> = book
+            .categories
+            .iter()
+            .filter(|c| c.counts == counts && c.parent.as_deref() == parent)
+            .filter_map(|c| {
+                let (amount, payments) = of(book, now, &c.id);
+                let change = against.change(book, &c.id);
+                // One with nothing now is there for what it had before, or usually has.
+                let gone = change.is_some_and(|c| c != 0);
+                (amount != 0 || payments > 0 || gone).then(|| MoneyCompared {
+                    category: c.id.clone(),
+                    subcategories: Vec::new(),
+                    amount,
+                    payments,
+                    change,
+                    months: months.iter().map(|m| of(book, m, &c.id).0).collect(),
+                })
             })
-        })
-        .collect();
-    all.sort_by_key(|c| std::cmp::Reverse(c.amount));
+            .collect();
+        all.sort_by_key(|c| std::cmp::Reverse(c.amount));
+        all
+    };
+    let mut all = under(None);
+    for top in &mut all {
+        top.subcategories = under(Some(&top.category));
+    }
     all
 }
 
@@ -660,8 +671,8 @@ impl<'a> Running<'a> {
         self.by(n).map_or(0, |s| total(s.values().map(|v| v.0)))
     }
 
-    fn of(&self, n: usize, category: &str) -> i64 {
-        self.by(n).and_then(|s| s.get(category)).map_or(0, |v| v.0)
+    fn of(&self, book: &Book, n: usize, category: &str) -> i64 {
+        self.by(n).map_or(0, |s| of(book, s, category).0)
     }
 }
 
@@ -721,10 +732,10 @@ impl<'a> Month<'a> {
     }
 
     /// What a category has against usual by the same day.
-    fn change(&self, category: &str) -> Option<i64> {
+    fn change(&self, book: &Book, category: &str) -> Option<i64> {
         let at = self.at()?;
-        let usual = self.usual_by(at, |r, n| r.of(n, category))?;
-        Some(self.now.of(at, category).saturating_sub(usual))
+        let usual = self.usual_by(at, |r, n| r.of(book, n, category))?;
+        Some(self.now.of(book, at, category).saturating_sub(usual))
     }
 }
 
@@ -767,8 +778,8 @@ fn said(book: &Book, month: &Month, change: Option<i64>, today: i64) -> String {
     let mostly = book
         .categories
         .iter()
-        .filter(|c| c.counts)
-        .map(|c| (way * month.change(&c.id).unwrap_or_default(), &c.name))
+        .filter(|c| c.counts && c.parent.is_none())
+        .map(|c| (way * month.change(book, &c.id).unwrap_or_default(), &c.name))
         .filter(|c| c.0 > 0)
         .max_by_key(|c| c.0);
     let how = if way > 0 { "more" } else { "less" };

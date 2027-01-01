@@ -381,11 +381,9 @@ fn describe(rows: &[Row<'_>], of: &[usize]) -> Group {
     Group {
         read: best.or_else(|| first.map(Row::label)).unwrap_or_default(),
         kind,
-        known: if nameless
-            && of
-                .iter()
-                .any(|&i| charged(&i) || rows[i].what == What::Reversal)
-        {
+        known: if nameless && of.iter().any(charged) {
+            Some("other.charges")
+        } else if nameless && of.iter().any(|&i| rows[i].what == What::Reversal) {
             Some("other")
         } else {
             sells

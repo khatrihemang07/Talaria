@@ -128,11 +128,40 @@ One stop at a time: an unlocked file can still stop for its account. The first s
 
 ## Payees and categories
 
-A payee is worked out from every way a transaction was printed: the fullest name, joined with others when the UPI ID agrees, or when a cut-off name can be only one. Anything unclear stays apart. ICICI prints the payee before `UPI/` in its monthly statement and straight after the payer's remark in its date-range one; both are read. Ten categories to start with: Family, Home and bills, Groceries, Eating out, Travel and transport, Shopping, Friends and others, Loans, Investments, Other.
+A payee is worked out from every way a transaction was printed: the fullest name, joined with others when the UPI ID agrees, or when a cut-off name can be only one. Anything unclear stays apart. ICICI prints the payee before `UPI/` in its monthly statement and straight after the payer's remark in its date-range one; both are read.
 
-The first that applies decides: the user's choice for this transaction; the user's choice for the payee; a known shop, bank or lender (a data file); a person goes to Friends and others; anything else is Not sorted.
+Categories have two levels (ADR 0025). To start with:
 
-**Who is this?** lists people and shops nobody placed: largest first, at most ten, ₹1,000 or more paid out over the last six open months. Choosing any category for them, Friends and others included, places them.
+| Category | Subcategories |
+|---|---|
+| Food | Groceries, Eating out, Delivery |
+| Home | Rent, Domestic help, Electricity, Gas, Water |
+| Bills | Mobile, Internet, Subscriptions |
+| Transport | Fuel, Cabs, Tolls |
+| Travel | Trains, Bus, Flights, Hotels |
+| Shopping | |
+| Health | Pharmacy, Doctor |
+| Leisure | Sports, Gym, Movies, Events |
+| Insurance | |
+| Loans | |
+| Investments | Mutual funds, Stocks |
+| Family | the user's own |
+| People | Friends |
+| Other | Cash, Charges, Taxes |
+
+Both levels are the user's to change. Only a category says whether it counts as spent. Removing one takes its subcategories, and all of it goes where the user says. Views add up by category and break it down by subcategory; asking for a category includes its subcategories.
+
+The first that applies decides:
+
+1. the user's choice for this transaction;
+2. the user's choice for the payee;
+3. how it was paid: cash, a bank's charge or interest, a tax, a lender;
+4. a known shop or bank (a data file);
+5. a telling word in a shop's name;
+6. a clear word in the payer's note on that payment, such as "rent" or "gym", for money out only;
+7. a person goes to People, and is still unplaced; anything else is Not sorted.
+
+**Who is this?** lists every person and shop nobody placed, of all time, the most paid out first. Choosing any category for them places them.
 
 **Small** payments are ₹200 or less, out, to a payee nobody placed. The list folds two or more on one day into one row.
 

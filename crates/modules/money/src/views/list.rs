@@ -48,10 +48,13 @@ fn hay(book: &Book, data: &Data, item: &Item) -> String {
         Way::Transfer | Way::Aside => "transfer",
         _ => "",
     };
+    // A subcategory is found by its category's name too.
+    let above = category.and_then(|c| book.category(c.parent.as_deref()?));
     let mut hay = vec![
         book.face(item).name,
         book.account_name(item.account),
         category.map(|c| c.name.clone()).unwrap_or_default(),
+        above.map(|c| c.name.clone()).unwrap_or_default(),
         data.choice(Key::Note(item.id))
             .unwrap_or_default()
             .to_string(),
@@ -245,10 +248,9 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
                 listed(&book, i, accounts.as_deref())
                     && from.as_ref().is_none_or(|f| i.date >= *f)
                     && to.as_ref().is_none_or(|t| i.date <= *t)
-                    && input
-                        .category
-                        .as_ref()
-                        .is_none_or(|c| i.line.category.as_ref() == Some(c))
+                    && input.category.as_ref().is_none_or(|c| {
+                        i.line.category.as_ref().is_some_and(|id| book.is_in(id, c))
+                    })
                     && payee.is_none_or(|p| p.is_some() && i.line.payee.as_deref() == p)
                     && input.direction.is_none_or(|d| match d {
                         MoneyDirection::Out => matches!(i.line.way, Way::Out | Way::Refund),

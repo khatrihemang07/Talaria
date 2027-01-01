@@ -190,6 +190,9 @@ pub(crate) struct Category {
     pub icon: MoneyIcon,
     pub counts: bool,
     pub order: u32,
+    /// None on a top category. `counts` of a subcategory is not looked at.
+    #[serde(default)]
+    pub parent: Option<String>,
 }
 record!(Category, "category", id);
 

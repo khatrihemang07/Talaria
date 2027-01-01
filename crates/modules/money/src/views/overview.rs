@@ -125,7 +125,7 @@ fn bar(book: &Book, month: i32) -> Option<Bar> {
     let mut shares: Vec<_> = book
         .categories
         .iter()
-        .filter(|c| c.counts)
+        .filter(|c| c.counts && c.parent.is_none())
         .map(|c| (c, book.of_category(month, &c.id).0))
         .filter(|s| s.1 > 0)
         .collect();
