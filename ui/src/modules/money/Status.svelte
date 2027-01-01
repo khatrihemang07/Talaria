@@ -59,7 +59,7 @@
   </div>
 {/if}
 
-{#if fromMail}
+{#if fromMail && !host.off}
   <div class="tx-note surface" role="status">
     <span class="ic" aria-hidden="true"><span class="spin"></span></span>
     <span class="grow">
