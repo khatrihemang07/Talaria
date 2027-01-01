@@ -204,11 +204,11 @@ describe('smaller things', () => {
   it('says that a net balance is not all known, and opens Accounts on its day', async () => {
     const app = await open('Analysis', { money: { late: true } });
     const net = await screen.findByRole('button', {
-      name: / from statements up to 17 December\. Open Accounts$/,
+      name: /^Net balance, about ₹.*, statements up to 17 December\..* Open Accounts$/,
     });
     await app.user.click(net);
     await waitFor(() =>
-      expect(text(region(/^Net balance on /))).toContain('From statements up to 17 December.'),
+      expect(text(region(/^Net balance on /))).toContain('Statements go up to 17 December'),
     );
   });
 

@@ -592,8 +592,10 @@ fn an_empty_module_has_an_empty_analysis() {
         assert_eq!(a[empty], json!([]), "{empty}");
     }
     w.first("nov.pdf", &harbour("2026-11-01", "2026-11-30", &[]));
-    // A statement with no balance printed: still nothing to draw.
-    assert_eq!(analysis(&w, json!({}))["balance"], json!([]));
+    // A statement with no balance printed: carried from 0, and said to be estimated.
+    let point = &analysis(&w, json!({}))["balance"][0];
+    assert_eq!(point["amount"], 0);
+    assert_eq!(point["estimated"], true);
 }
 
 #[test]
@@ -808,10 +810,13 @@ fn the_banks_add_up_to_net_balance() {
         let points = a["net"].as_array().unwrap();
         points.iter().find(|p| p["day"] == day).unwrap().clone()
     };
-    // Northway Bank is unknown before its statement, and behind after it.
+    // Northway Bank is unknown before its statement, and estimated after it.
     assert_eq!(at("2026-09-10")["incomplete"], true);
     assert_eq!(at("2026-10-15")["incomplete"], false);
-    assert_eq!(at("2026-11-30")["incomplete"], true);
+    assert_eq!(at("2026-11-30")["incomplete"], false);
+    assert_eq!(at("2026-11-30")["estimated"], true);
+    let late = course(&a, "Northway Bank")["estimated"].as_array().unwrap();
+    assert_eq!(late.last(), Some(&json!(true)));
     // The same course as Net balance's own, and whatever account is asked for.
     assert_eq!(a["net"], a["balance"]);
     let asked = span("2026-09-01", "2026-11-30");

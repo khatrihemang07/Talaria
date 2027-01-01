@@ -104,6 +104,8 @@ export type MoneyBalances = {
 	earlier: string | null,
 	later: string | null,
 	net: number | null,
+	estimated: boolean,
+	afterCards: MoneyDayBalance | null,
 	held: number,
 	owed: number,
 	behind: string[],
@@ -210,6 +212,7 @@ export type MoneyCourse = {
 	kind: MoneyAccountKind,
 	asOf: string | null,
 	amounts: (number | null)[],
+	estimated: boolean[],
 };
 
 export type MoneyDay = {
@@ -333,6 +336,7 @@ export type MoneyLowest = {
 	month: string,
 	day: string,
 	amount: number,
+	estimated: boolean,
 };
 
 export type MoneyMail = {
@@ -412,6 +416,7 @@ export type MoneyNewAccount = {
 	name: string,
 	kind: MoneyAccountKind,
 	ending: string | null,
+	app: string | null,
 };
 
 export type MoneyNoteInput = {
@@ -500,6 +505,8 @@ export type MoneyPoint = {
 	day: string,
 	amount: number | null,
 	incomplete: boolean,
+	estimated: boolean,
+	afterCards: MoneyDayBalance | null,
 };
 
 export type MoneyPrinted = {
@@ -624,6 +631,8 @@ export type MoneyStopRow = {
 	detail: string,
 };
 
+export type MoneyTold = "statement" | "app_so_far" | "app_alone";
+
 export type MoneyTransaction = {
 	row: MoneyRow,
 	account: string,
@@ -631,9 +640,12 @@ export type MoneyTransaction = {
 	time: string | null,
 	note: string,
 	after: MoneyDayBalance | null,
+	afterWith: string[],
+	told: MoneyTold,
 	net: MoneyPoint | null,
 	printed: MoneyPrinted[],
 	transfer: string | null,
+	transferAfter: MoneyDayBalance | null,
 	plan: MoneyPlan | null,
 	cardsPaid: MoneyCardPaid[],
 	canUnlink: boolean,
@@ -709,4 +721,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "6d91549b4164";
+export const CONTRACT = "a2b40a9cdf6e";

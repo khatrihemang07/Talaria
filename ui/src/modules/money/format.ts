@@ -55,10 +55,22 @@ export function names(all: string[]): string {
   if (all.length > 3) return `${all.slice(0, 2).join(', ')} and ${all.length - 2} more`;
   return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : (all[0] ?? '');
 }
+/**
+ * An estimated amount, with "≈" straight before it, never on a line apart from it. A screen
+ * reader is to hear "about" (`spoken`, or `Est.svelte` where it stands on the page).
+ */
+export const approx = (said: string, estimated = false) => (estimated ? `≈\u00a0${said}` : said);
+export const spoken = (said: string) => said.replaceAll('≈\u00a0', 'about ');
+
+/** What was held or owed, and whether it is estimated. */
+type Amount = { amount: number; owed: boolean; workedOut?: boolean };
+/** As a balance after a payment: what is owed is below nothing, with no word for it. */
+export const signed = (b: Amount) => approx(rupees(b.owed ? -b.amount : b.amount), b.workedOut);
 /** What was held or owed: less than nothing owed on a card is money in credit. */
-export const balanceSaid = (b: { amount: number; owed: boolean }) =>
-  b.owed && b.amount < 0 ? `${rupees(-b.amount)} in credit` : rupees(b.amount);
+export const balanceSaid = (b: Amount) =>
+  approx(b.owed && b.amount < 0 ? `${rupees(-b.amount)} in credit` : rupees(b.amount), b.workedOut);
 /** The same with the word for it: `₹100 owed`. */
-export const owedSaid = (b: { amount: number; owed: boolean }) =>
-  `${balanceSaid(b)}${b.owed && b.amount >= 0 ? ' owed' : ''}`;
+export const owedSaid = (b: Amount) => `${balanceSaid(b)}${b.owed && b.amount >= 0 ? ' owed' : ''}`;
+export const afterCardsSaid = (after: Amount) =>
+  `After cards ${signed(after)}, with what they owe taken off`;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

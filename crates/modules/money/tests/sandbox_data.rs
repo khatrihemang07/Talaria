@@ -93,7 +93,7 @@ fn shops_and_people_are_named_in_full_but_for_a_few() {
     assert!(has("Karthik Or"), "{names:?}");
     let holdings = query("holdings", Value::Null);
     let statements = holdings["statements"].as_array().unwrap();
-    assert!(statements.iter().any(|s| s["about"] == "PhonePe names"));
+    assert!(statements.iter().any(|s| s["about"] == "PhonePe payments"));
 }
 
 #[test]
@@ -222,6 +222,34 @@ fn a_purchase_on_instalments_can_be_seen() {
     assert_eq!(one["plan"]["purchase"]["amount"], 3_600_000);
 }
 
+#[test]
+fn a_payment_apps_rows_show_after_the_statements_and_on_a_day_they_miss() {
+    let (_dir, engine) = sandbox();
+    let told = |words: &str| -> Vec<(String, String)> {
+        let list = ask(&engine, "transactions", json!({ "search": words }));
+        let days = list["days"].as_array().unwrap();
+        days.iter()
+            .flat_map(|d| d["rows"].as_array().unwrap().clone())
+            .map(|row| {
+                let one = ask(&engine, "transaction", json!({"id": row["id"]}));
+                let date = row["date"].as_str().unwrap().to_string();
+                (date, one["told"].as_str().unwrap().to_string())
+            })
+            .filter(|(date, _)| date >= &"2026-11".to_string())
+            .collect()
+    };
+    let said = |date: &str, told: &str| (date.to_string(), told.to_string());
+    assert!(told("farida flowers").contains(&said("2026-11-09", "app_alone")));
+    assert!(told("chai adda").contains(&said("2026-12-22", "app_so_far")));
+    assert_eq!(
+        ask(&engine, "overview", json!({}))["stops"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+}
+
 /// The waiting payment is not in a fresh Sandbox: a file of its own brings it.
 #[test]
 fn a_file_of_card_bills_brings_a_payment_waiting_for_the_cards() {
@@ -284,4 +312,54 @@ fn a_file_of_card_bills_brings_a_payment_waiting_for_the_cards() {
     // Less what the locked statement's first half of December holds, and the payment.
     let after = bank - 716_400 - 900_000;
     assert_eq!(held("bank", "Harbour Bank", "2026-12-19"), after);
+}
+
+/// A label with no digits that no statement leads to: answered as new, it is an account that
+/// only the app tells of.
+#[test]
+fn an_apps_label_that_leads_to_no_account_asks_and_can_be_a_new_one() {
+    let (_dir, engine) = sandbox();
+    let stops = ask(&engine, "overview", json!({}))["stops"].clone();
+    let lantern = stops
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["detail"].as_str().unwrap().starts_with("phonepe-lantern"))
+        .expect("its stop");
+    let stop = ask(&engine, "stop", json!({"id": lantern["id"]}));
+    assert_eq!(stop["accounts"][0]["app"], "LANTERN R");
+    let account = &stop["accounts"][0];
+    let input = json!({"id": lantern["id"], "accounts": [
+        {"id": account["id"], "name": account["name"], "kind": account["kind"]}]});
+    let params = json!({"module": "money", "name": "accept_account", "input": input});
+    dispatch(&engine, &Caller::here(&engine), "module_act", params).unwrap();
+    let list = ask(&engine, "transactions", json!({"search": "lantern"}));
+    let rows: Vec<&Value> = list["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|d| d["rows"].as_array().unwrap())
+        .collect();
+    assert_eq!(rows.len(), 3);
+    let one = ask(&engine, "transaction", json!({"id": rows[0]["id"]}));
+    assert_eq!(one["told"], "app_so_far");
+    assert!(one["time"].is_string());
+}
+
+/// A payment at a month's end and one of the same amount at the same shop two days on are two,
+/// so that each bill adds up.
+#[test]
+fn two_payments_across_a_months_end_are_two() {
+    let (_dir, engine) = sandbox();
+    let list = ask(&engine, "transactions", json!({"search": "748"}));
+    let dates: Vec<&str> = list["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|d| d["rows"].as_array().unwrap())
+        // One of June is another.
+        .filter(|r| r["amount"] == 74_800 && r["date"].as_str().unwrap() > "2026-07")
+        .map(|r| r["date"].as_str().unwrap())
+        .collect();
+    assert_eq!(dates, ["2026-09-02", "2026-08-31"]);
 }

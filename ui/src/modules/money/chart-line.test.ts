@@ -111,9 +111,21 @@ describe('the chart of in and out', () => {
   });
 });
 
+/** Where the letters of a value begin, as wide as the chart reckons them. */
+const begins = (t: { x: number; text: string; anchor?: string }, zoom = 1) => {
+  const wide = t.text.length * 7.4 * zoom;
+  return t.x - (t.anchor === 'end' ? wide : t.anchor === 'middle' ? wide / 2 : 0);
+};
+
 describe('the chart of a balance', () => {
   const of = { from: '2026-06-01', to: '2026-11-30', owed: false, today: '2026-12-26' };
-  const point = (day: string, amount: number | null) => ({ day, amount, incomplete: false });
+  const point = (day: string, amount: number | null) => ({
+    day,
+    amount,
+    incomplete: false,
+    estimated: false,
+    afterCards: null,
+  });
 
   it('has a zero line below nothing, and breaks at what is not known', () => {
     const drawn = balanceDrawn(
@@ -141,13 +153,14 @@ describe('the chart of a balance', () => {
   });
 
   it('lists each bank’s balance of the day beside Net balance, where it has one', () => {
+    const held = (amount: number, estimated = false) => ({ amount, estimated });
     const banks = [
-      { name: 'Harbour Bank', at: new Map([['2026-07-31', 30_000_00]]) },
+      { name: 'Harbour Bank', at: new Map([['2026-07-31', held(30_000_00)]]) },
       {
         name: 'Northway Bank',
         at: new Map([
-          ['2026-06-30', 1_000_00],
-          ['2026-07-31', 20_000_00],
+          ['2026-06-30', held(1_000_00)],
+          ['2026-07-31', held(20_000_00)],
         ]),
       },
     ];
@@ -160,6 +173,99 @@ describe('the chart of a balance', () => {
     ]);
     expect(last!.said).toBe('31 July: ₹50,000, Harbour Bank ₹30,000, Northway Bank ₹20,000');
     expect(balanceDrawn(course, of, size).points[1]!.rows).toEqual([]);
+  });
+
+  it('keeps two values at the end apart on a phone, or leaves one out', () => {
+    // A climb all year that ends a little under its highest.
+    const course = [
+      point('2026-01-01', 59_000_00),
+      point('2026-06-30', 1_60_000_00),
+      point('2026-11-05', 2_44_000_00),
+      point('2026-12-26', 2_31_000_00),
+    ];
+    const of2 = { from: '2026-01-01', to: '2026-12-26', owed: false, today: '2026-12-26' };
+    const drawn = balanceDrawn(
+      course,
+      { ...of2, zero: true, tall: 240 },
+      {
+        width: 328,
+        zoom: 1,
+        phone: true,
+      },
+    );
+    const values = drawn.texts.filter((t) => t.cls === 'vlabel');
+    expect(values.map((t) => t.text)).toContain('₹2.31L');
+    for (const a of values)
+      for (const b of values) {
+        const [left, other] = [begins(a), begins(b)];
+        const across =
+          left < other + b.text.length * 7.4 + 8 && other < left + a.text.length * 7.4 + 8;
+        if (a !== b && across) expect(Math.abs(a.y - b.y)).toBeGreaterThanOrEqual(28);
+      }
+  });
+
+  it('never puts a value nearer to the dot of another than to its own', () => {
+    for (const zoom of [1, 1.5, 2])
+      for (const peak of ['2026-10-01', '2026-11-01', '2026-11-20']) {
+        const course = [
+          point('2026-01-01', 476_000_00),
+          point('2026-02-01', 253_000_00),
+          point('2026-09-28', 550_000_00),
+          point(peak, 740_000_00),
+          point('2026-11-28', 585_000_00),
+          { ...point('2026-12-26', 597_000_00), estimated: true },
+        ];
+        const of2 = { from: '2026-01-01', to: '2026-12-31', owed: false, today: '2026-12-26' };
+        const drawn = balanceDrawn(
+          course,
+          { ...of2, zero: true, tall: 240 },
+          { width: 328, zoom, phone: true },
+        );
+        // The last value's dot comes first, and the highest's is the one on top.
+        const own = drawn.marks[0]!;
+        const top = drawn.marks.reduce((a, b) => (b.y < a.y ? b : a));
+        for (const t of drawn.texts.filter((t) => t.text.endsWith('₹5.97L'))) {
+          const left = begins(t, zoom);
+          const under = top.x > left && top.x < left + t.text.length * 7.4 * zoom;
+          if (under) expect(Math.abs(t.y - top.y)).toBeGreaterThan(Math.abs(t.y - own.y));
+        }
+      }
+  });
+
+  it('sets a value by its dot however wide its letters turn out', () => {
+    const of2 = { from: '2026-01-01', to: '2026-12-31', owed: false, today: '2026-12-26' };
+    const course = [
+      point('2026-01-01', 476_000_00),
+      point('2026-06-30', 740_000_00),
+      { ...point('2026-12-26', 597_000_00), estimated: true },
+    ];
+    for (const zoom of [1, 1.5, 2]) {
+      const drawn = balanceDrawn(course, { ...of2, zero: true }, { width: 328, zoom, phone: true });
+      const last = drawn.texts.find((t) => t.text.endsWith('₹5.97L'))!;
+      expect([last.anchor, last.x]).toEqual(['end', 326]);
+      const peak = drawn.texts.find((t) => t.text === '₹7.4L')!;
+      expect([peak.anchor, peak.x]).toEqual(['middle', drawn.marks[1]!.x]);
+      expect(drawn.texts.find((t) => t.text === '₹4.76L')!.anchor).toBe('start');
+    }
+  });
+
+  it('always says the last value, also right beside a peak of nearly the same', () => {
+    const of2 = { from: '2025-12-31', to: '2026-12-26', owed: false, today: '2026-12-26' };
+    for (const width of [328, 560])
+      for (const zoom of [1, 1.5, 2]) {
+        const drawn = balanceDrawn(
+          [
+            point('2025-12-31', 3_28_000_00),
+            point('2026-06-30', 5_90_000_00),
+            point('2026-11-30', 8_33_000_00),
+            { ...point('2026-12-26', 8_29_000_00), estimated: true },
+          ],
+          of2,
+          { width, zoom, phone: width < 400 },
+        );
+        const said = drawn.texts.filter((t) => t.cls === 'vlabel').map((t) => t.text);
+        expect(said.some((t) => t.endsWith('₹8.29L'))).toBe(true);
+      }
   });
 
   it('shows one point as a mark, and none as nothing', () => {

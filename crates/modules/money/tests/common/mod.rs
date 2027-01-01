@@ -167,10 +167,18 @@ pub fn harbour(from: &str, to: &str, lines: &[Line]) -> String {
 }
 
 pub fn payments_app(lines: &[Line]) -> String {
-    json!({"version": 2, "outcome": "read", "kind": "payment_history", "statements": [{
-        "account": {}, "transactions": rows(lines), "checks": [],
-    }]})
-    .to_string()
+    exported(vec![label(None, lines)])
+}
+
+/// A payment app's export, with its sections.
+pub fn exported(sections: Vec<Value>) -> String {
+    json!({"version": 2, "outcome": "read", "kind": "payment_history", "statements": sections})
+        .to_string()
+}
+
+/// What an export says of one account, under the label it prints for it.
+pub fn label(mask: Option<&str>, lines: &[Line]) -> Value {
+    json!({"account": {"mask": mask}, "transactions": rows(lines), "checks": []})
 }
 
 fn copy(from: &Path, to: &Path) {
@@ -268,6 +276,63 @@ impl World {
             day,
             others,
         }
+    }
+
+    /// Makes what is kept as it was before a payment app's rows were transactions: its files
+    /// counted with no account, and nothing of theirs held.
+    pub fn as_before_app_payments(&mut self) {
+        self.engine = None;
+        let db = rusqlite::Connection::open(self.data().join("money.db")).unwrap();
+        let things = |kind: &str| -> Vec<(String, Value)> {
+            let mut all = db
+                .prepare("SELECT id, data FROM thing WHERE kind = ?1")
+                .unwrap();
+            let rows = all.query_map([kind], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)));
+            rows.unwrap()
+                .map(Result::unwrap)
+                .map(|(id, data)| (id, serde_json::from_str(&data).unwrap()))
+                .collect()
+        };
+        let keep = |kind: &str, id: &str, data: &Value| {
+            let sql = "UPDATE thing SET data = ?3 WHERE kind = ?1 AND id = ?2";
+            db.execute(sql, [kind, id, &data.to_string()]).unwrap();
+        };
+        for (id, mut t) in things("transaction") {
+            let printings = t["printings"].as_array_mut().unwrap();
+            printings.retain(|p| p["app"] != true);
+            if printings.is_empty() {
+                db.execute(
+                    "DELETE FROM thing WHERE kind = 'transaction' AND id = ?1",
+                    [id],
+                )
+                .unwrap();
+            } else {
+                keep("transaction", &id, &t);
+            }
+        }
+        for (id, mut s) in things("statement") {
+            if s["answer"]["kind"] == "payment_history" {
+                s["accounts"] = json!([]);
+                if s["state"] == "account" {
+                    s["state"] = json!("counted");
+                }
+                keep("statement", &id, &s);
+            }
+        }
+        // Nor was there an account that only an app told of.
+        let stated: Vec<Value> = things("statement")
+            .into_iter()
+            .filter(|(_, s)| s["answer"]["kind"] != "payment_history")
+            .flat_map(|(_, s)| s["accounts"].as_array().cloned().unwrap_or_default())
+            .collect();
+        for (id, account) in things("account") {
+            if !stated.contains(&account["id"]) {
+                db.execute("DELETE FROM thing WHERE kind = 'account' AND id = ?1", [id])
+                    .unwrap();
+            }
+        }
+        db.execute("DELETE FROM meta WHERE key = 'payments_counted'", [])
+            .unwrap();
     }
 
     /// Starts on a copy of the data `keep` left in a folder.

@@ -1,8 +1,8 @@
 /** What Accounts and an account's page say and draw of what was held and owed. */
 import type { IconName } from '../../lib/design/icons';
 import { runs, type Spot } from './chart-line';
-import { dayBrief, names, plural, rupees } from './format';
-import type { MoneyAccountKind, MoneyDayBalance, MoneyHolding, MoneyMember } from './types';
+import { approx, dayBrief, names, plural, rupees } from './format';
+import type { MoneyAccountKind, MoneyHolding, MoneyMember } from './types';
 
 export const KIND_ICON: Record<MoneyAccountKind, IconName> = {
   bank: 'bank',
@@ -17,9 +17,13 @@ export const KIND_WORD: Record<MoneyAccountKind, string> = {
 const MANY: Record<MoneyAccountKind, string> = { bank: 'account', card: 'card', loan: 'loan' };
 
 /** As a figure: what is owed has a minus, and less than nothing owed is money in credit. */
-export function figure(b: { amount: number; owed: boolean }): string {
-  if (!b.owed) return rupees(b.amount);
-  return b.amount < 0 ? `${rupees(-b.amount)} in credit` : rupees(-b.amount);
+export function figure(b: { amount: number; owed: boolean; workedOut?: boolean }): string {
+  const said = !b.owed
+    ? rupees(b.amount)
+    : b.amount < 0
+      ? `${rupees(-b.amount)} in credit`
+      : rupees(-b.amount);
+  return approx(said, b.workedOut);
 }
 
 export const ending = (m: { ending: string | null }) => (m.ending ? `·· ${m.ending}` : '');
@@ -32,10 +36,10 @@ export function holds(h: MoneyHolding): string {
   return `${plural(all.length, MANY[h.kind])}${bills}`;
 }
 
-/** How old an amount is, where it is not of the day asked for, and else how it was come by. */
-export function since(asOf: string | null, balance: MoneyDayBalance | null, today: string): string {
-  if (asOf) return `as of ${dayBrief(asOf, today)}`;
-  return balance?.workedOut ? 'worked out from payments' : '';
+/** How far the statements behind an amount go, where that is short of the day asked for. */
+export function since(h: MoneyHolding, today: string): string {
+  if ([...h.accounts, ...h.older].every((m) => !m.to)) return 'No statement yet';
+  return h.asOf ? `Statements up to ${dayBrief(h.asOf, today)}` : '';
 }
 
 /** What is missing from the statements, said of which account where there are several. */

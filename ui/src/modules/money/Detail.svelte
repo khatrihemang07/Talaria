@@ -5,9 +5,11 @@
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import type { MoneyData } from './adapter';
+  import AfterCards from './AfterCards.svelte';
+  import Est from './Est.svelte';
   import Face from './Face.svelte';
-  import { openAccount, openDay, type Other, SELECTED } from './go';
-  import { dayBrief, dayName, dayShort, plural, rupees } from './format';
+  import { LEFT_FROM, openAccount, openDay, type Other, SELECTED } from './go';
+  import { approx, dayBrief, dayName, dayShort, names, plural, rupees, signed } from './format';
   import { colourOf, find } from './looks';
   import Minis from './Minis.svelte';
   import Name from './Name.svelte';
@@ -67,14 +69,24 @@
   const press = (to: Other) => (e: MouseEvent) => go(to, e.detail === 0);
   const earlier = $derived(payee?.latest.filter((x) => x.id !== row.id) ?? []);
   /** To another place from the panel, which is not to be found open on coming back. */
-  const leaveFor = (run: () => void) =>
+  const leaveFor = (run: () => void) => {
+    // Read now: in a dialog the payment is gone once it has closed.
+    const left = JSON.stringify({ id: row.id, date: row.date });
     away(() => {
+      host.setDraft(LEFT_FROM, left);
       host.setDraft(SELECTED, undefined);
       run();
     });
+  };
   // Each is given what it needs: the panel and its payment go with `leaveFor`.
   const toAccount = (id: string) => leaveFor(() => openAccount(host, id));
   const toDay = (day: string) => leaveFor(() => openDay(host, day));
+  /** Why a payment no statement tells of is here. */
+  const TOLD = {
+    statement: '',
+    app_so_far: 'From PhonePe. No statement covers this day yet.',
+    app_alone: 'From PhonePe. The statement for this day does not list it.',
+  };
   const colour = $derived(
     row.way === 'in' ? 'var(--money-in)' : colourOf(find(categories, row.category)?.colour),
   );
@@ -159,17 +171,36 @@
     {#if close}<button type="button" class="ibtn" aria-label="Close" onclick={close}><Icon name="close" /></button>{/if}
   </header>
   {#if row.way === 'refund'}<p class="sub">A refund: it lowers this category.</p>{/if}
+  {#if TOLD[t.told]}<p class="sub">{TOLD[t.told]}</p>{/if}
   {#if t.onlyThis}<p class="sub">Chosen for this payment alone.</p>{/if}
   {#if payee?.monthly}<p class="sub">{payee.monthly}</p>{/if}
 
   <dl class="tx-facts">
-    <div><dt>Date</dt><dd>{dayName(row.date, true)}{t.time ? `, ${t.time}` : ''}</dd></div>
+    <div><dt>Date</dt><dd>{dayName(row.date, true)}{t.time ? `, ${t.time.slice(0, 5)}` : ''}</dd></div>
     <div><dt>{row.way === 'transfer' && t.transfer?.startsWith('To ') ? 'From' : 'Account'}</dt><dd><button type="button" class="link" onclick={() => toAccount(row.accountId)}>{t.account}</button></dd></div>
-    {#if t.transfer && !paysCards}<div><dt>The other side</dt><dd>{t.transfer}</dd></div>{/if}
-    <!-- Only what a statement printed: banks and loans do after each payment, cards do not. -->
-    {#if t.after}<div><dt>{t.after.owed ? 'Owed after' : 'Balance after'}</dt><dd>{rupees(t.after.owed ? -t.after.amount : t.after.amount)}</dd></div>{/if}
+    {#if t.transfer && !paysCards}
+      <div>
+        <dt>The other side</dt><dd>{t.transfer}</dd>
+        <!-- It has no row of its own in the list, so what it held after is said here. -->
+        {#if t.transferAfter}<dd class="tx-funder"><Est said="{signed(t.transferAfter)} after" /></dd>{/if}
+      </div>
+    {/if}
+    {#if t.after}
+      <!-- A loan says what is still owed of it; a card's is a balance below nothing. -->
+      <div>
+        <dt>{t.after.owed && !onCard ? 'Owed after' : 'Balance after'}</dt><dd><Est said={signed(t.after)} /></dd>
+        {#if t.afterWith.length}<dd class="tx-funder">with {names(t.afterWith)}</dd>{/if}
+      </div>
+    {/if}
     <!-- Of the day's end: banks print no time, so payments of two banks have no order. -->
-    {#if t.net && t.net.amount !== null}<div><dt>Net balance that day</dt><dd><button type="button" class="link" onclick={() => toDay(row.date)}>{rupees(t.net.amount)}</button>{#if t.net.incomplete}{' '}<small>not all statements are in</small>{/if}</dd></div>{/if}
+    {#if t.net && t.net.amount !== null}
+      <div>
+        <dt>Net balance that day</dt>
+        <dd><button type="button" class="link" onclick={() => toDay(row.date)}><Est said={approx(rupees(t.net.amount), t.net.estimated)} /></button></dd>
+        {#if t.net.incomplete}<dd class="tx-funder">not every bank is in it</dd>{/if}
+        {#if t.net.afterCards}<dd class="tx-funder"><AfterCards after={t.net.afterCards} bare /></dd>{/if}
+      </div>
+    {/if}
   </dl>
 
   <textarea

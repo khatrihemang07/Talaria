@@ -10,9 +10,10 @@
   import Detail from './Detail.svelte';
   import Face from './Face.svelte';
   import Filters from './Filters.svelte';
-  import { dayName, plural, rupees } from './format';
+  import Est from './Est.svelte';
+  import { approx, dayName, plural, rupees } from './format';
   import { useApp } from '../../shell/store.svelte';
-  import { INTO_LIST, openAccount, type Other, SELECTED, showPayee } from './go';
+  import { INTO_LIST, LIST_BACK, type ListBack, openAccount, type Other, SELECTED, showPayee } from './go';
   import MonthBar from './MonthBar.svelte';
   import Picker from './Picker.svelte';
   import { reading } from './reading.svelte';
@@ -60,6 +61,12 @@
   let section = $state<HTMLElement>();
   $effect(() => {
     if (!host.draft(INTO_LIST) || !list || stale || host.covered) return;
+    // Back from a payment: its row takes the keyboard once the list is where it was.
+    const back = untrack(() => host.draft(LIST_BACK));
+    if (back && (JSON.parse(back) as ListBack).row) {
+      untrack(() => host.setDraft(INTO_LIST, undefined));
+      return;
+    }
     // A payment pressed elsewhere may be pages below the first of its month.
     const wanted = host.draft(SELECTED);
     if (wanted && (view.at || list.days.some((d) => d.rows.some((r) => r.id === wanted)))) {
@@ -287,6 +294,35 @@
     });
   });
 
+  /* Back to the list as it was left: read on to the day that was at its head and the payment
+     left from, put the day where it stood, and give the payment the keyboard. */
+  let readTo: string | null = null;
+  $effect(() => {
+    const kept = host.draft(LIST_BACK);
+    if (!kept || !list || stale || !lscroll) return;
+    const { day, offset = 0, to, row } = JSON.parse(kept) as ListBack;
+    const oldest = [day, to, row?.date].filter((d) => d !== undefined).sort()[0];
+    if (!left && oldest && !blockOf(oldest) && list.next && oldest < list.next) {
+      if (readTo !== list.next) {
+        readTo = list.next;
+        untrack(() => host.showMore());
+      }
+      return;
+    }
+    if (row) cursor = row.id;
+    // After the list has set itself for what it now holds.
+    void tick().then(() => {
+      host.setDraft(LIST_BACK, undefined);
+      const box = scroller();
+      if (left || !box) return;
+      const block = day ? blockOf(day) : null;
+      if (block)
+        box.scrollTop +=
+          block.getBoundingClientRect().top - box.getBoundingClientRect().top - offset;
+      if (row) rowOf(row.id)?.querySelector<HTMLElement>('.hit')?.focus({ preventScroll: true });
+    });
+  });
+
   /** The rows and the head change height as the panel comes and goes: this row stays where it
       is, unless that would leave some of it out of sight. */
   async function hold(id: string, change: () => void) {
@@ -483,9 +519,9 @@
       <span>{dayName(day.date)}</span>
       {#if day.out > 0}<small>{rupees(day.out)} out</small>{:else if day.out < 0}<small class="in">+{rupees(-day.out)} in</small>{:else if day.moneyIn}<small class="in">+{rupees(day.moneyIn)} in</small>{/if}
     </span>
-    <!-- Past a bank's last statement it would be the same figure day after day: the panel says it. -->
+    <!-- With a bank not known it would not be Net balance: the panel says what there is. -->
     {#if day.net && day.net.amount !== null && !day.net.incomplete}
-      <span class="tx-dnet">Net balance {rupees(day.net.amount)}</span>
+      <span class="tx-dnet">Net balance <Est said={approx(rupees(day.net.amount), day.net.estimated)} /></span>
     {/if}
   </h3>
 {/snippet}
@@ -518,7 +554,7 @@
         <MonthBar {host} months={list.months} {month} choose={showMonth} select={touch && !selecting ? () => (selecting = true) : null} />
       </div>
     {/if}
-    <div class="lscroll" bind:this={lscroll} aria-busy={(!!list && stale && !host.off) || undefined} inert={!!list && stale && !host.off}>
+    <div class="lscroll" data-own={own || undefined} bind:this={lscroll} aria-busy={(!!list && stale && !host.off) || undefined} inert={!!list && stale && !host.off}>
       {#if !list}
         <p class="quiet" role="status">{host.off ? 'That is not in the saved copy.' : 'Reading your transactions'}</p>
       {:else if stale && host.off}

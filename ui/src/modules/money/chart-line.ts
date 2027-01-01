@@ -1,5 +1,14 @@
 /** Where everything in Analysis's line charts goes: scale, ticks, lines, gaps and words. */
-import { dayLong, monthFull, monthName, owedSaid, rupees, shortMonth } from './format';
+import {
+  approx,
+  dayLong,
+  monthFull,
+  monthName,
+  owedSaid,
+  rupees,
+  shortMonth,
+  spoken,
+} from './format';
 import type { MoneyFlow, MoneyPace, MoneyPoint } from './types';
 import { monthEnd } from './view';
 
@@ -317,6 +326,17 @@ export function flowDrawn(months: FlowMonth[], size: Size): Drawn {
   return drawn;
 }
 
+/** Whether a line through these spots runs through this box. */
+function crosses(spots: Spot[], left: number, right: number, top: number, bottom: number) {
+  return spots.some((b, i) => {
+    const a = spots[i - 1];
+    if (!a || !b || b.x < left || a.x > right) return false;
+    const y = (x: number) => a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x || 1);
+    const ends = [y(Math.max(a.x, left)), y(Math.min(b.x, right))];
+    return Math.max(...ends) > top && Math.min(...ends) < bottom;
+  });
+}
+
 export function balanceDrawn(
   course: MoneyPoint[],
   of: {
@@ -325,7 +345,7 @@ export function balanceDrawn(
     owed: boolean;
     today: string;
     /** What a reading lists under its amount: each bank's of that day, where it has one. */
-    banks?: { name: string; at: Map<string, number> }[];
+    banks?: { name: string; at: Map<string, { amount: number; estimated: boolean }> }[];
     /** Stands on nothing, with its ground filled: where the height of the line is what is read. */
     zero?: boolean;
     /** Lower than a chart that is a page's own subject. */
@@ -379,31 +399,53 @@ export function balanceDrawn(
     known.find((p) => p.amount === min),
     known[0],
   ];
+  const dots = wanted.flatMap((p) => (p ? [at(p)] : []));
   const taken: { x: number; y: number; w: number }[] = [];
   const written = new Set<string>();
   for (const point of wanted) {
     if (!point) continue;
-    const text = shortAmount(point.amount!);
-    if (written.has(text)) continue;
-    written.add(text);
+    const short = shortAmount(point.amount!);
+    if (written.has(short)) continue;
+    written.add(short);
+    const text = approx(short, point.estimated);
     const spot = at(point);
     const w = text.length * LETTER * zoom;
     const left = Math.max(drawn.left + 2, Math.min(spot.x - w / 2, width - w - 2));
     const above = spot.y - 10;
     const below = spot.y + 18 * zoom;
     const lowest = point.amount === min && min !== max;
-    const where = (lowest ? [below, above] : [above, below, above - 16 * zoom]).find(
+    const places = (lowest ? [below, above] : [above, below, above - 16 * zoom]).filter(
       (h) =>
         h > 10 * zoom &&
         h < drawn.base - 3 &&
+        // Two values one over the other need a line of room between them to be told apart.
         !taken.some(
-          (t) => Math.abs(t.y - h) < 15 * zoom && left < t.x + t.w + 4 && t.x < left + w + 4,
+          (t) => Math.abs(t.y - h) < 28 * zoom && left < t.x + t.w + 8 && t.x < left + w + 8,
+        ) &&
+        // Nearer to the dot of another value it would be read as that one's, which matters only
+        // where the two are clearly apart.
+        !dots.some(
+          (d) =>
+            Math.abs(d.y - spot.y) > 14 * zoom &&
+            d.x > left - 6 &&
+            d.x < left + w + 6 &&
+            Math.abs(d.y - h + 4 * zoom) < Math.abs(spot.y - h + 4 * zoom) + 4,
         ),
     );
+    // Where the line does not run through it, if there is such a place.
+    const where =
+      places.find((h) => !crosses(spots, left, left + w, h - 11 * zoom, h + 2)) ?? places[0];
     drawn.marks.push({ x: spot.x, y: spot.y, cls, square: false });
     if (where === undefined) continue;
     taken.push({ x: left, y: where, w });
-    drawn.texts.push({ x: left, y: where, text, cls: 'vlabel', anchor: 'start' });
+    // By its dot, or by the edge it would run over: its width is only reckoned.
+    const [set, anchor] =
+      spot.x + w / 2 > width - 2
+        ? ([width - 2, 'end'] as const)
+        : spot.x - w / 2 < drawn.left + 2
+          ? ([drawn.left + 2, 'start'] as const)
+          : ([spot.x, 'middle'] as const);
+    drawn.texts.push({ x: set, y: where, text, cls: 'vlabel', anchor });
   }
 
   // The months along the foot, only those drawn and each where its days are.
@@ -451,11 +493,11 @@ export function balanceDrawn(
     const spot = at(p);
     const said = dayLong(p.day, of.today);
     const title = `${said}${p.incomplete ? ', incomplete' : ''}`;
-    const amount = { amount: p.amount!, owed: of.owed };
+    const amount = { amount: p.amount!, owed: of.owed, workedOut: p.estimated };
     const value = owedSaid(amount);
     const rows = (of.banks ?? []).flatMap(({ name, at }) => {
       const held = at.get(p.day);
-      return held === undefined ? [] : [{ name, value: rupees(held) }];
+      return held ? [{ name, value: approx(rupees(held.amount), held.estimated) }] : [];
     });
     return {
       x: spot.x,
@@ -463,7 +505,7 @@ export function balanceDrawn(
       title,
       value,
       rows,
-      said: [`${title}: ${value}`, ...rows.map((r) => `${r.name} ${r.value}`)].join(', '),
+      said: spoken([`${title}: ${value}`, ...rows.map((r) => `${r.name} ${r.value}`)].join(', ')),
       button: `Open Accounts on ${said}`,
       opens: p.day,
     };

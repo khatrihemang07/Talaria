@@ -124,8 +124,8 @@ pub(crate) fn password(run: &Run, input: MoneyPasswordInput) -> Result<Change, A
     Ok(change)
 }
 
-/// After accounts are accepted, others that waited for one of them move on.
-fn move_on(store: &mut Store, now: &str) -> Result<Vec<Notice>, AppError> {
+/// After a file counts or accounts are accepted, others that waited for one move on.
+pub(crate) fn move_on(store: &mut Store, now: &str) -> Result<Vec<Notice>, AppError> {
     let waiting: Vec<u64> = store
         .data
         .statements
@@ -169,7 +169,11 @@ pub(crate) fn accept(run: &Run, input: MoneyAcceptInput) -> Result<Change, AppEr
                         .filter(|a| a.live)
                         .cloned()
                         .ok_or_else(|| AppError::validation("That account is not here."))?;
-                    if account.kind != chosen.kind {
+                    // A payment app does not say what kind of account its label is.
+                    if !before.payments()
+                        && account.kind != chosen.kind
+                        && !count::app_only(store, account.id)
+                    {
                         return Err(AppError::validation("That account is of another kind."));
                     }
                     if let Some(digits) = count::visible_digits(section)
@@ -220,21 +224,15 @@ pub(crate) fn unknown(store: &Store, s: &Statement) -> Vec<Vec<usize>> {
         .as_ref()
         .map(|a| a.statements.as_slice())
         .unwrap_or_default();
+    let known = count::resolve_all(store, sections, &s.accounts, s.payments());
     for (i, section) in sections.iter().enumerate() {
-        let known = s
-            .accounts
-            .get(i)
-            .copied()
-            .flatten()
-            .is_some_and(|a| store.data.accounts.get(&a).is_some_and(|a| a.live))
-            || count::account_of(store, section).is_some();
-        if known {
+        if known[i].is_some() {
             continue;
         }
-        let key = count::new_key(section);
+        let key = count::new_key(section, s.payments());
         match groups
             .iter_mut()
-            .find(|g| count::new_key(&sections[g[0]]) == key)
+            .find(|g| count::new_key(&sections[g[0]], s.payments()) == key)
         {
             Some(group) => group.push(i),
             None => groups.push(vec![i]),
@@ -245,7 +243,7 @@ pub(crate) fn unknown(store: &Store, s: &Statement) -> Vec<Vec<usize>> {
 
 pub(crate) fn count_anyway(run: &Run, id: &str) -> Result<Change, AppError> {
     let now = run.now();
-    run.with(|inner| {
+    let (change, notices) = run.with(|inner| {
         let before = stopped(&inner.store, id, State::Figures)?;
         inner.store.atomic(|store| {
             let mut s = before.clone();
@@ -253,20 +251,19 @@ pub(crate) fn count_anyway(run: &Run, id: &str) -> Result<Change, AppError> {
             store.put_statement(s)?;
             let token = Made::nothing().keep(store, &before)?;
             count::advance(store, before.id, &now)?;
+            let notices = move_on(store, &now)?;
             let detail = store
                 .data
                 .statements
                 .get(&before.id)
                 .map(|s| about(store, s))
                 .unwrap_or_default();
-            Ok(change(
-                "Counted.",
-                token,
-                "Statement counted anyway",
-                detail,
-            ))
+            let change = change("Counted.", token, "Statement counted anyway", detail);
+            Ok((change, notices))
         })
-    })
+    })?;
+    run.record(notices);
+    Ok(change)
 }
 
 pub(crate) fn leave_out(run: &Run, id: &str) -> Result<Change, AppError> {

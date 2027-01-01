@@ -224,7 +224,7 @@ pub(crate) fn balances(run: &Run, input: MoneyBalancesInput) -> Result<MoneyBala
         let (before, after) = month_ends(day);
         let has_before = held.first.is_some_and(|first| before >= first);
         let has_after = day < now
-            && held.newest.is_some_and(|newest| {
+            && held.reach.is_some_and(|newest| {
                 let month = month_number(&date_of(after)).unwrap_or_default();
                 month_days(month).0 <= newest
             });
@@ -239,6 +239,8 @@ pub(crate) fn balances(run: &Run, input: MoneyBalancesInput) -> Result<MoneyBala
                     day: date_of(d),
                     amount: then.net(),
                     incomplete: then.incomplete(),
+                    estimated: then.estimated(),
+                    after_cards: then.after_cards(),
                 }
             })
             .collect();
@@ -248,6 +250,8 @@ pub(crate) fn balances(run: &Run, input: MoneyBalancesInput) -> Result<MoneyBala
             earlier: has_before.then(|| date_of(before)),
             later: has_after.then(|| date_of(after.min(now))),
             net: on.net(),
+            estimated: on.estimated(),
+            after_cards: on.after_cards(),
             held: on.held(),
             owed: on.owed(),
             behind: names(&book, on.behind()),

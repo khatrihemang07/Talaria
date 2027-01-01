@@ -27,6 +27,7 @@ use crate::model::{Category, Pending, State, Statement};
 use crate::passwords::{self, Password};
 use crate::reader::{self, Outcome};
 use crate::setup::Setup;
+use crate::statements::move_on;
 use crate::store::Store;
 use crate::text::{days, period};
 use crate::types::{MoneyColour, MoneyIcon, MoneyReader, MoneyReaderState};
@@ -143,7 +144,13 @@ pub(crate) fn first_categories() -> Vec<Category> {
 /// is known yet, the bank it prints, and where it prints none, the file.
 pub(crate) fn about(store: &Store, statement: &Statement) -> String {
     if statement.payments() {
-        return "PhonePe names".into();
+        let (from, to) = statement.period();
+        let mut said = "PhonePe payments".to_string();
+        let period = period(from.as_deref(), to.as_deref());
+        if !period.is_empty() {
+            said = format!("{said}, {period}");
+        }
+        return said;
     }
     let mut names: Vec<String> = statement
         .accounts
@@ -237,13 +244,9 @@ impl Run {
                 store.set_meta("begun", "1")
             })?;
         }
-        let reader = setup.reader.made_of();
-        if !reader.is_empty() && store.meta("read_by")?.as_ref() != Some(&reader) {
-            store.atomic(|store| {
-                read_again(store)?;
-                store.set_meta("read_by", &reader)
-            })?;
-        }
+        let now = (setup.clock.local)((setup.clock.now)());
+        store.atomic(|store| count::count_payments_already_here(store, &now))?;
+        read_if_new(&mut store, &setup.reader.made_of())?;
         if passwords::tidy(&dir)? {
             let _ = ctx.record(failure(
                 "Saved passwords set aside",
@@ -681,7 +684,9 @@ fn settle(
         try_again(store)?;
     }
     if read && count::advance(store, job.id, now)? {
-        return Ok((vec![counted(store, job.id)?], words));
+        let mut notices = vec![counted(store, job.id)?];
+        notices.extend(move_on(store, now)?);
+        return Ok((notices, words));
     }
     Ok((wrong.into_iter().collect(), words))
 }
@@ -706,6 +711,16 @@ fn words_after(dir: &std::path::Path, job: &Job, at: usize, file: &str) -> Optio
         });
     }
     Some(all)
+}
+
+fn read_if_new(store: &mut Store, reader: &str) -> Result<(), AppError> {
+    if reader.is_empty() || store.meta("read_by")?.as_deref() == Some(reader) {
+        return Ok(());
+    }
+    store.atomic(|store| {
+        read_again(store)?;
+        store.set_meta("read_by", reader)
+    })
 }
 
 /// What the last reader could not add up or make out waits for this one. Nothing of it was counted.

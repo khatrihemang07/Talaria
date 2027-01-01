@@ -213,7 +213,7 @@ The bank accounts of one bank and one kind, such as all its credit cards, where 
 _Avoid_: Folder, portfolio, family
 
 **Transaction**:
-One movement of money on one bank account, counted once however many statements print it.
+One movement of money on one bank account, counted once however many files tell of it: statements, PhonePe's export, or both.
 _Avoid_: Entry, record, expense
 
 **Payee**:
@@ -249,12 +249,16 @@ The average of up to six open months before the one shown, from three on. A mont
 _Avoid_: Baseline, budget, normal
 
 **Balance**:
-What a bank account held, or on a card or loan what was owed, at the end of a day. Known only as far as statements go, so never of now.
+What a bank account held, or on a card or loan what was owed, after a transaction or at the end of a day. Cards that share a bill have one together. **Estimated**, and marked "≈", where no statement bears it out yet.
 _Avoid_: Current balance, live balance, funds
 
 **Net balance**:
-What the savings accounts held at the end of a day. Cards, loans, investments and cash are outside it.
+What the savings accounts held at the end of a day, estimates included. Cards, loans, investments and cash are outside it.
 _Avoid_: Net worth, total balance, wealth
+
+**After cards**:
+Net balance less what was owed on cards that day.
+_Avoid_: Real balance, available balance
 
 **Instalment**:
 One month's part of a card purchase paid over several months, interest included. It counts as spent in its month.

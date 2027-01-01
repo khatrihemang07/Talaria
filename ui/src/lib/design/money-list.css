@@ -258,6 +258,7 @@ body.is-phone .tx-monthsum {
 }
 .tx-dtop .tx-name h3 {
   display: inline;
+  overflow-wrap: break-word;
   padding-left: 0;
   font-size: max(12px, calc(17px * var(--ts)));
 }
@@ -281,6 +282,15 @@ body.is-phone .tx-monthsum {
 }
 :root[data-large] .tx-dtop {
   flex-wrap: wrap;
+}
+/* With large words the amount takes the next line, which leaves the name and category theirs. */
+:root[data-large] .tx-dtop .tx-dfig {
+  order: 1;
+  flex-basis: 100%;
+}
+:root[data-large] .tx-dtop .tx-pill {
+  padding-block: 4px;
+  white-space: normal;
 }
 .tx-facts > div {
   display: flex;
@@ -313,6 +323,14 @@ body.is-phone .tx-monthsum {
   min-height: 0;
 }
 .tx-facts dd small {
+  font-weight: 450;
+  color: var(--text2);
+}
+/* What is said beneath an amount takes a line of its own, and leaves the amount on the label's. */
+.tx-facts dd.tx-funder {
+  flex-basis: 100%;
+  padding-bottom: 6px;
+  font-size: max(12px, calc(12.5px * var(--ts)));
   font-weight: 450;
   color: var(--text2);
 }

@@ -164,6 +164,10 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own], pass: &mut Pass<'_>) -> Row<
         row.shop |= parsed.shop;
         row.refund |= parsed.refund;
     }
+    // Only a payment app tells of it.
+    if held.printed.is_empty() {
+        row.what = What::Upi;
+    }
     if row.shop && row.what == What::Other && row.names.is_empty() {
         row.what = What::Upi;
     }

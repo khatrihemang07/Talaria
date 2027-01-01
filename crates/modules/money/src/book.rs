@@ -9,7 +9,6 @@ use crate::derive::{Choices, Held, Line, Own, Payee, Readings, Way};
 use crate::ids::{Id, Key};
 use crate::mask::mask;
 use crate::model::{State, covered};
-use crate::reader::Direction;
 use crate::store::Data;
 use crate::text::{date_of, day_of, days, hex, month_number, total};
 use crate::types::{
@@ -22,7 +21,9 @@ pub(crate) mod balances;
 mod bills;
 pub(crate) mod groups;
 mod months;
+mod order;
 mod payments;
+mod running;
 mod series;
 
 use balances::Balances;
@@ -44,7 +45,7 @@ pub(crate) struct Item {
     pub printed: Vec<(u64, String)>,
     pub month: i32,
     pub line: Line,
-    /// What the account held or owed right after it, where a statement printed that.
+    /// What the account held or owed right after it.
     pub balance: Option<MoneyDayBalance>,
     /// Printed in the shape of a reversal, on a savings account.
     pub reversal: bool,
@@ -133,59 +134,31 @@ fn app_name(text: &str) -> String {
     .to_string()
 }
 
-struct AppRow {
-    out: bool,
-    amount: i64,
-    day: i64,
-    name: String,
-}
-
-/// The payment apps' rows of counted files, by reference.
-fn app_rows(data: &Data) -> HashMap<&str, Vec<AppRow>> {
-    let mut rows: HashMap<&str, Vec<AppRow>> = HashMap::new();
-    let counted = data
-        .statements
-        .values()
-        .filter(|s| s.state == State::Counted && s.payments());
-    for section in counted.flat_map(|s| s.answer.iter().flat_map(|a| &a.statements)) {
-        for row in &section.transactions {
-            if let (Some(reference), Some(day)) = (&row.reference, days(&row.date)) {
-                rows.entry(reference).or_default().push(AppRow {
-                    out: row.direction == Direction::Debit,
-                    amount: row.amount_paise,
-                    day,
-                    name: app_name(&row.description),
-                });
-            }
-        }
-    }
-    rows
-}
-
 fn held(data: &Data) -> (Vec<Held>, Vec<Item>) {
-    let apps = app_rows(data);
     let mut all = Vec::new();
     let mut items = Vec::new();
     for t in data.transactions.values() {
-        let live: Vec<_> = t.printings.iter().filter(|p| p.live).collect();
+        let mut live: Vec<_> = t.printings.iter().filter(|p| p.live).collect();
+        // What statements printed comes first, whichever file came first.
+        live.sort_by_key(|p| p.app);
         let Some(first) = live.first() else {
             continue;
         };
         let mut printed: Vec<(u64, String)> = Vec::new();
+        // A payment app's text names who was paid, and is read for nothing else.
+        let mut read: Vec<&str> = Vec::new();
         for p in &live {
             if !printed.iter().any(|seen| seen.1 == p.text) {
                 printed.push((p.statement, p.text.clone()));
+                if !p.app {
+                    read.push(&p.text);
+                }
             }
         }
         printed.sort_by_key(|p| std::cmp::Reverse(p.1.chars().count()));
+        read.sort_by_key(|text| std::cmp::Reverse(text.chars().count()));
         let reference = live.iter().find_map(|p| p.reference.clone());
-        let full_name = reference.as_deref().and_then(|r| {
-            let day = days(&first.date)?;
-            apps.get(r)?
-                .iter()
-                .find(|a| a.out == t.out && a.amount == t.amount && (a.day - day).abs() <= 1)
-                .map(|a| a.name.clone())
-        });
+        let full_name = live.iter().find(|p| p.app).map(|p| app_name(&p.text));
         all.push(Held {
             id: i64::try_from(t.id).unwrap_or_default(),
             account: i64::try_from(t.account).unwrap_or_default(),
@@ -193,7 +166,7 @@ fn held(data: &Data) -> (Vec<Held>, Vec<Item>) {
             out: t.out,
             amount: t.amount,
             reference: reference.clone(),
-            printed: printed.iter().map(|p| p.1.clone()).collect(),
+            printed: read.into_iter().map(str::to_owned).collect(),
             full_name,
         });
         items.push(Item {
@@ -224,7 +197,8 @@ fn held(data: &Data) -> (Vec<Held>, Vec<Item>) {
     (all, items)
 }
 
-/// The balance printed right after a transaction. Card bills print none for each payment.
+/// The balance printed right after a transaction. Card bills print none for each payment, so
+/// theirs is worked out with the rest.
 fn after(data: &Data, id: u64, kind: MoneyAccountKind) -> Option<MoneyDayBalance> {
     if kind == MoneyAccountKind::Card {
         return None;
@@ -271,20 +245,23 @@ fn choices(data: &Data) -> Choices {
     choices
 }
 
-/// Accounts with a counted statement, and the days those cover.
+/// Accounts with a counted file, and the days their statements cover: a payment app's export
+/// covers none, as it may not have every payment.
 fn accounts(data: &Data) -> Vec<Account> {
     let mut covered_days: BTreeMap<u64, Vec<(i64, i64)>> = BTreeMap::new();
     for s in data
         .statements
         .values()
-        .filter(|s| s.state == State::Counted && !s.payments())
+        .filter(|s| s.state == State::Counted)
     {
         let sections = s.answer.iter().flat_map(|a| &a.statements);
         for (section, account) in sections.zip(&s.accounts) {
             let Some(account) = account else { continue };
             let spans = covered_days.entry(*account).or_default();
             let (from, to) = covered(section);
-            if let (Some(from), Some(to)) = (from.and_then(days), to.and_then(days)) {
+            if !s.payments()
+                && let (Some(from), Some(to)) = (from.and_then(days), to.and_then(days))
+            {
                 spans.push((from, to));
             }
         }
@@ -371,7 +348,7 @@ impl Book {
                 .get(&item.account)
                 .and_then(|a| after(data, item.id, a.kind));
         }
-        items.sort_by(|a, b| (&b.date, &b.time, b.id).cmp(&(&a.date, &a.time, a.id)));
+        order::newest_first(data, &mut items);
         let at = items.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
         let receiving = receiving(&items);
         let mut handles: HashMap<String, String> = derived
@@ -410,10 +387,19 @@ impl Book {
             balances: Balances::default(),
             items,
         };
-        book.balances = Balances::new(data, &book);
+        book.work_out_balances(data);
         book.states = book.month_states();
         book.monthly = monthly::find(&book);
         book
+    }
+
+    /// What was held and owed, and on each transaction the balance after it.
+    fn work_out_balances(&mut self, data: &Data) {
+        let (balances, after) = Balances::new(data, self);
+        self.balances = balances;
+        for item in &mut self.items {
+            item.balance = after.get(&item.id).cloned();
+        }
     }
 
     pub fn item(&self, id: u64) -> Option<&Item> {

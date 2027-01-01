@@ -451,7 +451,7 @@ struct Choice {
 /// What the balance can be of: each account, and cards that share a bill as one, which goes by
 /// the cards on the newest, as many may have come and gone.
 fn choices(book: &Book) -> Vec<Choice> {
-    let newest = book.balances.newest.unwrap_or_default();
+    let newest = book.balances.reach.unwrap_or_default();
     let on = book.balances.on(newest, &book.accounts);
     let mut all: Vec<Choice> = Vec::new();
     for account in &book.accounts {
@@ -488,30 +488,35 @@ pub(crate) fn point(book: &Book, day: i64, of: Option<&[u64]>) -> MoneyPoint {
 
 /// The same, where what was held and owed on the day is already worked out.
 fn point_on(book: &Book, on: &OnDay, day: i64, of: Option<&[u64]>) -> MoneyPoint {
-    let (amount, incomplete) = match of {
-        None => (on.net(), on.incomplete()),
-        Some(ids) => {
-            // Cards chosen together may stand on a bill each by now.
-            let lines = counted(on, ids);
-            let unknown = ids
-                .iter()
-                .any(|id| on.unknown.contains(id) || on.unknown_cards.contains(id));
-            if !lines.is_empty() {
-                let amount = total(lines.iter().map(|l| l.balance.amount));
-                let behind = lines.iter().any(|l| l.as_of.is_some());
-                (Some(amount), unknown || behind)
-            } else if book.balances.nothing_yet(ids, day) {
-                (Some(0), false)
-            } else {
-                (None, true)
-            }
-        }
-    };
-    MoneyPoint {
+    let mut point = MoneyPoint {
         day: date_of(day),
-        amount,
-        incomplete,
+        amount: None,
+        incomplete: false,
+        estimated: false,
+        after_cards: None,
+    };
+    let Some(ids) = of else {
+        point.amount = on.net();
+        point.incomplete = on.incomplete();
+        point.estimated = on.estimated();
+        point.after_cards = on.after_cards();
+        return point;
+    };
+    // Cards chosen together may stand on a bill each by now.
+    let lines = counted(on, ids);
+    let unknown = ids
+        .iter()
+        .any(|id| on.unknown.contains(id) || on.unknown_cards.contains(id));
+    if !lines.is_empty() {
+        point.amount = Some(total(lines.iter().map(|l| l.balance.amount)));
+        point.incomplete = unknown;
+        point.estimated = lines.iter().any(|l| l.balance.worked_out);
+    } else if book.balances.nothing_yet(ids, day) {
+        point.amount = Some(0);
+    } else {
+        point.incomplete = true;
     }
+    point
 }
 
 /// Net balance at the end of `day`, where it is known.
@@ -521,17 +526,17 @@ pub(crate) fn net(book: &Book, day: i64) -> Option<MoneyPoint> {
 
 /// The days the balance's course has a point for: of the accounts `of`, or those net is of.
 pub(crate) fn course_days(book: &Book, span: Days, of: Option<&[u64]>) -> Vec<i64> {
-    let covered = || {
+    let known = || {
         book.accounts
             .iter()
             .filter(|a| match of {
                 Some(ids) => ids.contains(&a.id),
                 None => a.kind == MoneyAccountKind::Bank,
             })
-            .map(|a| &a.covered)
+            .filter_map(|a| book.balances.known(a.id))
     };
-    let first = covered().filter_map(|c| c.first()).map(|s| s.0).min();
-    let newest = covered().filter_map(|c| c.last()).map(|s| s.1).max();
+    let first = known().map(|k| k.0).min();
+    let newest = known().map(|k| k.1).max();
     let (Some(first), Some(newest)) = (first, newest) else {
         return Vec::new();
     };
@@ -587,19 +592,20 @@ fn account_course(
     Choice { said, ids }: &Choice,
 ) -> Option<MoneyCourse> {
     let mut known = None;
-    let amounts: Vec<Option<i64>> = shared
+    let (amounts, estimated): (Vec<Option<i64>>, Vec<bool>) = shared
         .iter()
         .map(|(&day, on)| {
             if on.apart(ids) {
-                return None;
+                return (None, false);
             }
             if on.of(ids).next().is_some() {
                 // The oldest of what it is made of.
                 known = on.of(ids).filter_map(|l| l.as_of).min().or(Some(day));
             }
-            point_on(book, on, day, Some(ids)).amount
+            let point = point_on(book, on, day, Some(ids));
+            (point.amount, point.estimated)
         })
-        .collect();
+        .unzip();
     let (known, (&last, _)) = (known?, shared.last_key_value()?);
     Some(MoneyCourse {
         id: said.id.clone(),
@@ -607,6 +613,7 @@ fn account_course(
         kind: said.kind,
         as_of: (known < last).then(|| date_of(known)),
         amounts,
+        estimated,
     })
 }
 
@@ -683,7 +690,7 @@ impl<'a> Month<'a> {
             to: known_to(book, month, today),
             reach: book
                 .balances
-                .newest
+                .reach
                 .map(|n| n.min(today).min(month_days(month).1)),
         }
     }

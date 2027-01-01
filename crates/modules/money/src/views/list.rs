@@ -16,7 +16,7 @@ use crate::text::{
 };
 use crate::types::{
     MoneyCardPaid, MoneyDay, MoneyDirection, MoneyList, MoneyListInput, MoneyListMonth, MoneyPayee,
-    MoneyPlan, MoneyPrinted, MoneyTransaction,
+    MoneyPlan, MoneyPrinted, MoneyTold, MoneyTransaction,
 };
 use crate::views::analysis::net;
 use crate::views::balances::day_input;
@@ -393,6 +393,23 @@ fn cards_paid(book: &Book, item: &Item) -> Vec<MoneyCardPaid> {
         .collect()
 }
 
+/// What tells of a transaction.
+fn told(book: &Book, data: &Data, item: &Item) -> MoneyTold {
+    let printings = data.transactions.get(&item.id).map(|t| &t.printings);
+    if printings.is_some_and(|p| p.iter().any(|p| p.live && !p.app)) {
+        return MoneyTold::Statement;
+    }
+    let covered = days(&item.date).is_some_and(|day| {
+        let spans = book.account(item.account).map(|a| a.covered.as_slice());
+        spans.is_some_and(|s| s.iter().any(|s| s.0 <= day && s.1 >= day))
+    });
+    if covered {
+        MoneyTold::AppAlone
+    } else {
+        MoneyTold::AppSoFar
+    }
+}
+
 pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppError> {
     let until = month_number(&run.now()).unwrap_or_default();
     run.with(|inner| {
@@ -408,20 +425,22 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
                 Some(ending) => format!("{}, ending {ending}", a.name),
                 None => a.name.clone(),
             });
+        let other = item
+            .line
+            .other
+            .and_then(|o| book.item(u64::try_from(o).ok()?));
         let transfer = matches!(item.line.way, Way::Transfer).then(|| {
             let name = book.face(item).name;
-            item.line
-                .other
-                .and_then(|o| book.item(u64::try_from(o).ok()?))
-                .map_or(name, |other| {
-                    let to = if item.out { "To" } else { "From" };
-                    format!(
-                        "{to} {}, {}",
-                        book.account_name(other.account),
-                        day_and_month(&other.date)
-                    )
-                })
+            other.map_or(name, |other| {
+                let to = if item.out { "To" } else { "From" };
+                format!(
+                    "{to} {}, {}",
+                    book.account_name(other.account),
+                    day_and_month(&other.date)
+                )
+            })
         });
+        let paid_cards = cards_paid(&book, item);
         let printed = item
             .printed
             .iter()
@@ -444,8 +463,18 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
                 purchase: purchase.map(|i| book.row(i, &noted)),
                 instalments: instalments.iter().map(|i| book.row(i, &noted)).collect(),
             }),
-            cards_paid: cards_paid(&book, item),
+            transfer_after: other
+                .filter(|_| transfer.is_some() && paid_cards.is_empty())
+                .and_then(|other| other.balance.clone()),
+            cards_paid: paid_cards,
             after: item.balance.clone(),
+            after_with: book
+                .balances
+                .shared_after(item.id)
+                .iter()
+                .map(|&card| book.account_name(card))
+                .collect(),
+            told: told(&book, data, item),
             net: days(&item.date).and_then(|day| net(&book, day)),
             transfer,
             can_unlink: item.line.way == Way::Transfer,

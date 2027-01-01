@@ -42,6 +42,39 @@ describe('what Android draws larger', () => {
       expect(rules(css).some((r) => r.on === '.minis span')).toBe(false);
   });
 
+  it('gives a payment’s name and category their whole words before it breaks one', () => {
+    const list = rules(sheet('money-list'));
+    const body = (on: string) =>
+      list
+        .filter((r) => r.on === on)
+        .map((r) => r.body)
+        .join('');
+    expect(body('.tx-dtop .tx-name h3')).toContain('overflow-wrap: break-word');
+    expect(body(':root[data-large] .tx-dtop .tx-dfig')).toContain('flex-basis: 100%');
+    expect(body(':root[data-large] .tx-dtop .tx-pill')).toContain('white-space: normal');
+  });
+
+  it('takes the note of an account’s row and its amount off the name’s width', () => {
+    // A page without layout cannot show what is squeezed, so the rules themselves are read.
+    const narrow = sheet('money-accounts').split('@container groups (max-width: 480px)')[1]!;
+    const own = rules(narrow.split('/* the page of')[0]!.split('@container')[0]!);
+    const body = (on: string) =>
+      own
+        .filter((r) => r.on === on)
+        .map((r) => r.body)
+        .join('');
+    expect(body('.tx-brow')).toContain('flex-wrap: wrap');
+    expect(body('.tx-brow .amt')).toContain('display: contents');
+    expect(body('.tx-brow .amt small')).toContain('flex-basis: 100%');
+    const all = rules(sheet('money-accounts'));
+    const who = all
+      .filter((r) => r.on === '.tx-brow .who')
+      .map((r) => r.body)
+      .join('');
+    expect(who).toContain('overflow-wrap: break-word');
+    expect(who).not.toContain('anywhere');
+  });
+
   const shell = ['overlays', 'companion', 'platform', 'responsive'].map(sheet).join('');
 
   it('wraps a dialog’s header, so that Close is never pushed off', () => {
