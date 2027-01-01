@@ -61,6 +61,11 @@
   const decide = (use: boolean, back: MoneyBack) =>
     host.act('mail_sender', { address: sender!.address, on: use, back });
   $effect(() => shown(group[at]!));
+  // Stepping shows another sender: the window is named for the one in it.
+  $effect(() => {
+    const shownNow = group[at]!;
+    box?.closest('[role="dialog"]')?.setAttribute('aria-label', shownNow);
+  });
   /** Closed first, so that what is said of it is said on the screen below. */
   function turn(use: boolean, e: MouseEvent) {
     if (turning) return;
