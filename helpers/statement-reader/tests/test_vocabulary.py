@@ -14,7 +14,7 @@ PACKAGE = Path(__file__).parent.parent / "statement_reader"
     ("Value Date", "value_date"), ("Time", "time"),
     ("Transaction Details", "description"), ("PARTICULARS", "description"),
     ("Transaction Remarks", "description"), ("Details", "description"),
-    ("Ref.No./Chq.No.", "reference"), ("Ref No/Cheque No", "reference"), ("UTR", "utr"),
+    ("Ref.No./Chq.No.", "reference"), ("Ref No/Cheque No", "reference"), ("UTR", "utr"), ("UPI Ref No", "utr"),
     ("Transaction ID", "source_id"), ("Transaction Type", "type"), ("MODE", "type"),
     ("Withdrawal\nAmount (INR)", "debit"), ("Withdrawal Amount(INR)", "debit"),
     ("WITHDRAWALS", "debit"), ("Debit", "debit"), ("Credit", "credit"), ("DEPOSITS", "credit"),
