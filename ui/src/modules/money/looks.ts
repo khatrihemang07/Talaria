@@ -13,6 +13,10 @@ export const COLOURS: [MoneyColour, string][] = [
   ['red', 'Red'],
   ['indigo', 'Indigo'],
   ['grey', 'Grey'],
+  ['cyan', 'Cyan'],
+  ['brown', 'Brown'],
+  ['lime', 'Lime'],
+  ['slate', 'Slate'],
 ];
 
 export const ICON_NAMES: Record<MoneyIcon, { icon: IconName; label: string }> = {
@@ -34,6 +38,8 @@ export const ICON_NAMES: Record<MoneyIcon, { icon: IconName; label: string }> = 
   phone: { icon: 'phone', label: 'Phone' },
   paw: { icon: 'paw', label: 'Paw' },
   tools: { icon: 'tools', label: 'Tools' },
+  plane: { icon: 'plane', label: 'Plane' },
+  shield: { icon: 'shield', label: 'Shield' },
 };
 
 export const colourOf = (colour: MoneyColour | undefined) => `var(--cat-${colour ?? 'grey'})`;

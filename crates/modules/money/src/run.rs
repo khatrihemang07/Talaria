@@ -17,20 +17,21 @@ use std::time::Duration;
 use talaria_core::{AppError, Asker, ModuleContext, Note};
 
 use crate::book::Book;
+use crate::categories;
 use crate::count;
 use crate::derive::Readings;
 use crate::from_mail::{Kind, Post};
 use crate::ids::Id;
 use crate::intake::Halves;
 use crate::mask::mask;
-use crate::model::{Category, Pending, State, Statement};
+use crate::model::{Pending, State, Statement};
 use crate::passwords::{self, Password};
 use crate::reader::{self, Outcome};
 use crate::setup::Setup;
 use crate::statements::move_on;
 use crate::store::Store;
 use crate::text::{days, period};
-use crate::types::{MoneyColour, MoneyIcon, MoneyReader, MoneyReaderState};
+use crate::types::{MoneyReader, MoneyReaderState};
 use crate::undo::Step;
 
 pub(crate) struct Inner {
@@ -109,35 +110,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn off() -> AppError {
     AppError::validation("Transactions is turned off.")
-}
-
-/// The categories there are at first.
-pub(crate) fn first_categories() -> Vec<Category> {
-    use MoneyColour as C;
-    use MoneyIcon as I;
-    [
-        ("family", "Family", C::Orange, I::Heart, true),
-        ("home", "Home and bills", C::Blue, I::House, true),
-        ("groceries", "Groceries", C::Green, I::Basket, true),
-        ("eating_out", "Eating out", C::Gold, I::Fork, true),
-        ("travel", "Travel and transport", C::Teal, I::Train, true),
-        ("shopping", "Shopping", C::Pink, I::Bag, true),
-        ("friends", "Friends and others", C::Violet, I::People, true),
-        ("loans", "Loans", C::Red, I::Bank, true),
-        ("investments", "Investments", C::Indigo, I::Rising, true),
-        ("other", "Other", C::Grey, I::Dots, true),
-    ]
-    .into_iter()
-    .zip(0..)
-    .map(|((id, name, colour, icon, counts), order)| Category {
-        id: id.into(),
-        name: name.into(),
-        colour,
-        icon,
-        counts,
-        order,
-    })
-    .collect()
 }
 
 /// What Activity says of a statement: the bank and the period, never a number. Where no account
@@ -237,7 +209,7 @@ impl Run {
         let (mut store, aside) = Store::open(&dir)?;
         if !store.begun()? {
             store.atomic(|store| {
-                for c in first_categories() {
+                for c in categories::first() {
                     let id = c.id.clone();
                     store.set_category(&id, Some(c))?;
                 }

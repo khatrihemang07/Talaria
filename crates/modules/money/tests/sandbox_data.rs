@@ -153,6 +153,22 @@ fn balances_show_a_shared_bill_a_loan_an_old_card_and_a_gap() {
     assert_eq!(on("2026-08-20")["loans"][0]["asOf"], "2026-07-31");
 }
 
+#[test]
+fn categories_have_subcategories_to_show_and_some_payees_are_unplaced() {
+    let (_dir, engine) = sandbox();
+    let year = json!({"kind": "custom", "span": {"from": "2026-01-01", "to": "2026-11-30"}});
+    let analysis = ask(&engine, "analysis", year);
+    let subs: usize = analysis["categories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["subcategories"].as_array().unwrap().len())
+        .sum();
+    assert!(subs >= 12, "{subs}");
+    let who = ask(&engine, "who", Value::Null);
+    assert!(who["names"].as_array().unwrap().len() > 10);
+}
+
 /// Adds a file in the Sandbox and waits until it is dealt with.
 fn add(engine: &Engine, name: &str) {
     let part = json!({"module": "money", "name": "add_file", "input": {
@@ -185,12 +201,12 @@ fn a_statement_with_names_at_the_end_is_counted_and_read_by_name() {
         .collect();
     // Each by its amount, which no other row here has.
     for (rupees, name, category) in [
-        (1_111, "Orla Fenwick", "friends"),
-        (2_222, "Tarun Velk", "friends"),
-        (333, "Greenbasket Mart", "groceries"),
+        (1_111, "Orla Fenwick", "people"),
+        (2_222, "Tarun Velk", "people"),
+        (333, "Greenbasket Mart", "food.groceries"),
         (444, "Quill Books", "unsorted"),
-        (555, "Corner Bakery", "eating_out"),
-        (666, "UPI payment", "friends"),
+        (555, "Corner Bakery", "food.eating_out"),
+        (666, "UPI payment", "people"),
     ] {
         let row = rows
             .iter()

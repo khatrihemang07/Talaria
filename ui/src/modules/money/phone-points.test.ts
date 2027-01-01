@@ -7,7 +7,10 @@ import { hideTip, showTip } from '../../lib/tip';
 import type { FakeOptions } from '../../test/fake-engine';
 import { dialog, places, renderApp } from '../../test/render';
 
-const css = readFileSync('src/lib/design/money.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const css = ['money.css', 'money-categories.css']
+  .map((f) => readFileSync(`src/lib/design/${f}`, 'utf8'))
+  .join('')
+  .replace(/\/\*[\s\S]*?\*\//g, '');
 const rule = (on: string) =>
   [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => m[1]!.split(',').some((s) => s.trim() === on))
@@ -95,21 +98,22 @@ describe('a list that is being read for another choice', () => {
   });
 });
 
-describe('Who is this? with the Mac away', () => {
-  it('has its buttons off and says so', async () => {
+describe('Sort payees with the Mac away', () => {
+  it('has its chips off and says so', async () => {
     const app = await open('Analysis', { device: companion }, 390);
-    await app.user.click(await screen.findByRole('button', { name: 'Who is this?' }));
-    const who = () => dialog('Who is this?');
-    await waitFor(() => expect(within(who()).getByRole('button', { name: 'Family' })).toBeTruthy());
+    await app.user.click(await screen.findByRole('button', { name: /^Sort \d+ payees/ }));
+    const sorter = () => dialog('Sort payees');
+    const more = () =>
+      within(sorter()).getAllByRole('button', { name: /^More categories for/ })[0]!;
+    await waitFor(() => expect(more()).toBeTruthy());
     app.engine.stop();
     await waitFor(() =>
-      expect(within(who()).getByText('Changes are off until your Mac answers.')).toBeTruthy(),
+      expect(within(sorter()).getByText('Changes are off until your Mac answers.')).toBeTruthy(),
     );
-    for (const name of ['Family', 'Something else'])
-      expect((within(who()).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(
-        true,
-      );
-    expect(rule('.tx-cchip:disabled')).toMatch(/opacity/);
+    const chips = [...sorter().querySelectorAll<HTMLButtonElement>('.tx-cat')];
+    expect(chips.length).toBeGreaterThan(1);
+    expect(chips.every((c) => c.disabled)).toBe(true);
+    expect(rule('.tx-cat:disabled')).toMatch(/opacity/);
   });
 });
 

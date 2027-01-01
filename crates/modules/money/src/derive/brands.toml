@@ -2,7 +2,7 @@
 # Each is `"Name shown" = [what a printed name or UPI ID begins with]`. The longest match wins.
 # The table `loans` holds lenders; `loans` and `banks` payees are banks, the rest shops.
 
-[groceries]
+["food.groceries"]
 "Zepto" = ["zepto", "commodum", "zeptonow", "zptmktp"]
 "Blinkit" = ["blinkit", "blink commerce", "grofers"]
 "BigBasket" = ["bigbasket", "big basket", "supermarket grocery"]
@@ -20,9 +20,12 @@
 "Mother Dairy" = ["mother dairy"]
 "BBNow" = ["bbnow", "bbdaily"]
 
-[eating_out]
+["food.delivery"]
 "Swiggy" = ["swiggy", "bundl technologies"]
 "Zomato" = ["zomato", "eternal limited"]
+"EatSure" = ["eatsure", "rebel foods", "faasos", "behrouz"]
+
+["food.eating_out"]
 "Domino's" = ["dominos", "domino's", "jubilant foodworks"]
 "McDonald's" = ["mcdonalds", "mcdonald's", "hardcastle restaurants"]
 "KFC" = ["kfc"]
@@ -35,20 +38,37 @@
 "Third Wave Coffee" = ["third wave"]
 "Haldiram's" = ["haldiram", "haldirams", "haldiram's"]
 "Barbeque Nation" = ["barbeque nation", "barbequenation"]
-"EatSure" = ["eatsure", "rebel foods", "faasos", "behrouz"]
 "EazyDiner" = ["eazydiner"]
 
-[travel]
-"IRCTC" = ["irctc", "indian railway catering", "indian railways"]
+["transport"]
+"Metro Rail" = ["dmrc", "bmrcl", "delhi metro", "namma metro", "mumbai metro"]
+
+["transport.cabs"]
 "Uber" = ["uber"]
 "Ola" = ["ola cabs", "olacabs", "ani technologies", "olamoney"]
 "Rapido" = ["rapido", "roppen"]
 "Namma Yatri" = ["namma yatri", "nammayatri"]
+
+["transport.fuel"]
+"Indian Oil" = ["indian oil", "indianoil", "iocl"]
+"HP Petrol" = ["hpcl", "hindustan petroleum"]
+"Bharat Petroleum" = ["bharat petroleum", "bpcl"]
+"Shell" = ["shell india", "shell petrol"]
+
+["transport.tolls"]
+"FASTag" = ["fastag", "netc fastag"]
+
+["trips"]
 "MakeMyTrip" = ["makemytrip", "make my trip", "mmt"]
 "Goibibo" = ["goibibo"]
 "Cleartrip" = ["cleartrip"]
 "Yatra" = ["yatra online", "yatra.com"]
 "ixigo" = ["ixigo", "le travenues"]
+
+["trips.trains"]
+"IRCTC" = ["irctc", "indian railway catering", "indian railways"]
+
+["trips.bus"]
 "redBus" = ["redbus"]
 "AbhiBus" = ["abhibus"]
 "KSRTC" = ["ksrtc", "karnataka state road", "kerala state road"]
@@ -63,20 +83,18 @@
 "PRTC" = ["prtc", "pepsu road"]
 "BMTC" = ["bmtc"]
 "OSRTC" = ["osrtc"]
+
+["trips.flights"]
 "IndiGo" = ["indigo", "interglobe aviation"]
 "Air India" = ["air india", "airindia"]
 "Akasa Air" = ["akasa"]
 "SpiceJet" = ["spicejet"]
+
+["trips.hotels"]
 "Airbnb" = ["airbnb"]
 "OYO" = ["oyo rooms", "oyorooms", "oravel"]
 "Agoda" = ["agoda"]
 "Booking.com" = ["booking.com", "bookingcom"]
-"FASTag" = ["fastag", "netc fastag"]
-"Indian Oil" = ["indian oil", "indianoil", "iocl"]
-"HP Petrol" = ["hpcl", "hindustan petroleum"]
-"Bharat Petroleum" = ["bharat petroleum", "bpcl"]
-"Shell" = ["shell india", "shell petrol"]
-"Metro Rail" = ["dmrc", "bmrcl", "delhi metro", "namma metro", "mumbai metro"]
 
 [shopping]
 "Amazon" = ["amazon", "amzn", "www amazon", "asspl", "amznpay"]
@@ -108,26 +126,38 @@
 "Snapdeal" = ["snapdeal"]
 
 [home]
-"Jio" = ["jio", "jiomobil", "reliance jio", "jiofiber"]
-"Airtel" = ["airtel", "bharti airtel"]
-"Vi" = ["vodafone", "vi prepaid", "vi postpaid"]
-"BSNL" = ["bsnl"]
-"ACT Fibernet" = ["act fibernet", "atria convergence"]
-"Hathway" = ["hathway"]
-"Tata Play" = ["tata play", "tatasky", "tata sky"]
-"Dish TV" = ["dishtv", "dish tv", "d2h"]
+"Urban Company" = ["urban company", "urbancompany", "urbanclap"]
+
+["home.electricity"]
 "BESCOM" = ["bescom"]
 "Tata Power" = ["tata power", "tatapower"]
 "Adani Electricity" = ["adani electricity"]
 "BSES" = ["bses"]
 "MSEDCL" = ["msedcl", "mahavitaran"]
 "TANGEDCO" = ["tangedco"]
+
+["home.gas"]
 "Indane" = ["indane"]
 "HP Gas" = ["hp gas", "hpgas"]
 "Bharat Gas" = ["bharat gas", "bharatgas"]
 "Mahanagar Gas" = ["mahanagar gas"]
 "Indraprastha Gas" = ["indraprastha gas"]
-"Urban Company" = ["urban company", "urbancompany", "urbanclap"]
+
+[bills]
+"Tata Play" = ["tata play", "tatasky", "tata sky"]
+"Dish TV" = ["dishtv", "dish tv", "d2h"]
+
+["bills.mobile"]
+"Jio" = ["jio", "jiomobil", "reliance jio", "jiofiber"]
+"Airtel" = ["airtel", "bharti airtel"]
+"Vi" = ["vodafone", "vi prepaid", "vi postpaid"]
+"BSNL" = ["bsnl"]
+
+["bills.internet"]
+"ACT Fibernet" = ["act fibernet", "atria convergence"]
+"Hathway" = ["hathway"]
+
+["bills.subscriptions"]
 "Netflix" = ["netflix"]
 "Spotify" = ["spotify"]
 "YouTube" = ["youtube"]
@@ -139,6 +169,8 @@
 "Claude" = ["anthropic", "claude.ai"]
 "OpenAI" = ["openai", "chatgpt"]
 "Microsoft" = ["microsoft"]
+
+[insurance]
 "LIC" = ["lic of india", "life insurance corporation"]
 "HDFC Life" = ["hdfc life"]
 "ICICI Prudential Life" = ["icici pru"]
@@ -156,19 +188,23 @@
 "Policybazaar" = ["policybazaar"]
 
 [investments]
+"PPF" = ["ppf"]
+"NPS" = ["nps trust", "enps"]
+
+["investments.stocks"]
 "Zerodha" = ["zerodha"]
-"Groww" = ["groww", "nextbillion technology"]
 "Upstox" = ["upstox", "rksv"]
 "Angel One" = ["angel one", "angel broking", "angelone"]
 "ICICI Direct" = ["icici securities", "icicidirect"]
 "HDFC Securities" = ["hdfc securities"]
-"Kuvera" = ["kuvera"]
 "INDmoney" = ["indmoney", "indstocks"]
 "Paytm Money" = ["paytm money", "paytmmoney"]
 "Smallcase" = ["smallcase"]
-"Mutual Fund Clearing" = ["iccl", "indian clearing corporation", "nse clearing", "bse limited", "bse star", "mutual fund"]
-"PPF" = ["ppf"]
-"NPS" = ["nps trust", "enps"]
+
+["investments.mutual_funds"]
+"Groww" = ["groww", "nextbillion technology"]
+"Kuvera" = ["kuvera"]
+"Mutual Fund Clearing" = ["iccl", "icclgro", "indian clearing corporation", "nse clearing", "bse limited", "bse star", "mutual fund"]
 
 [loans]
 "Bajaj Finance" = ["bajaj finance", "bajaj fin", "bajajfin"]
@@ -201,6 +237,10 @@
 "UPI Lite" = []
 "Card EMI" = []
 "State Bank Collect" = ["state bank collect", "sbi collect", "sb collect", "sbicollect"]
-"BookMyShow" = ["bookmyshow", "book my show", "bigtree entertainment"]
-"PVR INOX" = ["pvr", "inox"]
 "Paytm" = ["paytm wallet", "add-money@paytm"]
+
+["leisure.events"]
+"BookMyShow" = ["bookmyshow", "book my show", "bigtree entertainment"]
+
+["leisure.movies"]
+"PVR INOX" = ["pvr", "inox"]

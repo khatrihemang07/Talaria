@@ -138,4 +138,29 @@ describe('the style sheets on a phone', () => {
       /\.dialog\.modal\.wide \{\s*width: min\([^;]*var\(--safe-left\) - var\(--safe-right\)/,
     );
   });
+
+  // `.sh`, a heading's, indented every payee to sort by 44px past its chips.
+  it('give the categories’ own parts no class another sheet lays out on its own', () => {
+    const own = [...sheet('money-categories').matchAll(/\.([a-z][\w-]*)/g)].map((m) => m[1]!);
+    const shared = [
+      'btn',
+      'dialog',
+      'field',
+      'grow',
+      'ibtn',
+      'link',
+      'menu',
+      'modal',
+      'nav',
+      'off',
+      'seg',
+    ];
+    const names = [...new Set(own)].filter((n) => !n.startsWith('tx-') && !shared.includes(n));
+    const others = readdirSync('src/lib/design')
+      .filter((n) => n.endsWith('.css') && n !== 'money-categories.css')
+      .map((n) => readFileSync(`src/lib/design/${n}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))
+      .join('\n');
+    const alone = (n: string) => new RegExp(`(^|[},]\\s*)\\.${n}(?![\\w-])[^,{]*[,{]`, 'm');
+    expect(names.filter((n) => alone(n).test(others))).toEqual([]);
+  });
 });

@@ -107,17 +107,6 @@ export function nearest(xs: number[], x: number): number {
   return best;
 }
 
-/** A small line of months, on its own scale from nothing. */
-export function sparkSpots(values: number[], part: boolean[], width: number, height: number) {
-  const most = Math.max(1, ...values);
-  const n = values.length;
-  return values.map((v, i) => ({
-    x: n > 1 ? 3 + ((width - 6) * i) / (n - 1) : width / 2,
-    y: height - 4 - ((height - 8) * Math.max(0, v)) / most,
-    dash: !!part[i],
-  }));
-}
-
 /** One place a chart can be read at. */
 export type Point = {
   x: number;

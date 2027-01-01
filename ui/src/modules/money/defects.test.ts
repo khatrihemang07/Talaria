@@ -146,7 +146,9 @@ describe('Back', () => {
   it.each([390, 1440])('returns to the row and the height on Analysis at %i', async (width) => {
     const app = await open('Analysis', width < 500 ? { device: android } : {}, width);
     const header = watched();
-    const row = () => within(region('Categories')).getByRole('button', { name: /^Groceries/ });
+    const cats = () => within(region('Categories'));
+    await app.user.click(await waitFor(() => cats().getByRole('button', { name: /^Groceries, / })));
+    const row = () => cats().getByRole('button', { name: /All Groceries payments/ });
     await waitFor(() => expect(row()).toBeTruthy());
     page().scrollTop = 900;
     row().focus();

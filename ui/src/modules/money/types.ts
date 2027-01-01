@@ -149,6 +149,7 @@ export type MoneyCategory = {
 	colour: MoneyColour,
 	icon: MoneyIcon,
 	counts: boolean,
+	parent: string | null,
 };
 
 export type MoneyCategoryInput = {
@@ -158,6 +159,7 @@ export type MoneyCategoryInput = {
 	colour: MoneyColour,
 	icon: MoneyIcon,
 	counts: boolean,
+	parent?: string | null,
 };
 
 export type MoneyCategoryRemoveInput = {
@@ -190,7 +192,7 @@ export type MoneyChoice = {
 	kind: MoneyAccountKind,
 };
 
-export type MoneyColour = "blue" | "orange" | "violet" | "green" | "pink" | "gold" | "teal" | "red" | "indigo" | "grey";
+export type MoneyColour = "blue" | "orange" | "violet" | "green" | "pink" | "gold" | "teal" | "red" | "indigo" | "grey" | "cyan" | "brown" | "lime" | "slate";
 
 export type MoneyColumn = {
 	month: string,
@@ -200,10 +202,12 @@ export type MoneyColumn = {
 
 export type MoneyCompared = {
 	category: string,
+	subcategories: MoneyCompared[],
 	amount: number,
 	payments: number,
 	change: number | null,
 	months: number[],
+	payees: MoneyPaid[],
 };
 
 export type MoneyCourse = {
@@ -290,7 +294,7 @@ export type MoneyHoldings = {
 	categories: MoneyCategoryUse[],
 };
 
-export type MoneyIcon = "house" | "heart" | "people" | "basket" | "bag" | "fork" | "train" | "bank" | "rising" | "dots" | "question" | "pill" | "book" | "ticket" | "gift" | "phone" | "paw" | "tools";
+export type MoneyIcon = "house" | "heart" | "people" | "basket" | "bag" | "fork" | "train" | "bank" | "rising" | "dots" | "question" | "pill" | "book" | "ticket" | "gift" | "phone" | "paw" | "tools" | "plane" | "shield";
 
 export type MoneyIdInput = {
 	id: string,
@@ -435,6 +439,7 @@ export type MoneyOverview = {
 	accounts: MoneyAccountName[],
 	groups: MoneyGroupName[],
 	who: MoneyWhoStrip,
+	used: MoneyUsed,
 };
 
 export type MoneyPace = {
@@ -457,6 +462,7 @@ export type MoneyPaidFor = {
 	category: string | null,
 	amount: number,
 	payments: number,
+	subcategories: MoneyPaidFor[],
 };
 
 export type MoneyPart = {
@@ -653,6 +659,12 @@ export type MoneyTransaction = {
 	payee: MoneyPayee | null,
 };
 
+export type MoneyUsed = {
+	all: string[],
+	people: string[],
+	shops: string[],
+};
+
 export type MoneyWay = "out" | "in" | "refund" | "transfer" | "loan";
 
 export type MoneyWho = {
@@ -721,4 +733,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "a2b40a9cdf6e";
+export const CONTRACT = "50c49eb88fbf";

@@ -102,6 +102,10 @@ pub(crate) enum MoneyColour {
     Red,
     Indigo,
     Grey,
+    Cyan,
+    Brown,
+    Lime,
+    Slate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -125,10 +129,12 @@ pub(crate) enum MoneyIcon {
     Phone,
     Paw,
     Tools,
+    Plane,
+    Shield,
 }
 
-/// A category as rows and charts show it. `unsorted` is the id of Not sorted, which is always
-/// last, always counts as spent and cannot be changed or chosen.
+/// A category or subcategory as rows and charts show it. `unsorted` is the id of Not sorted,
+/// which is always last, always counts as spent and cannot be changed or chosen.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyCategory {
@@ -136,8 +142,11 @@ pub(crate) struct MoneyCategory {
     pub name: String,
     pub colour: MoneyColour,
     pub icon: MoneyIcon,
-    /// Counts as spent, as every category does unless the user says otherwise.
+    /// Counts as spent, as every category does unless the user says otherwise. On a subcategory,
+    /// what its category says.
     pub counts: bool,
+    /// The category it is a subcategory of. None on a top one: there are two levels.
+    pub parent: Option<String>,
 }
 
 /// The face of a payee: initials for a person, an icon for anything else.
@@ -277,6 +286,16 @@ pub(crate) struct MoneyOverview {
     /// Accounts of one bank and kind, where there are two or more.
     pub groups: Vec<MoneyGroupName>,
     pub who: MoneyWhoStrip,
+    pub used: MoneyUsed,
+}
+
+/// The categories with the most payments, of people and shops that are placed, most first.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyUsed {
+    pub all: Vec<String>,
+    pub people: Vec<String>,
+    pub shops: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
@@ -589,7 +608,7 @@ pub(crate) enum MoneyDot {
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyWho {
-    /// Largest first, at most ten.
+    /// Every payee nobody placed, of all time, the most paid out first.
     pub names: Vec<MoneyWhoName>,
 }
 
@@ -952,14 +971,19 @@ pub(crate) struct MoneyCategoryInput {
     pub name: String,
     pub colour: MoneyColour,
     pub icon: MoneyIcon,
+    /// Of a top category only: a subcategory goes by its category.
     pub counts: bool,
+    /// Makes it a subcategory of this one; without it, a top category.
+    #[specta(optional)]
+    pub parent: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MoneyCategoryRemoveInput {
     pub id: String,
-    /// Where its payees go. `unsorted` is allowed here.
+    /// Where its payees and payments go, and those of its subcategories, which go with it.
+    /// `unsorted` is allowed here.
     pub to: String,
 }
 
@@ -1280,7 +1304,11 @@ pub(crate) struct MoneyPoint {
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyCompared {
+    /// A top category in `categories` and `uncounted`, whose figures hold its subcategories'.
     pub category: String,
+    /// The same of each subcategory with something to show, largest first. What the category
+    /// has beyond these was placed on it with no subcategory. Empty on a subcategory.
+    pub subcategories: Vec<MoneyCompared>,
     #[specta(type = Number)]
     pub amount: i64,
     pub payments: u32,
@@ -1291,6 +1319,8 @@ pub(crate) struct MoneyCompared {
     /// Its amount in each month of the analysis's `trend`, in the same order.
     #[specta(type = Vec<Number>)]
     pub months: Vec<i64>,
+    /// Who got the most of what is filed on it itself, its subcategories apart: three at most.
+    pub payees: Vec<MoneyPaid>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -1390,11 +1420,13 @@ pub(crate) struct MoneyAverage {
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyPaidFor {
-    /// None for all the rest together.
+    /// A top category. None for all the rest together.
     pub category: Option<String>,
     #[specta(type = Number)]
     pub amount: i64,
     pub payments: u32,
+    /// Of its subcategories, largest first. Empty on a subcategory and on the rest.
+    pub subcategories: Vec<MoneyPaidFor>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]

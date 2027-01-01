@@ -38,7 +38,7 @@
       {
         kind: 'menu',
         label: `All payments to ${payee.face.name}`,
-        width: 376,
+        width: 484,
         component: Picker,
         props: {
           title: `All payments to ${payee.face.name}`,

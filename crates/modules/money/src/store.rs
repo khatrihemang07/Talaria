@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, params};
 use talaria_core::AppError;
 
+use crate::categories;
 use crate::ids::Key;
 use crate::model::{
     Account, Category, Choice, Looked, Pending, Record, Sender, Statement, Transaction, Upload,
@@ -49,10 +50,21 @@ impl Data {
         self.choices.get(&key.to_string()).map(String::as_str)
     }
 
-    /// The user's categories in their order.
+    /// The category a category is a subcategory of, where that one is here.
+    pub fn parent_of(&self, category: &Category) -> Option<&Category> {
+        self.categories.get(category.parent.as_deref()?)
+    }
+
+    /// The user's categories in their order, each followed by its subcategories.
     pub fn ordered_categories(&self) -> Vec<&Category> {
         let mut all: Vec<_> = self.categories.values().collect();
-        all.sort_by(|a, b| (a.order, &a.id).cmp(&(b.order, &b.id)));
+        let place = |c: &Category| {
+            let top = self.parent_of(c);
+            let under = top.is_some();
+            let top = top.map_or((c.order, c.id.clone()), |t| (t.order, t.id.clone()));
+            (top, under, c.order, c.id.clone())
+        };
+        all.sort_by_cached_key(|c| place(c));
         all
     }
 
@@ -221,7 +233,88 @@ impl Store {
             changed: true,
         };
         store.atomic(Self::count_loans_and_investments)?;
+        store.atomic(Self::add_subcategories)?;
         Ok((store, aside))
+    }
+
+    /// There were ten categories, of one level. A database from then gets the list of two,
+    /// once: what the user chose follows, through where a removed category's payees went.
+    fn add_subcategories(&mut self) -> Result<(), AppError> {
+        const DONE: &str = "subcategories";
+        if self.meta(DONE)?.is_some() {
+            return Ok(());
+        }
+        // A database not yet begun gets the list as it is.
+        if self.begun()? {
+            let moved_to = |id: &str| self.data.choice(Key::Moved(id)).map(str::to_owned);
+            let new = categories::rearranged(self.data.categories.values(), moved_to);
+            let old: Vec<String> = self.data.categories.keys().cloned().collect();
+            for id in old {
+                if !new.categories.contains_key(&id) {
+                    self.set_category(&id, None)?;
+                }
+            }
+            for (id, category) in &new.categories {
+                self.set_category(id, Some(category.clone()))?;
+            }
+            for (from, to) in &new.moved {
+                self.set_choice(&Key::Moved(from).to_string(), Some(to))?;
+            }
+            self.carry_undo(&new.renamed)?;
+        }
+        self.set_meta(DONE, "1")
+    }
+
+    /// The same in what undo would put back, so that a change made before can still be taken
+    /// back, by the id the category goes by now.
+    fn carry_undo(&mut self, renamed: &BTreeMap<String, String>) -> Result<(), AppError> {
+        for (old, new) in renamed {
+            if let Some(last) = self.meta(&format!("last:category:{old}"))? {
+                self.set_meta(&format!("last:category:{new}"), &last)?;
+            }
+        }
+        // Where each stands now, which may be under a category of the user's own.
+        let parents: BTreeMap<String, Option<String>> = self
+            .data
+            .categories
+            .values()
+            .map(|c| (c.id.clone(), c.parent.clone()))
+            .collect();
+        self.rewrite_undo(|thing| {
+            if let Thing::Category { id, before } = thing {
+                if let Some(category) = before {
+                    *category = categories::carried(category, renamed);
+                    if let Some(parent) = parents.get(&category.id) {
+                        category.parent.clone_from(parent);
+                    }
+                }
+                if let Some(new) = renamed.get(id) {
+                    id.clone_from(new);
+                }
+            }
+        })
+    }
+
+    fn rewrite_undo(&mut self, mut each: impl FnMut(&mut Thing)) -> Result<(), AppError> {
+        let kept: Vec<(i64, String)> = self
+            .db
+            .prepare("SELECT n, data FROM undo")
+            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(failed)?;
+        for (n, data) in kept {
+            let mut step: Step = serde_json::from_str(&data).map_err(failed)?;
+            let Step::Things(things) = &mut step else {
+                continue;
+            };
+            for (thing, _) in things {
+                each(thing);
+            }
+            let data = serde_json::to_string(&step).map_err(failed)?;
+            self.db
+                .execute("UPDATE undo SET data = ?2 WHERE n = ?1", params![n, data])
+                .map_err(failed)?;
+        }
+        Ok(())
     }
 
     /// Loans and investments did not count as spent at first. A database from then is turned
@@ -244,32 +337,16 @@ impl Store {
     /// The same in what undo would put back, so that taking an older change back leaves them
     /// counted.
     fn count_in_undo(&mut self) -> Result<(), AppError> {
-        let kept: Vec<(i64, String)> = self
-            .db
-            .prepare("SELECT n, data FROM undo")
-            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
-            .map_err(failed)?;
-        for (n, data) in kept {
-            let mut step: Step = serde_json::from_str(&data).map_err(failed)?;
-            let Step::Things(things) = &mut step else {
-                continue;
-            };
-            for (thing, _) in things {
-                if let Thing::Category {
-                    before: Some(category),
-                    ..
-                } = thing
-                    && ["loans", "investments"].contains(&category.id.as_str())
-                {
-                    category.counts = true;
-                }
+        self.rewrite_undo(|thing| {
+            if let Thing::Category {
+                before: Some(category),
+                ..
+            } = thing
+                && ["loans", "investments"].contains(&category.id.as_str())
+            {
+                category.counts = true;
             }
-            let data = serde_json::to_string(&step).map_err(failed)?;
-            self.db
-                .execute("UPDATE undo SET data = ?2 WHERE n = ?1", params![n, data])
-                .map_err(failed)?;
-        }
-        Ok(())
+        })
     }
 
     /// All of `work` is kept, or none of it, also where it panics.

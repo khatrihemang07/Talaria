@@ -1,6 +1,6 @@
 <!--
   What is spent and had: a period, its four figures, one chart, the categories, who was paid the
-  most and the largest payments. Then what goes out every month, and the names to place.
+  most and the largest payments. Then what goes out every month, and the line that sorts payees.
 -->
 <script lang="ts">
   import { tick, untrack } from 'svelte';
@@ -10,17 +10,9 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
   import type { MoneyData } from './adapter';
-  import { categoryChange, changeSaid, KINDS, partSaid, movedSince, periodSaid, spanSaid } from './analysis-words';
+  import { changeSaid, KINDS, partSaid, movedSince, periodSaid, spanSaid } from './analysis-words';
   import Chart from './Chart.svelte';
-  import {
-    balanceDrawn,
-    flowDrawn,
-    paceDrawn,
-    plotHeight,
-    runs,
-    type Size,
-    sparkSpots,
-  } from './chart-line';
+  import { balanceDrawn, flowDrawn, paceDrawn, plotHeight, type Size } from './chart-line';
   import Choices from './Choices.svelte';
   import Face from './Face.svelte';
   import AfterCards from './AfterCards.svelte';
@@ -55,11 +47,8 @@
   import Tile from './Tile.svelte';
   import { byFinger } from './touch';
   import type { MoneyCompared, MoneyPaid, MoneyPeriodKind, MoneyRow, MoneySpan } from './types';
-  import Who from './Who.svelte';
+  import Sort from './Sort.svelte';
   import { analysisInput, monthEnd, type View } from './view';
-
-  /** The size of a category's small line. */
-  const SPARK = { width: 96, height: 28 };
 
   let { host, view, wide }: { host: ScreenHost; view: View; wide: boolean } = $props();
   const app = useApp();
@@ -315,37 +304,32 @@
   });
 
   /* ---------- categories and payees ---------- */
-  /**
-   * The months of a category's small line, which for one month reach back before it: those there
-   * is anything to draw of, and whether each is all in.
-   */
-  const drawn = $derived(
-    (shown?.trend ?? []).flatMap((month, i) => {
-      const of = months.find((m) => m.month === month);
-      if (of?.state === 'none' || month > today.slice(0, 7)) return [];
-      return [{ i, month, part: !!of && (!!of.part || of.state === 'partly') }];
-    }),
+  /** The category opened in place, which stays while the user is elsewhere. */
+  const OPENED = 'money:opened';
+  const openedId = $derived(host.draft(OPENED));
+  const toggle = (id: string) => host.setDraft(OPENED, openedId === id ? undefined : id);
+  /** One with nothing now is not drawn. Not sorted stands last, whatever it comes to. */
+  const drawnOf = (all: MoneyCompared[]) =>
+    [...all]
+      .filter((c) => c.amount !== 0 || c.payments > 0)
+      .sort((a, b) => Number(a.category === 'unsorted') - Number(b.category === 'unsorted'));
+  const counted = $derived(drawnOf(shown?.categories ?? []));
+  const uncounted = $derived(drawnOf(shown?.uncounted ?? []));
+  const largestOf = $derived(Math.max(1, ...[...counted, ...uncounted].map((c) => c.amount)));
+  /** A bar's width. The smallest that is something still shows. */
+  const share = (amount: number, of: number) =>
+    `${amount <= 0 ? 0 : Math.max(2, Math.min(100, (amount / (of || 1)) * 100))}%`;
+  const nameOf = (id: string) => lookOf(categories, id).name;
+  const openName = $derived(
+    [...counted, ...uncounted].some((c) => c.category === openedId) ? nameOf(openedId!) : '',
   );
-  const valuesOf = (c: MoneyCompared) => drawn.map((d) => c.months[d.i] ?? 0);
-  /** One month makes no line. */
-  const spark = (c: MoneyCompared) => {
-    if (drawn.length < 2) return [];
-    return sparkSpots(valuesOf(c), drawn.map((d) => d.part), SPARK.width, SPARK.height);
-  };
-  const compared = $derived(!!shown?.categories.some((c) => c.change !== null));
-  const changed = (c: MoneyCompared) =>
-    c.change === null ? '' : categoryChange(c.change, !!shown?.pace);
-  function categorySaid(c: MoneyCompared, counted: boolean) {
-    const values = valuesOf(c);
-    // Ten years of months are too many to say in a name.
-    const each =
-      drawn.length > 1 && drawn.length <= 13
-        ? ` ${drawn.map((d, n) => `${monthName(d.month)} ${rupees(values[n]!)}`).join(', ')}.`
-        : '';
-    const change = c.change === null ? '' : `, ${changed(c)}`;
-    const not = counted ? '' : ', not counted as spent';
-    return `${lookOf(categories, c.category).name}, ${rupees(c.amount)}${not}${change}, ${plural(c.payments, 'payment')}.${each} Show payments`;
+  function categorySaid(c: MoneyCompared, isCounted: boolean) {
+    const not = isCounted ? '' : ', not counted as spent';
+    return `${nameOf(c.category)}, ${rupees(c.amount)}${not}, ${plural(c.payments, 'payment')}`;
   }
+  /** What a category has that none of its subcategories shows. */
+  const ownOf = (c: MoneyCompared) =>
+    c.amount - c.subcategories.reduce((n, s) => n + s.amount, 0);
 
   /* ---------- opening, and coming back ---------- */
   function list(pressed: string, what: Partial<View>) {
@@ -354,8 +338,8 @@
     showList(host, { tfrom: from, tto: to, ...what });
   }
   const category = (id: string, pressed = `cat-${id}`) => list(pressed, { category: id });
-  const payee = (p: MoneyPaid) =>
-    list(`payee-${p.face.id}`, { payee: p.face.id!, payeeName: p.face.name });
+  const payee = (p: MoneyPaid, pressed = `payee-${p.face.id}`) =>
+    list(pressed, { payee: p.face.id!, payeeName: p.face.name });
   /** The list is at that payment, which is open. */
   function largest(row: MoneyRow) {
     host.setDraft(SELECTED, row.id);
@@ -398,7 +382,7 @@
     openDay(host, day);
     focusPlace();
   }
-  const who = () => host.panel({ kind: 'modal', label: 'Who is this?', component: Who });
+  const sort = () => host.panel({ kind: 'modal', label: 'Sort payees', component: Sort });
 
   let root = $state<HTMLElement>();
   let heading = $state<HTMLElement>();
@@ -418,20 +402,54 @@
   });
 </script>
 
-{#snippet crow(c: MoneyCompared, counted: boolean)}
-  {@const look = lookOf(categories, c.category)}
-  {@const spots = spark(c)}
-  <button type="button" class="tx-crow" style:--c={look.colour} aria-label={categorySaid(c, counted)} data-at="cat-{c.category}" onclick={() => category(c.category)}>
-    <Tile {categories} id={c.category} />
-    <b class="cn">{look.name}</b>
-    <svg class="spark" viewBox="0 0 {SPARK.width} {SPARK.height}" preserveAspectRatio="none" aria-hidden="true">
-      {#each runs(spots) as r, i (i)}<path class:dash={r.dash} d={r.d} />{/each}
-      <!-- A line of no length with a round end, which stays a circle however the box is drawn. -->
-      {#if spots.length}<path class="end" d="M{spots.at(-1)!.x} {spots.at(-1)!.y}h0" />{/if}
-    </svg>
-    <span class="ca">{rupees(c.amount)}</span>
-    {#if c.change !== null}<span class="cd">{changed(c)}</span>{/if}
+{#snippet paidLine(p: MoneyPaid)}
+  <button type="button" class="tx-pline" aria-label="{p.face.name}, {rupees(p.amount)}, {plural(p.payments, 'payment')}. Show payments" data-at="in-{p.face.id}" onclick={() => payee(p, `in-${p.face.id}`)}>
+    <Face face={p.face} {categories} category={p.category} size="s" />
+    <span class="who"><b>{p.face.name}</b><small>{plural(p.payments, 'payment')}</small></span>
+    <span class="tx-amt">{rupees(p.amount)}</span>
   </button>
+{/snippet}
+
+<!-- A subcategory's line, or the category's own, which opens its payments. -->
+{#snippet subLine(id: string, name: string, amount: number, of: number)}
+  <button type="button" class="tx-shd" aria-label="{name}, {rupees(amount)}. Show payments" data-at="cat-{id}" onclick={() => category(id)}>
+    <b>{name}</b>
+    <i class="tx-cbar" aria-hidden="true"><i style:width={share(amount, of)}></i></i>
+    <span class="tx-amt">{rupees(amount)}</span>
+    <Icon name="chevron" />
+  </button>
+{/snippet}
+
+{#snippet crow(c: MoneyCompared, isCounted: boolean)}
+  {@const look = lookOf(categories, c.category)}
+  {@const open = openedId === c.category}
+  <button type="button" class="tx-crow" class:tx-unfolded={open} style:--c={look.colour} aria-label={categorySaid(c, isCounted)} aria-expanded={open} data-at="open-{c.category}" onclick={() => toggle(c.category)}>
+    <Tile {categories} id={c.category} />
+    <b class="tx-cn">{look.name}</b>
+    <i class="tx-cbar" aria-hidden="true"><i style:width={share(c.amount, largestOf)}></i></i>
+    <span class="tx-ca">{rupees(c.amount)}</span>
+    <Icon name={open ? 'down' : 'chevron'} />
+  </button>
+  {#if open}
+    {@const subs = c.subcategories.filter((s) => s.amount !== 0 || s.payments > 0)}
+    <div class="tx-opened" role="group" aria-label="In {look.name}" style:--c={look.colour}>
+      {#each subs as s (s.category)}
+        <section>
+          {@render subLine(s.category, nameOf(s.category), s.amount, c.amount)}
+          {#each s.payees as p (p.face.id)}{@render paidLine(p)}{/each}
+        </section>
+      {/each}
+      {#if c.payees.length}
+        <section>
+          {#if subs.length}<p class="tx-shd tx-own"><b>No subcategory</b><i class="tx-cbar" aria-hidden="true"><i style:width={share(ownOf(c), c.amount)}></i></i><span class="tx-amt">{rupees(ownOf(c))}</span></p>{/if}
+          {#each c.payees as p (p.face.id)}{@render paidLine(p)}{/each}
+        </section>
+      {/if}
+      <button type="button" class="tx-all" data-at="cat-{c.category}" onclick={() => category(c.category)}>
+        <span>All {look.name} payments</span><Icon name="chevron" />
+      </button>
+    </div>
+  {/if}
 {/snippet}
 
 <div class="tx-analysis" bind:this={root}>
@@ -545,23 +563,23 @@
       </section>
 
       <div class="tx-pair">
-        <section class="tx-cats-over" class:alone={!compared} aria-label="Categories">
+        <section class="tx-cats-over" aria-label="Categories">
           <header>
             <h2>Categories</h2>
-            {#if compared}<span class="sub">{shown.pace ? 'Against a usual month' : 'Change from before'}</span>{/if}
+            {#if counted.length || uncounted.length}<span class="sub">{openName ? `Press ${openName} again to close it` : 'Press one to see what is in it'}</span>{/if}
           </header>
           <div class="rows">
-            {#each shown.categories as c (c.category)}{@render crow(c, true)}{/each}
+            {#each counted as c (c.category)}{@render crow(c, true)}{/each}
           </div>
-          {#if shown.categories.length}
+          {#if counted.length}
             <div class="total"><span>Spent</span><b>{rupees(shown.total.spent)}</b></div>
           {:else}
             <p class="sub">Nothing was spent.</p>
           {/if}
-          {#if shown.uncounted.length}
+          {#if uncounted.length}
             <h3>Not counted as spent</h3>
             <div class="rows">
-              {#each shown.uncounted as c (c.category)}{@render crow(c, false)}{/each}
+              {#each uncounted as c (c.category)}{@render crow(c, false)}{/each}
             </div>
           {/if}
         </section>
@@ -603,12 +621,9 @@
 
   {#if data.overview?.who.count}
     {@const strip = data.overview.who}
-    <div class="tx-strip surface">
-      <span class="faces" aria-hidden="true">
-        {#each strip.faces as face (face.id)}<Face {face} {categories} size="s" />{/each}
-      </span>
-      <span class="grow"><b>{plural(strip.count, 'name')} to place</b>, {rupees(strip.total)}</span>
-      <button type="button" class="btn" aria-haspopup="dialog" onclick={who}>Who is this?</button>
-    </div>
+    <button type="button" class="tx-strip tx-sortline surface" aria-haspopup="dialog" onclick={sort}>
+      <span class="grow"><b>Sort {plural(strip.count, 'payee')}</b><small>{rupees(strip.total)} not sorted</small></span>
+      <Icon name="chevron" />
+    </button>
   {/if}
 </div>

@@ -142,7 +142,11 @@ fn measure() {
     let row = w.rows()[0]["id"].clone();
     let changes = (0..11)
         .map(|n| {
-            let category = if n % 2 == 0 { "groceries" } else { "shopping" };
+            let category = if n % 2 == 0 {
+                "food.groceries"
+            } else {
+                "shopping"
+            };
             timed(|| {
                 w.act(
                     "categorise",

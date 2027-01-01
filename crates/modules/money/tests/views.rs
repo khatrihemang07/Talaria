@@ -480,7 +480,7 @@ fn small_payments_are_marked() {
     assert_eq!(w.row("QUILL")["small"], false);
     w.act(
         "place",
-        json!({"id": w.row("ZORBA")["face"]["id"], "category": "eating_out"}),
+        json!({"id": w.row("ZORBA")["face"]["id"], "category": "food.eating_out"}),
     );
     assert_eq!(w.row("ZORBA")["small"], false);
 }
@@ -523,7 +523,7 @@ fn who_is_this_asks_about_the_largest_unplaced_names() {
     assert_eq!(w.overview()["who"]["count"], 3);
     w.act(
         "place",
-        json!({"id": names[0]["face"]["id"], "category": "friends"}),
+        json!({"id": names[0]["face"]["id"], "category": "people.friends"}),
     );
     assert_eq!(
         w.query("who", Value::Null)["names"]
@@ -633,20 +633,25 @@ fn the_categories_are_marked_as_designed_and_in_order() {
         .as_array()
         .unwrap()
         .iter()
+        .filter(|c| c["parent"].is_null())
         .map(|c| format!("{} {} {}", c["id"], c["colour"], c["icon"]).replace('"', ""))
         .collect();
     assert_eq!(
         said,
         [
-            "family orange heart",
+            "food green fork",
             "home blue house",
-            "groceries green basket",
-            "eating_out gold fork",
-            "travel teal train",
+            "bills lime phone",
+            "transport teal train",
+            "trips brown plane",
             "shopping pink bag",
-            "friends violet people",
+            "health cyan pill",
+            "leisure gold ticket",
+            "insurance slate shield",
             "loans red bank",
             "investments indigo rising",
+            "family orange heart",
+            "people violet people",
             "other grey dots",
             "unsorted grey question",
         ]

@@ -252,9 +252,22 @@ pub(crate) fn category_save(run: &Run, input: MoneyCategoryInput) -> Result<Chan
             || id.len() > 40
             || !id
                 .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
         {
             return Err(AppError::validation("That category cannot be changed."));
+        }
+        if let Some(parent) = input.parent.as_deref() {
+            let above = book
+                .category(parent)
+                .filter(|c| c.id != UNSORTED)
+                .ok_or_else(|| AppError::validation("That category is not here any more."))?;
+            let has_subs = book
+                .categories
+                .iter()
+                .any(|c| c.parent.as_deref() == Some(id));
+            if parent == id || above.parent.is_some() || has_subs {
+                return Err(AppError::validation("Categories have two levels only."));
+            }
         }
         let old = changes.store.data.categories.get(id).cloned();
         if input.new == old.is_some() {
@@ -275,6 +288,17 @@ pub(crate) fn category_save(run: &Run, input: MoneyCategoryInput) -> Result<Chan
         if input.new && changes.store.data.choice(Key::Moved(id)).is_some() {
             return Err(AppError::validation("That category cannot be added again."));
         }
+        // What was of its colour stays of its colour.
+        let recoloured: Vec<Category> = old
+            .as_ref()
+            .filter(|old| old.colour != input.colour)
+            .map(|old| {
+                let all = changes.store.data.categories.values();
+                all.filter(|c| c.parent.as_deref() == Some(id) && c.colour == old.colour)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
         let order = old.map_or_else(
             || {
                 let all = changes.store.data.categories.values();
@@ -282,6 +306,10 @@ pub(crate) fn category_save(run: &Run, input: MoneyCategoryInput) -> Result<Chan
             },
             |c| c.order,
         );
+        for mut sub in recoloured {
+            sub.colour = input.colour;
+            changes.category(&sub.id.clone(), Some(sub))?;
+        }
         changes.category(
             id,
             Some(Category {
@@ -291,6 +319,7 @@ pub(crate) fn category_save(run: &Run, input: MoneyCategoryInput) -> Result<Chan
                 icon: input.icon,
                 counts: input.counts,
                 order,
+                parent: input.parent.clone(),
             }),
         )?;
         let title = if input.new {
@@ -308,11 +337,18 @@ pub(crate) fn category_remove(
 ) -> Result<Change, AppError> {
     change(run, |book, changes| {
         let name = chosen(book, &input.id)?.to_string();
-        if input.to == input.id || book.category(&input.to).is_none() {
+        if book.category(&input.to).is_none() || book.is_in(&input.to, &input.id) {
             return Err(AppError::validation("Say where its payments go."));
         }
-        changes.category(&input.id, None)?;
-        changes.choice(Key::Moved(&input.id), Some(&input.to))?;
+        // Its subcategories first, so that undo brings it back before them.
+        let subs = book
+            .categories
+            .iter()
+            .filter(|c| c.parent.as_deref() == Some(input.id.as_str()));
+        for id in subs.map(|c| c.id.as_str()).chain([input.id.as_str()]) {
+            changes.category(id, None)?;
+            changes.choice(Key::Moved(id), Some(&input.to))?;
+        }
         Ok(said("Category removed.", "Category removed", name, None))
     })
 }

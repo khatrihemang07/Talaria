@@ -23,26 +23,16 @@ use crate::types::{
     MoneyWhoPayment,
 };
 
-/// ₹1,000: what a name must have been paid to be worth asking about.
-const WORTH_ASKING: i64 = 100_000;
-
 fn count_of(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// People and shops nobody placed, largest first.
+/// People and shops nobody placed, of all time, the most paid out first.
 pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
-    let mut months = book.open_months();
-    if months.is_empty() {
-        months = book.months.keys().copied().collect();
-    }
-    months.drain(..months.len().saturating_sub(6));
-    let months: HashSet<i32> = months.into_iter().collect();
     let mut by_payee: HashMap<&str, Vec<_>> = HashMap::new();
     for item in &book.items {
         if let Some(key) = &item.line.payee
             && (item.line.way == Way::Out || item.line.moved.is_some())
-            && months.contains(&item.month)
             && book
                 .payees
                 .get(key)
@@ -57,7 +47,7 @@ pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
             // A purchase moved to instalments is not paid beside them.
             let total = sum(items.iter().map(|i| i.net()));
             items.retain(|i| i.line.way == Way::Out);
-            (total >= WORTH_ASKING).then(|| MoneyWhoName {
+            (total > 0).then(|| MoneyWhoName {
                 face: book.payee_face(key),
                 total,
                 payments: count_of(items.len()),
@@ -76,7 +66,6 @@ pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
         })
         .collect();
     names.sort_by(|a, b| (b.total, &a.face.name).cmp(&(a.total, &b.face.name)));
-    names.truncate(10);
     names
 }
 
@@ -147,9 +136,9 @@ pub(crate) fn monthly(run: &Run) -> Result<MoneyMonthly, AppError> {
                     }
                 })
                 .collect();
-            let group = match payee.category.as_str() {
+            let group = match book.top_of(&payee.category) {
                 "loans" | "investments" => 0,
-                "home" => 1,
+                "home" | "bills" => 1,
                 _ if payee.kind == MoneyKind::Person => 2,
                 _ => 3,
             };
@@ -467,11 +456,17 @@ pub(crate) fn holdings(run: &Run) -> Result<MoneyHoldings, AppError> {
             .filter(|c| c.id != UNSORTED)
             .map(|c| MoneyCategoryUse {
                 category: c.clone(),
-                payees: count_of(book.payees.values().filter(|p| p.category == c.id).count()),
+                payees: count_of(
+                    book.payees
+                        .values()
+                        .filter(|p| book.is_in(&p.category, &c.id))
+                        .count(),
+                ),
                 transactions: count_of(
                     book.items
                         .iter()
-                        .filter(|i| i.line.category.as_deref() == Some(c.id.as_str()))
+                        .filter_map(|i| i.line.category.as_deref())
+                        .filter(|category| book.is_in(category, &c.id))
                         .count(),
                 ),
             })

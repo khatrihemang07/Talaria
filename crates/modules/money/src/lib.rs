@@ -11,6 +11,7 @@ use talaria_core::{
 
 mod actions;
 mod book;
+mod categories;
 mod contracts;
 mod count;
 mod derive;

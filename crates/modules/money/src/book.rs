@@ -227,6 +227,13 @@ fn choices(data: &Data) -> Choices {
         ..Choices::default()
     };
     choices.categories.insert(UNSORTED.into());
+    for category in data.categories.values() {
+        if let Some(parent) = data.parent_of(category) {
+            choices
+                .parents
+                .insert(category.id.clone(), parent.id.clone());
+        }
+    }
     for (key, value) in &data.choices {
         let number = |n: u64| i64::try_from(n).ok();
         match Key::read(key) {
@@ -297,12 +304,16 @@ fn categories(data: &Data) -> Vec<MoneyCategory> {
     let mut all: Vec<MoneyCategory> = data
         .ordered_categories()
         .into_iter()
-        .map(|c| MoneyCategory {
-            id: c.id.clone(),
-            name: c.name.clone(),
-            colour: c.colour,
-            icon: c.icon,
-            counts: c.counts,
+        .map(|c| {
+            let parent = data.parent_of(c);
+            MoneyCategory {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                colour: c.colour,
+                icon: c.icon,
+                counts: parent.map_or(c.counts, |p| p.counts),
+                parent: parent.map(|p| p.id.clone()),
+            }
         })
         .collect();
     all.push(MoneyCategory {
@@ -311,6 +322,7 @@ fn categories(data: &Data) -> Vec<MoneyCategory> {
         colour: MoneyColour::Grey,
         icon: MoneyIcon::Question,
         counts: true,
+        parent: None,
     });
     all
 }
@@ -488,12 +500,33 @@ impl Book {
         })
     }
 
+    /// The top category of `id`: itself, unless it is a subcategory.
+    pub fn top_of<'a>(&'a self, id: &'a str) -> &'a str {
+        self.category(id)
+            .and_then(|c| c.parent.as_deref())
+            .unwrap_or(id)
+    }
+
+    /// Whether what is placed on `id` is in `category`: its own, or a subcategory's.
+    pub fn is_in(&self, id: &str, category: &str) -> bool {
+        id == category || self.top_of(id) == category
+    }
+
+    /// Net amount and number of payments in `category` among `sums`, subcategories included.
+    pub fn sum_of<'s>(
+        &self,
+        sums: impl IntoIterator<Item = (&'s str, (i64, u32))>,
+        category: &str,
+    ) -> (i64, u32) {
+        sums.into_iter()
+            .filter(|(id, _)| self.is_in(id, category))
+            .fold((0, 0), |a, (_, s)| (a.0.saturating_add(s.0), a.1 + s.1))
+    }
+
     pub fn of_category(&self, month: i32, category: &str) -> (i64, u32) {
-        self.months
-            .get(&month)
-            .and_then(|s| s.categories.get(category))
-            .copied()
-            .unwrap_or_default()
+        let sums = self.months.get(&month).into_iter();
+        let all = sums.flat_map(|s| s.categories.iter().map(|(c, v)| (c.as_str(), *v)));
+        self.sum_of(all, category)
     }
 
     /// The first and last month with anything in them, held or covered.
