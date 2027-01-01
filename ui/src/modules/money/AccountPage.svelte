@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import { shrinkToFit } from '../../lib/design/fit';
+  import { byFinger } from './touch';
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
   import AccountBills from './AccountBills.svelte';
@@ -11,10 +12,11 @@
   import AccountSpending from './AccountSpending.svelte';
   import { ending, figure, gaps, holds, KIND_ICON, KIND_WORD, sharing, since } from './accounts-words';
   import type { MoneyData } from './adapter';
+  import { movedSince } from './analysis-words';
   import { balanceDrawn } from './chart-line';
   import Choices from './Choices.svelte';
   import { spanSaid } from './dates';
-  import { aboutRupees, dayLong, monthFull, rupees } from './format';
+  import { dayLong, monthFull, rupees } from './format';
   import { closePage, openDay, stepBack } from './go';
   import LineChart from './LineChart.svelte';
   import List from './List.svelte';
@@ -36,9 +38,7 @@
   const page = $derived(data.account && of === view.open && !(stale && host.off) ? data.account : null);
   const holding = $derived(page?.holding);
   const today = $derived(page?.today ?? host.now.date);
-  const touch = $derived(
-    app.device.platform === 'android' || !!window.matchMedia?.('(pointer: coarse)').matches,
-  );
+  const touch = $derived(byFinger(app.device.platform));
 
   const backTo = $derived(PLACES.find((p) => p.value === (view.via ?? 'accounts'))!.label);
   // Its statements may be removed while it is open.
@@ -118,10 +118,8 @@
       const top = known.reduce((a, b) => (b.amount! > a.amount! ? b : a));
       return `Highest ${rupees(top.amount!)} on ${dayLong(top.day, today)}`;
     }
-    const change = last.amount! - first.amount!;
-    const from = dayLong(first.day, today);
-    if (Math.abs(change) < 100_00) return `About the same as on ${from}`;
-    return `${aboutRupees(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than on ${from}`;
+    const moved = movedSince(last.amount! - first.amount!, dayLong(first.day, today));
+    return moved.charAt(0).toUpperCase() + moved.slice(1);
   });
   const chart = $derived.by(() => {
     const course = page?.course ?? [];

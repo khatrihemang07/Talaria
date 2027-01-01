@@ -39,6 +39,7 @@
   import Monthly from './Monthly.svelte';
   import Period from './Period.svelte';
   import Tile from './Tile.svelte';
+  import { byFinger } from './touch';
   import type { MoneyCompared, MoneyPaid, MoneyPeriodKind, MoneyRow, MoneySpan } from './types';
   import Who from './Who.svelte';
   import { analysisInput, monthEnd, type View } from './view';
@@ -57,10 +58,7 @@
   const shown = $derived(analysis && !(stale && host.off) ? analysis : null);
   const kind = $derived(view.period ?? 'this_month');
   const today = $derived(host.now.date);
-  /** A finger has no hover, so what opens is a button: by the pointer, never by the width. */
-  const touch = $derived(
-    app.device.platform === 'android' || !!window.matchMedia?.('(pointer: coarse)').matches,
-  );
+  const touch = $derived(byFinger(app.device.platform));
 
   /* ---------- the period ---------- */
   function choose(period: MoneyPeriodKind) {
@@ -132,9 +130,18 @@
   const net = $derived([...(shown?.net ?? [])].reverse().find((p) => p.amount !== null));
   /** A month still running ends ahead of today, which is then the day meant. */
   const netDay = $derived(net && net.day > today ? today : (net?.day ?? ''));
-  const netNote = $derived(
-    net ? `on ${dayLong(netDay, today)}${net.incomplete ? ', incomplete' : ''}` : '',
-  );
+  /** How far the bank statements behind it go, and whether any bank is not known at all. */
+  const netNote = $derived.by(() => {
+    if (!net || !shown) return '';
+    const at = shown.net.indexOf(net);
+    // A bank long silent has no amount by then, and is no part of it.
+    const banks = shown.accounts.filter((a) => a.kind === 'bank' && a.amounts[at] != null);
+    const upTo = banks.flatMap((a) => a.asOf ?? []).sort()[0];
+    // Behind is said by the day; incomplete with no bank behind means one is not there at all.
+    const unknown = net.incomplete && !upTo;
+    const day = upTo ? `from statements up to ${dayLong(upTo, today)}` : `on ${dayLong(netDay, today)}`;
+    return `${day}${unknown ? ', incomplete' : ''}`;
+  });
   function accountsThen() {
     host.setDraft(PRESSED, 'net');
     openDay(host, netDay);
@@ -219,7 +226,11 @@
     const from = dayLong(first.day, today);
     const moved = known.length < 2 ? '' : `, ${movedSince(change, from)}`;
     // An end not all known says so, and with it that the difference is no sure one.
-    const on = ` on ${dayLong(last.day, today)}${last.incomplete ? ', incomplete' : ''}`;
+    // The same amount of Net balance is said to be of the same day as its figure.
+    const on =
+      !account && net && last.amount === net.amount
+        ? ` ${netNote}`
+        : ` on ${dayLong(last.day, today)}${last.incomplete ? ', incomplete' : ''}`;
     const since = first.incomplete && !last.incomplete && known.length > 1 ? ', incomplete' : '';
     return { figure, rest: `${on}${moved}${since}.` };
   });
@@ -250,14 +261,22 @@
   });
 
   /* ---------- categories and payees ---------- */
-  /** The months there is anything to draw of. */
-  const drawn = $derived(months.flatMap((m, i) => (m.state === 'none' ? [] : [i])));
-  const valuesOf = (c: MoneyCompared) => drawn.map((i) => c.months[i] ?? 0);
+  /**
+   * The months of a category's small line, which for one month reach back before it: those there
+   * is anything to draw of, and whether each is all in.
+   */
+  const drawn = $derived(
+    (shown?.trend ?? []).flatMap((month, i) => {
+      const of = months.find((m) => m.month === month);
+      if (of?.state === 'none' || month > today.slice(0, 7)) return [];
+      return [{ i, month, part: !!of && (!!of.part || of.state === 'partly') }];
+    }),
+  );
+  const valuesOf = (c: MoneyCompared) => drawn.map((d) => c.months[d.i] ?? 0);
   /** One month makes no line. */
   const spark = (c: MoneyCompared) => {
     if (drawn.length < 2) return [];
-    const part = drawn.map((i) => !!months[i]!.part || months[i]!.state === 'partly');
-    return sparkSpots(valuesOf(c), part, SPARK.width, SPARK.height);
+    return sparkSpots(valuesOf(c), drawn.map((d) => d.part), SPARK.width, SPARK.height);
   };
   const compared = $derived(!!shown?.categories.some((c) => c.change !== null));
   const changed = (c: MoneyCompared) =>
@@ -267,7 +286,7 @@
     // Ten years of months are too many to say in a name.
     const each =
       drawn.length > 1 && drawn.length <= 13
-        ? ` ${drawn.map((i, n) => `${monthName(months[i]!.month!)} ${rupees(values[n]!)}`).join(', ')}.`
+        ? ` ${drawn.map((d, n) => `${monthName(d.month)} ${rupees(values[n]!)}`).join(', ')}.`
         : '';
     const change = c.change === null ? '' : `, ${changed(c)}`;
     const not = counted ? '' : ', not counted as spent';
@@ -410,7 +429,7 @@
             </dd>
           </div>
         </dl>
-        {#if shown.compared}<p class="sub cover">Before is {spanSaid(shown.compared)}.</p>{/if}
+        {#if shown.compared}<p class="sub cover">Changes are against {spanSaid(shown.compared)}.</p>{/if}
         {#if shown.cover}<p class="sub cover">{shown.cover}</p>{/if}
       </section>
 

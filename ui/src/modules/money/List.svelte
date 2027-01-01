@@ -4,6 +4,7 @@
   import { tick, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import Icon from '../../lib/design/Icon.svelte';
+  import { byFinger } from './touch';
   import type { ScreenHost } from '../../lib/modules/types';
   import { listKey, type MoneyData } from './adapter';
   import Detail from './Detail.svelte';
@@ -22,9 +23,7 @@
   let { host, view, wide }: { host: ScreenHost; view: View; wide: boolean } = $props();
   const app = useApp();
   /** A finger has no hover, so ticking is a mode there: by the pointer, never by the width. */
-  const touch = $derived(
-    app.device.platform === 'android' || !!window.matchMedia?.('(pointer: coarse)').matches,
-  );
+  const touch = $derived(byFinger(app.device.platform));
   let selecting = $state(false);
   const data = $derived(host.data<MoneyData>());
   const categories = $derived(data.overview?.categories ?? []);

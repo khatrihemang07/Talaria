@@ -839,7 +839,6 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           const a = state.accounts.find((x) => x.id === id)!;
           return { id, name: a.name, kind: a.kind };
         }),
-        endings: ids.map((id) => state.accounts.find((a) => a.id === id)!.ending),
         balance: balanceOf(account.id, amount, known),
         asOf: known < asked ? known : null,
       };
@@ -900,7 +899,6 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       name: a.name,
       kind: a.kind,
       ending: a.ending,
-      transactions: list.length,
       from: list.at(-1)?.date ?? null,
       to: list.length ? through(id) : null,
       gap: id === 'anorth' ? 'Nothing for March 2026' : null,
@@ -1077,10 +1075,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       if (last < 0) return [];
       const till = through(ids[0]!);
       const known = days[last]! < till ? days[last]! : till;
-      const endings = ids.map((i) => state.accounts.find((a) => a.id === i)!.ending);
       const asOf = known < days.at(-1)! ? known : null;
-      const old = apart(days.at(-1)!);
-      return [{ id, name, kind, endings, asOf, old, amounts }];
+      return [{ id, name, kind, asOf, amounts }];
     });
     return { net, accounts };
   }
@@ -1218,6 +1214,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const months = parts.map((x) => flow(x, x.month, stateIn(x)));
     const every = (of: MoneyMonthState) => months.every((m) => m.state === of);
     const mine = within(span);
+    // The months a category's line is drawn over: a single month has up to six before it.
+    const trend = single
+      ? slices({ from: `${shift(monthOf(span.from), -6)}-01`, to: span.to }).filter(
+          (x) => x.month >= FIRST,
+        )
+      : parts;
     const now = compared ? within({ from: span.from, to: upto }) : [];
     const before = compared ? within(compared) : null;
     const sides = compared
@@ -1237,7 +1239,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
               : before
                 ? categorySum(now, c.id) - categorySum(before, c.id)
                 : null,
-            months: parts.map((x) => categorySum(within(x), c.id)),
+            months: trend.map((x) => categorySum(within(x), c.id)),
           };
         })
         .filter((c) => c.amount !== 0 || c.payments > 0)
@@ -1266,6 +1268,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       ...everyCourse(span, all),
       categories: compare(true),
       uncounted: compare(false),
+      trend: trend.map((x) => x.month),
       payees: paidMost(mine, 10),
       largest: mine
         .filter((t) => t.way === 'out' && counts(categoryOf(t)))
@@ -1288,7 +1291,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const mine = within(span).filter((t) => ids.includes(t.account));
     const shown = slices(span).filter((x) => x.month >= FIRST && x.month <= NOW);
 
-    const months = shown.slice(-12).map((x) => {
+    const months = shown.slice(-13).map((x) => {
       const list = within(x).filter((t) => ids.includes(t.account));
       const own = list.filter((t) => t.way === 'transfer' || t.way === 'loan');
       const received = (t: Tx) => !!(t.paidBy || t.credit);
@@ -1395,7 +1398,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
               });
             })
             .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))
-            .slice(0, 12);
+            .slice(0, 36);
 
     return {
       holding: head,

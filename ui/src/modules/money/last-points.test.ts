@@ -39,10 +39,15 @@ const headline = () => text(document.querySelector('.tx-trend .said')!);
 afterEach(() => vi.restoreAllMocks());
 
 describe('the balance headline', () => {
-  it('says incomplete where its last point is', async () => {
+  it('says how far the bank statements go, as the figure above it does', async () => {
     const app = await open({ money: { late: true } });
     await balance(app);
-    expect(headline()).toMatch(/ on 26 December, incomplete, /);
+    // Northway Bank's statements stop on the 17th: behind, so nothing is missing from the amount.
+    expect(headline()).toMatch(/ from statements up to 17 December, /);
+    expect(headline()).not.toContain('incomplete');
+    const figure = screen.getByRole('button', { name: /^Net balance, ₹/ });
+    expect(text(figure)).toContain('from statements up to 17 December');
+    expect(text(figure)).not.toContain('incomplete');
   });
 
   it('says it where the first is, as the difference is then not to be trusted', async () => {

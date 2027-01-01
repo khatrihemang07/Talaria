@@ -105,19 +105,10 @@ body:not(.is-phone) .dialog.menu:has(.tx-ymd) {
   padding: 8px;
 }
 .tx-ymd .cols {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 16px;
-}
-.tx-ymd .cols > :nth-child(1) {
-  flex: 0 0 5.5em;
-}
-.tx-ymd .cols > :nth-child(2) {
-  flex: 1 1 12em;
-}
-.tx-ymd .cols > :nth-child(3) {
-  flex: 1 1 17em;
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 3fr) minmax(0, 5fr);
+  align-items: start;
+  gap: 12px;
 }
 .tx-ymd h3 {
   margin-bottom: 8px;
@@ -180,8 +171,8 @@ body:not(.is-phone) .dialog.menu:has(.tx-ymd) {
   min-height: 44px;
   margin-top: 10px;
 }
-body.is-phone .tx-ymd .cols > * {
-  flex: 1 1 100%;
+body.is-phone .tx-ymd .cols {
+  grid-template-columns: minmax(0, 1fr);
 }
 body.is-phone .tx-ymd .years {
   flex-direction: row;

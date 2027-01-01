@@ -72,6 +72,7 @@ export type MoneyAnalysis = {
 	accounts: MoneyCourse[],
 	categories: MoneyCompared[],
 	uncounted: MoneyCompared[],
+	trend: string[],
 	payees: MoneyPaid[],
 	largest: MoneyRow[],
 };
@@ -93,7 +94,6 @@ export type MoneyBack = "new" | "three" | "six" | "twelve" | "all";
 
 export type MoneyBalance = {
 	accounts: MoneyAccountName[],
-	endings: (string | null)[],
 	balance: MoneyDayBalance,
 	asOf: string | null,
 };
@@ -208,9 +208,7 @@ export type MoneyCourse = {
 	id: string,
 	name: string,
 	kind: MoneyAccountKind,
-	endings: (string | null)[],
 	asOf: string | null,
-	old: boolean,
 	amounts: (number | null)[],
 };
 
@@ -378,7 +376,6 @@ export type MoneyMember = {
 	name: string,
 	kind: MoneyAccountKind,
 	ending: string | null,
-	transactions: number,
 	from: string | null,
 	to: string | null,
 	gap: string | null,
@@ -712,4 +709,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "155d6a7f06ed";
+export const CONTRACT = "6d91549b4164";

@@ -2,6 +2,7 @@
 <script lang="ts">
   import { shrinkToFit } from '../../lib/design/fit';
   import Icon from '../../lib/design/Icon.svelte';
+  import { byFinger } from './touch';
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
   import AccountMembers from './AccountMembers.svelte';
@@ -27,9 +28,7 @@
   // While another day is read, the last stays; away from the Mac, it is not passed off as this.
   const shown = $derived(balances && !(stale && host.off) ? balances : null);
   const day = $derived(!stale ? balances!.day : wanted && wanted < today ? wanted : today);
-  const touch = $derived(
-    app.device.platform === 'android' || !!window.matchMedia?.('(pointer: coarse)').matches,
-  );
+  const touch = $derived(byFinger(app.device.platform));
 
   const FIRST = '2000-01-01';
   /** Why the day typed was not taken. */

@@ -107,13 +107,21 @@ describe('Analysis', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Today' })).toBeNull());
   });
 
+  it('draws each category over the months up to the one looked at', async () => {
+    const app = await open();
+    expect(says(app).trend.length).toBeGreaterThan(1);
+    const row = within(region('Categories')).getByRole('button', { name: /^Groceries, / });
+    expect(row.getAttribute('aria-label')).toMatch(/November ₹.*December ₹/);
+    expect(row.querySelector('.spark path')).toBeTruthy();
+  });
+
   it('says how a longer period changed from the one before', async () => {
     const app = await six();
     const a = says(app, { kind: 'six' });
-    // A change for each of the three amounts, and what "before" is, once.
+    // A change for each of the three amounts, and against what, once.
     expect(a.change).toBeTruthy();
     expect(text(figures()).match(/(than|as) before/g)).toHaveLength(3);
-    expect(text(figures()).match(/Before is /g)).toHaveLength(1);
+    expect(text(figures()).match(/Changes are against /g)).toHaveLength(1);
     if (a.comparedTo) expect(text(figures())).toContain(`up to ${Number(a.comparedTo.slice(8))} `);
     expect(text(region('Categories'))).toContain('Change from before');
   });
