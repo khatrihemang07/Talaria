@@ -119,7 +119,7 @@
     const id = picking?.face.id;
     picking = null;
     await tick();
-    if (id) row(id, '.other')?.focus({ preventScroll: true });
+    if (id) row(id, '.tx-more')?.focus({ preventScroll: true });
   }
   $effect(() => {
     host.backStep(
@@ -162,23 +162,23 @@
         {@const id = name.face.id!}
         {@const done = placed[id]}
         <div class="tx-srow" data-payee={id}>
-          <div class="sh">
+          <div class="tx-sline">
             <Face face={name.face} {categories} size="s" />
             <span class="who"><b>{name.face.name}</b><small>{plural(name.payments, 'payment')}{name.latest[0] ? `, last ${dayBrief(name.latest[0].date, host.now.date)}` : ''}</small></span>
             <span class="tx-amt">{rupees(name.total)}</span>
           </div>
           {#if done}
-            <div class="placed">
+            <div class="tx-placed">
               <Icon name="check" />
               <span role="status">Placed in {said(done.category)}. {name.payments === 1 ? 'Its payment.' : `All ${name.payments} payments.`}</span>
               {#if done.undo}<button type="button" class="link" aria-label="Undo placing {name.face.name}" disabled={host.off} onclick={() => done.undo?.()}>Undo</button>{/if}
             </div>
           {:else}
-            <div class="sugg" role="group" aria-label="Place {name.face.name} in">
+            <div class="tx-sugg"role="group" aria-label="Place {name.face.name} in">
               {#each quick[name.face.kind] as c (c.id)}
                 <button type="button" class="tx-cat" style:--c={lookOf(categories, c.id).colour} disabled={host.off} onclick={() => place(name, c.id)}><i aria-hidden="true"></i><span>{c.name}</span></button>
               {/each}
-              <button type="button" class="tx-cat other" aria-haspopup="dialog" aria-label="More categories for {name.face.name}" disabled={host.off} onclick={() => pick(name)}><span>More…</span></button>
+              <button type="button" class="tx-cat tx-more" aria-haspopup="dialog" aria-label="More categories for {name.face.name}" disabled={host.off} onclick={() => pick(name)}><span>More…</span></button>
             </div>
           {/if}
         </div>
@@ -198,7 +198,7 @@
 {#if picking}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="tx-over" bind:this={over} onkeydown={overKeys}>
-    <button type="button" class="shade" tabindex="-1" aria-label="Back to the payees" onclick={unpick}></button>
+    <button type="button" class="tx-shade" tabindex="-1" aria-label="Back to the payees" onclick={unpick}></button>
     <div class="tx-overbox" role="dialog" aria-label="Category for {picking.face.name}">
       <Tree title="Category for {picking.face.name}" {host} choose={(category) => {
         const name = picking!;

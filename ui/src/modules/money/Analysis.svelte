@@ -423,11 +423,11 @@
 {#snippet crow(c: MoneyCompared, isCounted: boolean)}
   {@const look = lookOf(categories, c.category)}
   {@const open = openedId === c.category}
-  <button type="button" class="tx-crow" class:on={open} style:--c={look.colour} aria-label={categorySaid(c, isCounted)} aria-expanded={open} data-at="open-{c.category}" onclick={() => toggle(c.category)}>
+  <button type="button" class="tx-crow" class:tx-open={open} style:--c={look.colour} aria-label={categorySaid(c, isCounted)} aria-expanded={open} data-at="open-{c.category}" onclick={() => toggle(c.category)}>
     <Tile {categories} id={c.category} />
-    <b class="cn">{look.name}</b>
+    <b class="tx-cn">{look.name}</b>
     <i class="tx-cbar" aria-hidden="true"><i style:width={share(c.amount, largestOf)}></i></i>
-    <span class="ca">{rupees(c.amount)}</span>
+    <span class="tx-ca">{rupees(c.amount)}</span>
     <Icon name={open ? 'down' : 'chevron'} />
   </button>
   {#if open}
@@ -441,7 +441,7 @@
       {/each}
       {#if c.payees.length}
         <section>
-          {#if subs.length}<p class="tx-shd own"><b>No subcategory</b><i class="tx-cbar" aria-hidden="true"><i style:width={share(ownOf(c), c.amount)}></i></i><span class="tx-amt">{rupees(ownOf(c))}</span></p>{/if}
+          {#if subs.length}<p class="tx-shd tx-own"><b>No subcategory</b><i class="tx-cbar" aria-hidden="true"><i style:width={share(ownOf(c), c.amount)}></i></i><span class="tx-amt">{rupees(ownOf(c))}</span></p>{/if}
           {#each c.payees as p (p.face.id)}{@render paidLine(p)}{/each}
         </section>
       {/if}

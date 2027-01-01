@@ -137,7 +137,7 @@
       {#if wanted}
         {#each hits as c, i (c.id)}
           {@const above = aboveOf(c)}
-          <button type="button" class="tx-hit" class:first={i === 0} disabled={host.off} onclick={() => choose(c.id)}>
+          <button type="button" class="tx-hit" class:tx-first={i === 0} disabled={host.off} onclick={() => choose(c.id)}>
             <Tile {categories} id={c.id} small />
             <span><b>{c.name}</b><small>{above ? `in ${above.name}` : 'Category'}</small></span>
             {#if c.id === current}<Icon name="check" />{/if}
@@ -158,10 +158,10 @@
         <div class="tx-branches">
           {#each tops as c (c.id)}
             <div class="tx-branch">
-              <button type="button" class="top" style:--c={lookOf(categories, c.id).colour} aria-pressed={c.id === current} data-first={(host.phone && c.id === first) || undefined} disabled={host.off} onclick={() => choose(c.id)}>
+              <button type="button" class="tx-top" style:--c={lookOf(categories, c.id).colour} aria-pressed={c.id === current} data-first={(host.phone && c.id === first) || undefined} disabled={host.off} onclick={() => choose(c.id)}>
                 <Tile {categories} id={c.id} small /><b>{c.name}</b>{#if c.id === current}<Icon name="check" />{/if}
               </button>
-              <div class="kids">
+              <div class="tx-kids">
                 {#each under(c.id) as sub (sub.id)}{@render chip(sub, false)}{/each}
               </div>
             </div>
