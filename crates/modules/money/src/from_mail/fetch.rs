@@ -227,7 +227,7 @@ impl Run {
                 }
             }
             for address in on {
-                inner.post.look(address);
+                inner.post.look_again(address);
             }
             Ok(())
         });
@@ -501,7 +501,8 @@ impl Run {
                         .atomic(|store| keep_mails(store, address, mails, passed, now))?;
                     // Nothing new, or nothing more: what is wanted now is all there is.
                     if !more || new == 0 {
-                        inner.post.change(&job, |look| look.listed = true);
+                        // Not where it was asked again while Mail answered.
+                        inner.post.change(&job, |now| now.listed = now.heard == look.heard);
                     }
                     Ok(())
                 });

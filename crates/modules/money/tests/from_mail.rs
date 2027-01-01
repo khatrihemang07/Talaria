@@ -1277,6 +1277,76 @@ fn it_says_that_new_senders_are_being_searched_for() {
     w.until("over", || mail(&w)["busy"].is_null());
 }
 
+/// Two senders that are on, `CARDS` looked at before `BANK`.
+fn two_on(w: &World, giver: &Giver) {
+    let mut senders = giver.given.lock().unwrap().senders.clone();
+    senders.push(sender(CARDS, "Harbour Card", 1));
+    giver.given.lock().unwrap().senders = senders;
+    found(w);
+    for address in [CARDS, BANK] {
+        w.act(
+            "mail_sender",
+            json!({"address": address, "on": true, "back": "all"}),
+        );
+    }
+    w.until("both looked at", || {
+        giver.asked("mails").len() == 2 && mail(w)["busy"].is_null()
+    });
+}
+
+/// Whose mails were asked for after the first `from` asks for mails.
+fn looked_at(giver: &Giver, from: usize) -> Vec<String> {
+    let asked = giver.asked("mails");
+    let who = |a: &Value| a["senders"][0].as_str().unwrap().to_string();
+    asked[from..].iter().map(who).collect()
+}
+
+#[test]
+fn asked_again_while_looking_it_does_not_start_over() {
+    let (w, giver) = world();
+    two_on(&w, &giver);
+    giver.hold_mails.store(true, Ordering::SeqCst);
+    w.act("mail_check", Value::Null);
+    w.until("the first", || giver.asked("mails").len() == 3);
+    w.act("mail_check", Value::Null);
+    giver.hold_mails.store(false, Ordering::SeqCst);
+    w.until("over", || mail(&w)["busy"].is_null());
+    // The one being asked about is asked once more, as its answer may be old.
+    assert_eq!(looked_at(&giver, 2), [CARDS, CARDS, BANK]);
+}
+
+#[test]
+fn news_while_looking_goes_on_with_the_one_at_hand_and_then_the_others_again() {
+    let (w, giver) = world();
+    giver.mail("a", 30, &[("northway-oct.pdf", &statement("2026-10", "1"))]);
+    giver.hold.store(true, Ordering::SeqCst);
+    let mut senders = giver.given.lock().unwrap().senders.clone();
+    senders.push(sender(CARDS, "Harbour Card", 1));
+    giver.given.lock().unwrap().senders = senders;
+    found(&w);
+    for address in [CARDS, BANK] {
+        w.act(
+            "mail_sender",
+            json!({"address": address, "on": true, "back": "all"}),
+        );
+    }
+    w.until("the bank's file", || giver.asked("file").len() == 1);
+    // One for each: the one looked at already, and the one at hand.
+    giver.mail_from(
+        CARDS,
+        "card",
+        1,
+        &[("northway-card.pdf", &statement("2026-11", "2"))],
+    );
+    giver.mail("b", 1, &[("northway-nov.pdf", &statement("2026-11", "3"))]);
+    tell(&giver);
+    giver.hold.store(false, Ordering::SeqCst);
+    w.until("all three", || from_mail(&w) == 3);
+    assert_eq!(looked_at(&giver, 2), [BANK, CARDS]);
+    let files: Vec<Value> = giver.asked("file").iter().map(|f| f["id"].clone()).collect();
+    assert_eq!(files, ["a", "b", "card"]);
+}
+
 #[test]
 fn what_is_asked_of_it_says_nothing_more_than_the_page_shows() {
     let (w, _giver) = world();
