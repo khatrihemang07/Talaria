@@ -201,7 +201,9 @@ fn plain_words_place_a_shop_and_never_a_person() {
         ("Lumen Travels", "trips"),
         ("Orla Bus", "trips.bus"),
         ("Orla Transport", "transport"),
-        ("Orla Hospitality", "trips.hotels"),
+        // "Super" is as often "super speciality", cut off.
+        ("Orla Hospital Super", "health.doctor"),
+        ("Quill Super Market", "food.groceries"),
         ("Orla Dhaba", "food.eating_out"),
         ("Orla Sweets", "food.eating_out"),
         ("Quill Kirana", "food.groceries"),
@@ -230,6 +232,16 @@ fn plain_words_place_a_shop_and_never_a_person() {
             "{text}"
         );
         assert_eq!(payee.kind, MoneyKind::Shop, "{text}");
+    }
+    // A "hotel" is as often a place to eat: a shop, and unplaced.
+    for text in ["Orla Hotel", "Orla Hospitality"] {
+        let derived = run(&[paid(1, "2026-03-01", 100, &upi(text, "q@okx", "a"))]);
+        let payee = &derived.payees[key(&derived, 1)];
+        assert_eq!(
+            (payee.category.as_str(), payee.placed, payee.kind),
+            ("unsorted", false, MoneyKind::Shop),
+            "{text}"
+        );
     }
     // Only whole words.
     let derived = run(&[paid(
@@ -581,7 +593,8 @@ fn a_clear_word_in_the_note_places_that_payment() {
         ("milk", "food.groceries"),
         ("dinner", "food.eating_out"),
         ("electricity", "home.electricity"),
-        ("recharge", "bills.mobile"),
+        // A DTH or metro card recharge is no mobile one.
+        ("recharge", "people"),
         ("medicine", "health.pharmacy"),
         ("doctor", "health.doctor"),
         ("parents", "people"),
