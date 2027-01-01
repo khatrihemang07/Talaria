@@ -1228,9 +1228,9 @@ fn tell(giver: &Giver) {
 
 /// What was asked after the first `from` asks, each as its sort.
 fn sorts(giver: &Giver, from: usize) -> Vec<String> {
-    let given = giver.given.lock().unwrap();
+    let shared = giver.given.lock().unwrap();
     let sort = |a: &Value| a["ask"].as_str().unwrap().to_string();
-    given.asked[from..].iter().map(sort).collect()
+    shared.asked[from..].iter().map(sort).collect()
 }
 
 fn asks(giver: &Giver) -> usize {
@@ -1343,7 +1343,11 @@ fn news_while_looking_goes_on_with_the_one_at_hand_and_then_the_others_again() {
     giver.hold.store(false, Ordering::SeqCst);
     w.until("all three", || from_mail(&w) == 3);
     assert_eq!(looked_at(&giver, 2), [BANK, CARDS]);
-    let files: Vec<Value> = giver.asked("file").iter().map(|f| f["id"].clone()).collect();
+    let files: Vec<Value> = giver
+        .asked("file")
+        .iter()
+        .map(|f| f["id"].clone())
+        .collect();
     assert_eq!(files, ["a", "b", "card"]);
 }
 
@@ -1357,8 +1361,10 @@ fn it_says_which_sender_is_looked_at_and_how_the_last_look_went() {
     giver.hold.store(true, Ordering::SeqCst);
     w.act("mail_check", Value::Null);
     w.until("the first", || giver.asked("mails").len() == 3);
-    let run = |at: u32, seconds: u32| json!({"at": at, "of": 2, "started": "2026-12-26T10:20",
-        "seconds": seconds});
+    let run = |at: u32, seconds: u32| {
+        json!({"at": at, "of": 2, "started": "2026-12-26T10:20",
+        "seconds": seconds})
+    };
     assert_eq!(mail(&w)["run"], run(1, 0));
     w.later.store(10, Ordering::SeqCst);
     giver.hold_mails.store(false, Ordering::SeqCst);

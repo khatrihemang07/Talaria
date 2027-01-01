@@ -229,6 +229,7 @@ const sender = (
   mails,
   from: '2024-01-05',
   to: '2026-12-02',
+  latest: more.to ?? '2026-12-02',
   subject,
   withoutFile: 0,
   fetched: 0,
@@ -627,6 +628,8 @@ function seed(options: FakeMoneyOptions): State {
       allowed: !!options.mail?.allowed,
       trouble: options.mail?.trouble ?? null,
       busy: options.mail?.busy ?? null,
+      run: null,
+      last: null,
       checked: options.mail?.found ? '2026-12-26T09:00' : null,
       senders: [
         ...senders(options.mail?.found ?? 'none').map((s, i) =>

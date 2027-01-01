@@ -576,7 +576,9 @@ impl Run {
                     // Nothing new, or nothing more: what is wanted now is all there is.
                     if !more || new == 0 {
                         // Not where it was asked again while Mail answered.
-                        inner.post.change(&job, |now| now.listed = now.heard == look.heard);
+                        inner
+                            .post
+                            .change(&job, |now| now.listed = now.heard == look.heard);
                     }
                     Ok(())
                 });
@@ -643,22 +645,26 @@ impl Run {
             if inner.waiting().next().is_none() && inner.reading.is_none() {
                 inner.done = 0;
             }
-            inner.store.atomic(|store| {
-                let new = match &staged {
-                    Some(whole) => intake::keep_fetched(self, store, name, whole)?,
-                    None => false,
-                };
-                let day = staged
-                    .as_ref()
-                    .and_then(|_| (self.setup.clock.local)(mail.at).get(..10).map(String::from));
-                had(store, address, &mail.id, new, day)?;
-                Ok(new)
-            })
-            .map(|new| {
-                if let Some(round) = inner.post.round.as_mut().filter(|_| new) {
-                    round.statements = round.statements.saturating_add(1);
-                }
-            })
+            inner
+                .store
+                .atomic(|store| {
+                    let new = match &staged {
+                        Some(whole) => intake::keep_fetched(self, store, name, whole)?,
+                        None => false,
+                    };
+                    let day = staged.as_ref().and_then(|_| {
+                        (self.setup.clock.local)(mail.at)
+                            .get(..10)
+                            .map(String::from)
+                    });
+                    had(store, address, &mail.id, new, day)?;
+                    Ok(new)
+                })
+                .map(|new| {
+                    if let Some(round) = inner.post.round.as_mut().filter(|_| new) {
+                        round.statements = round.statements.saturating_add(1);
+                    }
+                })
         });
         self.wake();
         self.ctx.changed();
