@@ -19,6 +19,8 @@ Read `docs/architecture.md` before changing Rust or adding a module, and `design
 ## Working rules
 
 - 8 GB Mac: one heavy step at a time across all sessions and repos. Build and test only through `make` or `./scripts/with-env.sh cargo …`, which wait their turn. Why: `docs/building.md`.
+- Subagents build and test, each in its own worktree when they build side by side; the main session briefs, reviews and integrates. They use the session's model unless the user names another.
+- Use the Mac as fully as is safe: run light work (reading, editing, reviews, device checks) side by side. Heavy steps queue by themselves.
 - Test what you changed while working; run `make verify` once before merging.
 - Release with `make release` in the main folder after merging: `docs/releasing.md`. Never delete that folder's `target/`; free disk with `make trim YES=1`.
 - Worktrees: `wt switch --create <branch>`, never `git worktree add`. Remove them once merged, never with unsaved work.
