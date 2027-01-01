@@ -1,6 +1,6 @@
 # Transactions
 
-Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget and does not pay or move money. The approved design is `design/prototypes/transactions-3/`; earlier ones are beside it.
+Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget and does not pay or move money. The approved design is `design/prototypes/transactions-3/`, and for categories and sorting payees `design/prototypes/categories/`; earlier ones are beside them.
 
 ## Places
 
@@ -55,7 +55,8 @@ Net balance and what Analysis says **stayed in the bank** can differ. The chief 
 - One month is compared with a usual one up to the same day: the running total against the average of up to six open months before, from three on. It goes as far as the bank account furthest behind.
 - Longer periods are compared with the same shape moved back by whole months, so that the two never overlap, and only where statements cover both.
 - The balance's course starts at the close of the day before the period, with every day up to 92, else every week and month end. It can be of Net balance, an account, cards on one bill or a group.
-- Every month is always of the last twelve months, whatever the period. "Who is this?" comes last.
+- Categories lists the top ones. Pressing one opens it in place: its subcategories, and under each the three paid the most. The line of a subcategory, or "All … payments", opens the list.
+- Every month is always of the last twelve months, whatever the period. The line that opens sorting comes last.
 
 ## Decisions
 
@@ -161,7 +162,7 @@ The first that applies decides:
 6. a clear word in the payer's note on that payment, such as "rent" or "gym", for money out only;
 7. a person goes to People, and is still unplaced; anything else is Not sorted.
 
-**Who is this?** lists every person and shop nobody placed, of all time, the most paid out first. Choosing any category for them places them.
+**Sort payees** lists every person and shop nobody placed, of all time, the most paid out first, each with the three categories the user uses most for people or for shops. Choosing any category for them places them, and is taken back in the same row. Analysis ends with the line that opens it.
 
 **Small** payments are ₹200 or less, out, to a payee nobody placed. The list folds two or more on one day into one row.
 

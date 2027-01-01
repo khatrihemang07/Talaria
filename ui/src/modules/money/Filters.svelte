@@ -100,7 +100,8 @@
       on: !!view.category,
       options: () => [
         { value: '', label: 'All categories' },
-        ...categories.map((c) => ({ value: c.id, label: c.name, category: c.id })),
+        // A category takes its subcategories with it, which stand under it.
+        ...categories.map((c) => ({ value: c.id, label: c.name, category: c.id, under: !!c.parent })),
       ],
       choose: (value) => narrow({ category: value || undefined }),
       clear: () => narrow({ category: undefined }),

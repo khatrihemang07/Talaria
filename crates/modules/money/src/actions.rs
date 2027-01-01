@@ -288,6 +288,17 @@ pub(crate) fn category_save(run: &Run, input: MoneyCategoryInput) -> Result<Chan
         if input.new && changes.store.data.choice(Key::Moved(id)).is_some() {
             return Err(AppError::validation("That category cannot be added again."));
         }
+        // What was of its colour stays of its colour.
+        let recoloured: Vec<Category> = old
+            .as_ref()
+            .filter(|old| old.colour != input.colour)
+            .map(|old| {
+                let all = changes.store.data.categories.values();
+                all.filter(|c| c.parent.as_deref() == Some(id) && c.colour == old.colour)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
         let order = old.map_or_else(
             || {
                 let all = changes.store.data.categories.values();
@@ -295,6 +306,10 @@ pub(crate) fn category_save(run: &Run, input: MoneyCategoryInput) -> Result<Chan
             },
             |c| c.order,
         );
+        for mut sub in recoloured {
+            sub.colour = input.colour;
+            changes.category(&sub.id.clone(), Some(sub))?;
+        }
         changes.category(
             id,
             Some(Category {

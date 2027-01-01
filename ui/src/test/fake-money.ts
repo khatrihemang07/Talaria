@@ -79,6 +79,8 @@ export type FakeMoneyOptions = {
   failed?: { id: string; file: string; reason: string }[];
   /** Nobody is left to place. */
   placed?: boolean;
+  /** So many more shops nobody has placed, paid once each. */
+  unplaced?: number;
   /** Rows to a page of the list. */
   page?: number;
   /** Northway's two cards on one bill, which make the group `gnorth`. */
@@ -140,7 +142,12 @@ type State = {
   categories: MoneyCategory[];
   payees: Payee[];
   txs: Tx[];
-  accounts: { id: string; name: string; kind: MoneyAccountKind; ending: string }[];
+  accounts: {
+    id: string;
+    name: string;
+    kind: MoneyAccountKind;
+    ending: string;
+  }[];
   /** The names the user gave groups. */
   groups: Record<string, string>;
   stops: MoneyStop[];
@@ -152,7 +159,13 @@ type State = {
   queue: string[];
   mail: MoneyMail;
   /** A password typed, being tried: out of the list until then, its place kept. */
-  trying: { stop: MoneyStop; at: number; password: string; keep: boolean; token: string }[];
+  trying: {
+    stop: MoneyStop;
+    at: number;
+    password: string;
+    keep: boolean;
+    token: string;
+  }[];
 };
 
 export const TODAY = '2026-12-26';
@@ -379,7 +392,11 @@ const GROUPS = [
     name: 'Harbour Credit Cards',
     accounts: ['acard', 'aclassic', 'agold', 'aplat'],
   },
-  { id: 'gnorth', name: 'Northway Credit Cards', accounts: ['acrupay', 'acsig'] },
+  {
+    id: 'gnorth',
+    name: 'Northway Credit Cards',
+    accounts: ['acrupay', 'acsig'],
+  },
 ];
 
 /**
@@ -598,12 +615,21 @@ function seed(options: FakeMoneyOptions): State {
       ['csig', 9800, '2026-11-08'],
       ['crupay', 3310, '2026-11-09'],
     ] as const)
-      add(on, null, rupees, card, 'transfer', { name: 'Payment received', paidBy });
-    add('2026-11-12', null, 4500, 'bank', 'transfer', { name: 'Card bills', waiting: 4500_00 });
+      add(on, null, rupees, card, 'transfer', {
+        name: 'Payment received',
+        paidBy,
+      });
+    add('2026-11-12', null, 4500, 'bank', 'transfer', {
+      name: 'Card bills',
+      waiting: 4500_00,
+    });
   }
   if (options.phonepe) {
     payee('ferry', 'Harbour Ferry', 'shop', 'travel');
-    add('2026-12-02', null, 2000, 'wallet', 'in', { name: 'Received', told: 'app_so_far' });
+    add('2026-12-02', null, 2000, 'wallet', 'in', {
+      name: 'Received',
+      told: 'app_so_far',
+    });
     add('2026-12-05', 'ferry', 25, 'wallet', 'out', { told: 'app_so_far' });
     add('2026-12-14', 'ferry', 300, 'card', 'out', { told: 'app_alone' });
     add('2026-12-22', 'ferry', 450, 'card', 'out', { told: 'app_so_far' });
@@ -613,6 +639,11 @@ function seed(options: FakeMoneyOptions): State {
       name: 'Payment received',
       paidBy: 'outside',
     });
+  for (let i = 1; i <= (options.unplaced ?? 0); i++) {
+    const id = `u${i}`;
+    payee(id, `Payee ${String(i).padStart(4, '0')}`, 'shop', null);
+    add('2026-12-10', id, 1000 + i, 'bank');
+  }
   if (options.placed)
     for (const p of payees) if (!p.category && p.id !== 'salary') p.category = 'friends';
 
@@ -644,7 +675,15 @@ function seed(options: FakeMoneyOptions): State {
       fill(SAID.newAccountEnding, '4417'),
       'Quayside-Nov.pdf, 1 to 30 November 2026',
       {
-        accounts: [{ id: 'n0', name: 'Quayside Card', kind: 'card', ending: '4417', app: null }],
+        accounts: [
+          {
+            id: 'n0',
+            name: 'Quayside Card',
+            kind: 'card',
+            ending: '4417',
+            app: null,
+          },
+        ],
         transactions: 14,
         sample,
       },
@@ -665,7 +704,15 @@ function seed(options: FakeMoneyOptions): State {
   if (options.phonepe || options.stops?.includes('phonepe'))
     stops.push(
       stop('st-app', 'account', SAID.newAccount, 'PhonePe-Dec.pdf, 1 to 24 December 2026', {
-        accounts: [{ id: 'n1', name: 'Harbour R', kind: 'bank', ending: null, app: 'HARBOUR R' }],
+        accounts: [
+          {
+            id: 'n1',
+            name: 'Harbour R',
+            kind: 'bank',
+            ending: null,
+            app: 'HARBOUR R',
+          },
+        ],
         transactions: 6,
         sample,
       }),
@@ -673,7 +720,10 @@ function seed(options: FakeMoneyOptions): State {
   for (let n = 0; stops.length < (options.held ?? 0); n++) {
     const like = stops[n % 3]!;
     const id = `${like.row.id}-${n}`;
-    stops.push({ ...like, row: { ...like.row, id, detail: `Harbour-${n + 1}.pdf` } });
+    stops.push({
+      ...like,
+      row: { ...like.row, id, detail: `Harbour-${n + 1}.pdf` },
+    });
   }
 
   const statements: MoneyStatement[] = [];
@@ -717,9 +767,19 @@ function seed(options: FakeMoneyOptions): State {
     statements: empty ? [] : statements,
     passwords: empty
       ? []
-      : [{ id: 'w1', name: 'Harbour statements', opened: 'Harbour-Bank-Nov-2026.pdf' }],
+      : [
+          {
+            id: 'w1',
+            name: 'Harbour statements',
+            opened: 'Harbour-Bank-Nov-2026.pdf',
+          },
+        ],
     failed: options.failed ?? [],
-    reading: { now: options.reading?.now ?? null, waiting: options.reading?.waiting ?? 0, done: 0 },
+    reading: {
+      now: options.reading?.now ?? null,
+      waiting: options.reading?.waiting ?? 0,
+      done: 0,
+    },
     reader: options.reader ?? { state: 'ready', reason: null },
     queue: [],
     trying: [],
@@ -729,7 +789,11 @@ function seed(options: FakeMoneyOptions): State {
       checking: !!options.mail?.checking,
       run: null,
       search: options.mail?.searching
-        ? { whole: options.mail.searching === 'whole', started: `${TODAY}T10:20`, seconds: 0 }
+        ? {
+            whole: options.mail.searching === 'whole',
+            started: `${TODAY}T10:20`,
+            seconds: 0,
+          }
         : null,
       searched: options.mail?.searched
         ? { late: false, ...options.mail.searched, at: `${TODAY}T08:30` }
@@ -755,8 +819,16 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   /** The parts of files on their way. */
   const uploads = new Map<string, { name: string; parts: string[] }>();
 
-  const invalid = (message: string) => ({ code: 'validation', message, details: null });
-  const missing = (message: string) => ({ code: 'not_found', message, details: null });
+  const invalid = (message: string) => ({
+    code: 'validation',
+    message,
+    details: null,
+  });
+  const missing = (message: string) => ({
+    code: 'not_found',
+    message,
+    details: null,
+  });
   const payeeOf = (t: Tx) => state.payees.find((p) => p.id === t.payee);
   /** A payee's id as it crosses the API, and back. */
   const out = (key: string) => `p${key}`;
@@ -985,7 +1057,11 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       balance:
         amount === null
           ? null
-          : { amount, owed: kind !== 'bank', workedOut: lines.some((l) => l.balance.workedOut) },
+          : {
+              amount,
+              owed: kind !== 'bank',
+              workedOut: lines.some((l) => l.balance.workedOut),
+            },
       asOf:
         lines
           .flatMap((l) => (l.asOf ? [l.asOf] : []))
@@ -1059,11 +1135,15 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       from: span.from > `${m}-01` ? span.from : `${m}-01`,
       to: span.to < monthEnd(m) ? span.to : monthEnd(m),
     }));
-  const categorySum = (list: Tx[], id: string) => net(list.filter((t) => categoryOf(t) === id));
+  /** Filed on it, or on a subcategory of it. */
+  const isIn = (filed: string | null, id: string) =>
+    filed === id || state.categories.find((c) => c.id === filed)?.parent === id;
+  const tops = () => state.categories.filter((c) => !c.parent);
+  const categorySum = (list: Tx[], id: string) => net(list.filter((t) => isIn(categoryOf(t), id)));
   function flow(span: MoneySpan, month: string | null, of: MoneyMonthState): MoneyFlow {
     const list = within(span);
     const moneyIn = sum(list.filter((t) => t.way === 'in'));
-    const parts = state.categories
+    const parts = tops()
       .filter((c) => c.counts)
       .map((c) => ({ category: c.id, amount: categorySum(list, c.id) }));
     const spent = parts.reduce((n, p) => n + p.amount, 0);
@@ -1078,11 +1158,21 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   }
   /** What the balance can be of, the cards of one bill as one. */
   function choices() {
-    const all: { id: string; name: string; kind: MoneyAccountKind; ids: string[] }[] = [];
+    const all: {
+      id: string;
+      name: string;
+      kind: MoneyAccountKind;
+      ids: string[];
+    }[] = [];
     for (const a of state.accounts) {
       if (all.some((c) => c.ids.includes(a.id))) continue;
       const ids = billOf(a.id);
-      all.push({ id: a.id, name: ids.map(nameOfAccount).join(' and '), kind: a.kind, ids });
+      all.push({
+        id: a.id,
+        name: ids.map(nameOfAccount).join(' and '),
+        kind: a.kind,
+        ids,
+      });
     }
     const order = { bank: 0, card: 1, loan: 2 };
     return all.sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name));
@@ -1153,8 +1243,18 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   /** The days of a kind of period that ends today. */
   function usualSpan(kind: MoneyPeriodKind): MoneySpan {
     if (kind === 'last_month') return wholeMonths(shift(NOW, -1), shift(NOW, -1));
-    const back = { this_month: 0, three: 3, six: 6, twelve: 12, all: 0, custom: 0 }[kind];
-    return { from: `${kind === 'all' ? FIRST : shift(NOW, -back)}-01`, to: TODAY };
+    const back = {
+      this_month: 0,
+      three: 3,
+      six: 6,
+      twelve: 12,
+      all: 0,
+      custom: 0,
+    }[kind];
+    return {
+      from: `${kind === 'all' ? FIRST : shift(NOW, -back)}-01`,
+      to: TODAY,
+    };
   }
   /** A period's days, and those the arrows go to. */
   function periodOf(kind: MoneyPeriodKind, asked: MoneySpan | null) {
@@ -1169,7 +1269,10 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const step = (by: number): MoneySpan =>
       whole
         ? wholeMonths(shift(monthOf(span.from), by * n), shift(monthOf(span.to), by * n))
-        : { from: dayOn(span.from, by * length), to: dayOn(span.to, by * length) };
+        : {
+            from: dayOn(span.from, by * length),
+            to: dayOn(span.to, by * length),
+          };
     const back = step(-1);
     let later: MoneySpan | null = null;
     if (kind !== 'all' && span.to < TODAY) {
@@ -1178,7 +1281,10 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         later =
           kind !== 'custom'
             ? usualSpan(kind)
-            : { from: whole ? `${shift(NOW, 1 - n)}-01` : dayOn(TODAY, 1 - length), to: TODAY };
+            : {
+                from: whole ? `${shift(NOW, 1 - n)}-01` : dayOn(TODAY, 1 - length),
+                to: TODAY,
+              };
     }
     const earlier = kind !== 'all' && back.to >= `${FIRST}-01` ? back : null;
     return { span, whole, months: n, earlier, later, back };
@@ -1192,7 +1298,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const ends = [TODAY, monthEnd(month), ...banks.map((a) => through(a.id))];
     const end = ends.sort()[0]!;
     const to = end >= `${month}-01` ? end : null;
-    const counted = state.categories.filter((c) => c.counts);
+    const counted = tops().filter((c) => c.counts);
     const by = (m: string, d: number, ids = counted.map((c) => c.id)) => {
       const list = inMonth(m).filter((t) => Number(t.date.slice(8)) <= d);
       return ids.reduce((n, id) => n + categorySum(list, id), 0);
@@ -1220,7 +1326,10 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     let sentence = fill(SAID.usualAfter, soFar);
     if (change !== null) {
       const top = counted
-        .map((c) => ({ name: c.name, by: catChange(c.id)! * Math.sign(change) }))
+        .map((c) => ({
+          name: c.name,
+          by: catChange(c.id)! * Math.sign(change),
+        }))
         .sort((a, b) => b.by - a.by)[0];
       const how = `${inr(Math.round(Math.abs(change) / 100) * 100)} ${change > 0 ? 'more' : 'less'} than usual`;
       sentence =
@@ -1289,25 +1398,30 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const mine = within(span);
     // The months a category's line is drawn over: a single month has up to six before it.
     const trend = single
-      ? slices({ from: `${shift(monthOf(span.from), -6)}-01`, to: span.to }).filter(
-          (x) => x.month >= FIRST,
-        )
+      ? slices({
+          from: `${shift(monthOf(span.from), -6)}-01`,
+          to: span.to,
+        }).filter((x) => x.month >= FIRST)
       : parts;
     const now = compared ? within({ from: span.from, to: upto }) : [];
     const before = compared ? within(compared) : null;
     const sides = compared
       ? [flow({ from: span.from, to: upto }, null, 'open'), flow(compared, null, 'open')]
       : null;
-    const compare = (counting: boolean): MoneyCompared[] =>
+    const compare = (counting: boolean, parent: string | null = null): MoneyCompared[] =>
       state.categories
-        .filter((c) => c.counts === counting)
+        .filter((c) => c.counts === counting && c.parent === parent)
         .map((c) => {
           const amount = categorySum(mine, c.id);
           return {
             category: c.id,
-            subcategories: [],
+            subcategories: parent ? [] : compare(counting, c.id),
+            payees: paidMost(
+              mine.filter((t) => categoryOf(t) === c.id),
+              3,
+            ),
             amount,
-            payments: mine.filter((t) => categoryOf(t) === c.id && t.way === 'out').length,
+            payments: mine.filter((t) => isIn(categoryOf(t), c.id) && t.way === 'out').length,
             change: paced
               ? paced.catChange(c.id)
               : before
@@ -1383,7 +1497,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const mean = (of: (m: (typeof months)[number]) => number) =>
       Math.round(whole.reduce((n, m) => n + of(m), 0) / whole.length / 100) * 100;
 
-    const paidFor = state.categories
+    const paidFor = tops()
       .map((c) => ({
         category: c.id as string | null,
         amount: categorySum(mine, c.id),
@@ -1438,8 +1552,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         : [...shown]
             .reverse()
             .flatMap((x) => {
-              let low: { month: string; day: string; amount: number; estimated: boolean } | null =
-                null;
+              let low: {
+                month: string;
+                day: string;
+                amount: number;
+                estimated: boolean;
+              } | null = null;
               for (let d = x.from; d <= x.to && d <= TODAY; d = dayOn(d, 1)) {
                 const amounts = ids.map((i) => closing(i, d));
                 if (amounts.some((a) => a === null)) continue;
@@ -1545,29 +1663,35 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
 
   const latestOpen = () => shift(NOW, -1);
   function whoNames() {
-    const from = shift(latestOpen(), -5);
     return state.payees
       .filter((p) => !p.category && p.id !== 'salary')
       .map((p) => {
         const list = state.txs
-          .filter(
-            (t) =>
-              t.payee === p.id &&
-              t.way === 'out' &&
-              !t.only &&
-              monthOf(t.date) >= from &&
-              monthOf(t.date) <= latestOpen(),
-          )
+          .filter((t) => t.payee === p.id && t.way === 'out' && !t.only)
           .sort(newest);
         return { p, list, total: sum(list) };
       })
-      .filter((x) => x.total >= 100000)
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 10);
+      .filter((x) => x.total > 0)
+      .sort((a, b) => b.total - a.total || a.p.name.localeCompare(b.p.name));
   }
 
   function reading() {
     return { ...state.reading, failed: state.failed };
+  }
+
+  /** The categories of placed people and shops, by how many payments, most first. */
+  function used(kind?: 'person' | 'shop'): string[] {
+    const counts = new Map<string, number>();
+    for (const t of state.txs) {
+      const p = t.way === 'out' ? payeeOf(t) : undefined;
+      if (!p?.category || p.kind === 'bank' || (kind && p.kind !== kind)) continue;
+      const id = categoryOf(t)!;
+      if (id !== 'unsorted') counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return [...counts]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 8)
+      .map((c) => c[0]);
   }
 
   function overview(): MoneyOverview {
@@ -1582,8 +1706,13 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       reading: reading(),
       stops: state.stops.map((s) => s.row),
       categories: state.categories,
-      accounts: state.accounts.map((a) => ({ id: a.id, name: a.name, kind: a.kind })),
+      accounts: state.accounts.map((a) => ({
+        id: a.id,
+        name: a.name,
+        kind: a.kind,
+      })),
       groups: groups(),
+      used: { all: used(), people: used('person'), shops: used('shop') },
       who: {
         count: who.length,
         total: who.reduce((n, x) => n + x.total, 0),
@@ -1620,7 +1749,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       .filter((t) => {
         if (input.from && t.date < input.from) return false;
         if (input.to && t.date > input.to) return false;
-        if (input.category && categoryOf(t) !== input.category) return false;
+        if (input.category && !isIn(categoryOf(t), input.category)) return false;
         if (ids && !ids.includes(t.account)) return false;
         if (!ids && t.paidBy) return false;
         if (input.payee && t.payee !== keyed(input.payee)) return false;
@@ -1678,7 +1807,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         return {
           month,
           count: list.length,
-          spent: state.categories
+          spent: tops()
             .filter((c) => c.counts)
             .reduce((n, c) => n + categorySum(list, c.id), 0),
           moneyIn: sum(list.filter((t) => t.way === 'in')),
@@ -1795,7 +1924,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       cardsPaid: state.txs
         .filter((o) => o.paidBy === t.id)
         .sort((a, b) => newest(b, a))
-        .map((o) => ({ id: o.id, card: nameOfAccount(o.account), date: o.date, amount: o.amount })),
+        .map((o) => ({
+          id: o.id,
+          card: nameOfAccount(o.account),
+          date: o.date,
+          amount: o.amount,
+        })),
       canUnlink: t.way === 'transfer',
       onlyThis: !!t.only,
       payee: t.payee && t.way !== 'loan' ? payee(out(t.payee), t.way === 'in') : null,
@@ -1853,8 +1987,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         .filter((c) => c.id !== 'unsorted')
         .map((c) => ({
           category: c,
-          payees: state.payees.filter((p) => p.category === c.id).length,
-          transactions: state.txs.filter((t) => categoryOf(t) === c.id).length,
+          payees: state.payees.filter((p) => isIn(p.category, c.id)).length,
+          transactions: state.txs.filter((t) => isIn(categoryOf(t), c.id)).length,
         })),
     };
   }
@@ -1883,7 +2017,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   };
   /** One change: said, written in Activity, and taken back whole by Undo. */
   function change(
-    run: () => { message: string; title: string; detail: string; item?: string },
+    run: () => {
+      message: string;
+      title: string;
+      detail: string;
+      item?: string;
+    },
   ): Done {
     const token = keep('');
     let made: ReturnType<typeof run>;
@@ -2076,7 +2215,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           amend(token, SAID.didNotOpen);
         } else {
           const file = stop.row.detail.split(',')[0]!;
-          if (kept) state.passwords.push({ id: `w${++extra}`, name: `For ${file}`, opened: file });
+          if (kept)
+            state.passwords.push({
+              id: `w${++extra}`,
+              name: `For ${file}`,
+              opened: file,
+            });
           count(stop.row.id, file, 'Harbour Card');
         }
         return;
@@ -2087,7 +2231,13 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         const reason = 'This is not a statement.';
         state.failed.push({ id: `s${++extra}`, file: name, reason });
         const detail = `${name}: ${reason}`;
-        listen({ title: SAID.notRead, detail, item: null, token: null, failed: true });
+        listen({
+          title: SAID.notRead,
+          detail,
+          item: null,
+          token: null,
+          failed: true,
+        });
       } else {
         state.reading.done++;
         count(`s${++extra}`, name, 'Harbour Bank');
@@ -2124,7 +2274,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         holdings,
         mail: () => ({ ...state.mail, senders: ordered() }),
       };
-      if (!answers[name]) throw { code: 'not_found', message: `No query ${name}.`, details: null };
+      if (!answers[name])
+        throw {
+          code: 'not_found',
+          message: `No query ${name}.`,
+          details: null,
+        };
       return structuredClone(answers[name]());
     },
     act(name: string, input: unknown): Done {
@@ -2152,7 +2307,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         case 'set_up_again':
           if (state.reader.state !== 'failed') throw invalid(SAID.noSetUp);
           state.reader = { state: 'setting_up', reason: null };
-          listen({ title: SAID.setUpAgain, detail: '', item: null, token: null });
+          listen({
+            title: SAID.setUpAgain,
+            detail: '',
+            item: null,
+            token: null,
+          });
           return { message: SAID.settingUp, token: '' };
         case 'password': {
           if (!p.password) throw invalid(SAID.typePassword);
@@ -2161,7 +2321,13 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
             const stop = held(p.id);
             const at = state.stops.indexOf(stop);
             state.stops.splice(at, 1);
-            state.trying.push({ stop, at, password: p.password, keep: p.keep, token: '' });
+            state.trying.push({
+              stop,
+              at,
+              password: p.password,
+              keep: p.keep,
+              token: '',
+            });
             state.reading.waiting++;
             const file = stop.row.detail.split(',')[0]!;
             return {
@@ -2216,7 +2382,11 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           if (failed)
             return change(() => {
               state.failed = state.failed.filter((f) => f !== failed);
-              return { message: SAID.dismissed, title: SAID.fileDismissed, detail: failed.file };
+              return {
+                message: SAID.dismissed,
+                title: SAID.fileDismissed,
+                detail: failed.file,
+              };
             });
           return solve(p.id, SAID.leftOut, SAID.statementLeftOut);
         }
@@ -2272,35 +2442,53 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
             const t = find(p.id);
             t.note = p.text.trim();
             const title = t.note ? SAID.noteSaved : SAID.noteRemoved;
-            return { message: `${title}.`, title, detail: faceOf(t).name, item: t.id };
+            return {
+              message: `${title}.`,
+              title,
+              detail: faceOf(t).name,
+              item: t.id,
+            };
           });
         case 'not_transfer':
           return change(() => {
             const t = find(p.id);
             const detail = faceOf(t).name;
             t.way = 'out';
-            return { message: SAID.countsNow, title: SAID.notTransfer, detail, item: t.id };
+            return {
+              message: SAID.countsNow,
+              title: SAID.notTransfer,
+              detail,
+              item: t.id,
+            };
           });
         case 'category_save':
           if (!p.name.trim()) throw invalid(SAID.nameCategory);
           if (p.id === 'unsorted') throw invalid(SAID.cannotChange);
           if (taken(p.id, p.name)) throw invalid(SAID.categoryName);
           return change(() => {
-            const next = category(p.id, p.name, p.colour, p.icon, p.counts);
+            const next = {
+              ...category(p.id, p.name, p.colour, p.icon, p.counts),
+              parent: p.parent ?? null,
+            };
+            const was = state.categories.find((c) => c.id === p.id);
             if (p.new) state.categories.splice(-1, 0, next);
             else state.categories = state.categories.map((c) => (c.id === p.id ? next : c));
+            for (const sub of state.categories)
+              if (sub.parent === p.id && was && sub.colour === was.colour) sub.colour = p.colour;
             const title = p.new ? SAID.categoryAdded : SAID.categoryChanged;
             return { message: `${title}.`, title, detail: p.name };
           });
         case 'category_remove':
           return change(() => {
             const gone = chosen(p.id);
-            if (p.to === p.id || !state.categories.some((c) => c.id === p.to))
+            if (isIn(p.to, p.id) || !state.categories.some((c) => c.id === p.to))
               throw invalid(SAID.whereTo);
-            state.categories = state.categories.filter((c) => c.id !== p.id);
+            const all = state.categories.filter((c) => c.id === p.id || c.parent === p.id);
+            const ids = new Set(all.map((c) => c.id));
+            state.categories = state.categories.filter((c) => !ids.has(c.id));
             const to = p.to === 'unsorted' ? null : p.to;
-            for (const who of state.payees) if (who.category === p.id) who.category = to;
-            for (const t of state.txs) if (t.only === p.id) t.only = p.to;
+            for (const who of state.payees) if (ids.has(who.category ?? '')) who.category = to;
+            for (const t of state.txs) if (ids.has(t.only ?? '')) t.only = p.to;
             return {
               message: `${SAID.categoryRemoved}.`,
               title: SAID.categoryRemoved,
@@ -2320,7 +2508,11 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
             if (groups().some((g) => g.name.toLowerCase() === p.name.toLowerCase()))
               throw invalid(SAID.accountName);
             found.name = p.name.slice(0, 40);
-            return { message: SAID.renamed, title: SAID.accountRenamed, detail: p.name };
+            return {
+              message: SAID.renamed,
+              title: SAID.accountRenamed,
+              detail: p.name,
+            };
           });
         case 'rename_group':
           return change(() => {
@@ -2339,8 +2531,16 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         case 'password_save':
           if (!p.name.trim() || !p.password) throw invalid(SAID.nameAndPassword);
           return change(() => {
-            state.passwords.push({ id: `w${++extra}`, name: p.name, opened: null });
-            return { message: `${SAID.passwordSaved}.`, title: SAID.passwordSaved, detail: p.name };
+            state.passwords.push({
+              id: `w${++extra}`,
+              name: p.name,
+              opened: null,
+            });
+            return {
+              message: `${SAID.passwordSaved}.`,
+              title: SAID.passwordSaved,
+              detail: p.name,
+            };
           });
         case 'password_remove':
           return change(() => {
@@ -2363,7 +2563,11 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
               found.from && found.to
                 ? `${found.about}, ${period(found.from, found.to)}`
                 : found.about;
-            return { message: `${SAID.statementRemoved}.`, title: SAID.statementRemoved, detail };
+            return {
+              message: `${SAID.statementRemoved}.`,
+              title: SAID.statementRemoved,
+              detail,
+            };
           });
         case 'mail_find':
         case 'mail_check':
@@ -2386,7 +2590,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
             const s = state.mail.senders.find((s) => s.address === p.address)!;
             s.state = to;
             s.back = p.back;
-            const months: Record<string, number> = { new: 0, three: 3, six: 6, twelve: 12 };
+            const months: Record<string, number> = {
+              new: 0,
+              three: 3,
+              six: 6,
+              twelve: 12,
+            };
             const wanted = p.on ? Math.min(s.mails - s.withoutFile, months[p.back] ?? 999) : 0;
             s.left = Math.max(0, wanted - s.fetched);
             if (s.left) fetch();
@@ -2434,7 +2643,11 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       };
     },
     waiting() {
-      const actions = { password: 'Enter password', account: 'Look', figures: 'See figures' };
+      const actions = {
+        password: 'Enter password',
+        account: 'Look',
+        figures: 'See figures',
+      };
       return state.stops.map((s) => ({
         item: { module: 'money', id: `stop:${s.row.id}` },
         title: s.row.title,

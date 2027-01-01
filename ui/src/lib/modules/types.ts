@@ -134,9 +134,15 @@ export type ScreenHost = {
   wayBack(run: () => void): () => void;
   /**
    * Ask for a change and say how it went, with Undo where there is one; `undone` is told once it
-   * has been taken back.
+   * has been taken back. `offered` is given the way to take it back, where there is one, to offer
+   * it in place too.
    */
-  act(name: string, input: unknown, undone?: () => void): Promise<boolean>;
+  act(
+    name: string,
+    input: unknown,
+    undone?: () => void,
+    offered?: (undo: () => void) => void,
+  ): Promise<boolean>;
   query(name: string, input: unknown): Promise<unknown>;
   panel(spec: PanelSpec, anchor?: Element | null): void;
   openSettings(subpage?: string): void;

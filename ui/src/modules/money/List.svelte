@@ -391,7 +391,7 @@
       {
         kind: 'menu',
         label: `Category for ${row.face.name}`,
-        width: 376,
+        width: 484,
         component: Picker,
         props: {
           title: `Category for ${row.face.name}`,
@@ -408,7 +408,7 @@
     const ids = movable.map((r) => r.id);
     // Once given, the ticking is over.
     const props = { title, ids, after: done };
-    host.panel({ kind: 'menu', label: title, width: 376, component: Picker, props }, anchor);
+    host.panel({ kind: 'menu', label: title, width: 484, component: Picker, props }, anchor);
   }
 
   // The user has scrolled, pressed or typed since: the list is then left where it is.

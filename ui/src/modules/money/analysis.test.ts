@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
 import { dialog, places, renderApp } from '../../test/render';
 import { rupees } from './format';
-import type { MoneyAnalysis, MoneyAnalysisInput, MoneyListInput } from './types';
+import type { MoneyAnalysis, MoneyAnalysisInput, MoneyCategory, MoneyListInput } from './types';
 
 type App = Awaited<ReturnType<typeof renderApp>>;
 
@@ -173,7 +173,7 @@ describe('Analysis', () => {
     expect(text(figures())).toContain(a.cover!);
     expect(screen.queryByRole('button', { name: 'Today' })).toBeNull();
     expect(region('What was spent')).toBeTruthy();
-    expect(text(region('Categories'))).toContain('Against a usual month');
+    expect(text(region('Categories'))).toContain('Press one to see what is in it');
     expect(region('Largest payments')).toBeTruthy();
     expect(region('Every month')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Balance of each account' })).toBeNull();
@@ -193,12 +193,53 @@ describe('Analysis', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Today' })).toBeNull());
   });
 
-  it('draws each category over the months up to the one looked at', async () => {
+  it('opens a category in place, its subcategories and payees, and closes it again', async () => {
     const app = await open();
-    expect(says(app).trend.length).toBeGreaterThan(1);
-    const row = within(region('Categories')).getByRole('button', { name: /^Groceries, / });
-    expect(row.getAttribute('aria-label')).toMatch(/November ₹.*December ₹/);
-    expect(row.querySelector('.spark path')).toBeTruthy();
+    const money = app.engine.money;
+    const parent = (id: string, name: string, above: string | null) =>
+      money.act('category_save', {
+        id,
+        new: true,
+        name,
+        colour: 'green',
+        icon: 'fork',
+        counts: true,
+        parent: above,
+      });
+    parent('food', 'Food', null);
+    const old = (money.query('overview', null) as { categories: MoneyCategory[] }).categories;
+    for (const id of ['groceries', 'eating_out']) {
+      const c = old.find((c) => c.id === id)!;
+      money.act('category_save', { ...c, new: false, parent: 'food' });
+    }
+    app.engine.changed();
+    const cats = () => within(region('Categories'));
+    const food = () => cats().getByRole('button', { name: /^Food, / });
+    await waitFor(() => expect(food()).toBeTruthy());
+    expect(food().getAttribute('aria-expanded')).toBe('false');
+    // Only top categories stand in the list.
+    expect(cats().queryByRole('button', { name: /^Groceries, / })).toBeNull();
+    await app.user.click(food());
+    expect(food().getAttribute('aria-expanded')).toBe('true');
+    expect(text(region('Categories'))).toContain('Press Food again to close it');
+    const inside = () => within(cats().getByRole('group', { name: 'In Food' }));
+    expect(inside().getByRole('button', { name: /^Groceries, ₹/ })).toBeTruthy();
+    expect(inside().getByRole('button', { name: /^Eating out, ₹/ })).toBeTruthy();
+    expect(
+      inside().getAllByRole('button', { name: /payments?\. Show payments$/ }).length,
+    ).toBeGreaterThan(1);
+    await app.user.click(food());
+    expect(cats().queryByRole('group', { name: 'In Food' })).toBeNull();
+    await app.user.click(food());
+    await app.user.click(inside().getByRole('button', { name: /^Groceries, ₹/ }));
+    await inList();
+    expect(listed(app)).toMatchObject({ category: 'groceries', from: '2026-12-01' });
+    // Back, it is still open.
+    await back();
+    await waitFor(() => expect(food().getAttribute('aria-expanded')).toBe('true'));
+    await app.user.click(inside().getByRole('button', { name: /All Food payments/ }));
+    await inList();
+    expect(listed(app)).toMatchObject({ category: 'food' });
   });
 
   it('says how a longer period changed from the one before', async () => {
@@ -209,7 +250,6 @@ describe('Analysis', () => {
     expect(text(figures()).match(/(than|as) before/g)).toHaveLength(3);
     expect(text(figures()).match(/Changes are against /g)).toHaveLength(1);
     if (a.comparedTo) expect(text(figures())).toContain(`up to ${Number(a.comparedTo.slice(8))} `);
-    expect(text(region('Categories'))).toContain('Change from before');
   });
 
   it('takes days of the user’s own and names the part months', async () => {
@@ -317,8 +357,9 @@ describe('Analysis', () => {
     const app = await six();
     const page = document.getElementById('scroll')!;
     page.scrollTop = 400;
-    const row = () => within(region('Categories')).getByRole('button', { name: /^Groceries, / });
-    expect(row().getAttribute('aria-label')).toMatch(/payments?\. June ₹.*December ₹/);
+    const cats = () => within(region('Categories'));
+    await app.user.click(cats().getByRole('button', { name: /^Groceries, / }));
+    const row = () => cats().getByRole('button', { name: /All Groceries payments/ });
     await app.user.click(row());
     await inList();
     expect(listed(app)).toMatchObject({ category: 'groceries', from: '2026-06-01' });
@@ -377,10 +418,10 @@ describe('Analysis', () => {
     expect(pane()).toBeNull();
   });
 
-  it('asks who is this at the foot', async () => {
+  it('opens sorting from the line at the foot', async () => {
     const app = await open();
-    await app.user.click(button('Who is this?'));
-    expect(dialog('Who is this?')).toBeTruthy();
+    await app.user.click(button(/^Sort \d+ payees/));
+    expect(dialog('Sort payees')).toBeTruthy();
   });
 
   it('gives a finger a button under the chart, and lets the page scroll', async () => {

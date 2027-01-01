@@ -14,11 +14,11 @@ import MoneySettings from './MoneySettings.svelte';
 import PayeeBody from './PayeeBody.svelte';
 import Picker from './Picker.svelte';
 import Screen from './Screen.svelte';
+import Sort from './Sort.svelte';
 import { stopItem } from './stops';
 import Tools from './Tools.svelte';
 import TransactionBody from './TransactionBody.svelte';
 import { CONTRACT, type MoneyPayee, type MoneyTransaction } from './types';
-import Who from './Who.svelte';
 
 const after = (id: string) => id.slice(id.indexOf(':') + 1);
 const done = { label: 'Done', main: true, close: true };
@@ -46,7 +46,9 @@ function payee(id: string, context: ItemContext): ItemView {
 }
 
 function transaction(context: ItemContext): ItemView {
-  const got = (context.read ?? { state: 'loading' }) as ItemRead<MoneyTransaction>;
+  const got = (context.read ?? {
+    state: 'loading',
+  }) as ItemRead<MoneyTransaction>;
   const t = got.state === 'missing' ? undefined : got.value;
   const name = t?.row.face.name ?? (got.state === 'missing' ? 'Not found' : 'Payment');
   const counted = t && (t.row.way === 'out' || t.row.way === 'refund');
@@ -56,7 +58,7 @@ function transaction(context: ItemContext): ItemView {
     panel: {
       kind: 'menu' as const,
       label: title,
-      width: 376,
+      width: 484,
       component: Picker,
       props: {
         title,
@@ -120,7 +122,10 @@ export const money = defineModule<MoneyData>({
     count: '',
     more: !!data.list?.next,
     sections: [],
-    empty: { title: 'No statements yet', text: 'Add your bank and card statements.' },
+    empty: {
+      title: 'No statements yet',
+      text: 'Add your bank and card statements.',
+    },
   }),
   screen: Screen,
   tools: Tools,
@@ -176,10 +181,14 @@ export const money = defineModule<MoneyData>({
     ...(data.overview?.who.count
       ? [
           {
-            label: 'Who is this?',
+            label: 'Sort payees',
             go: (host: ScreenHost) => {
               toPlace(host, 'analysis');
-              host.panel({ kind: 'modal', label: 'Who is this?', component: Who });
+              host.panel({
+                kind: 'modal',
+                label: 'Sort payees',
+                component: Sort,
+              });
             },
           },
         ]

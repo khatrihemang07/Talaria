@@ -207,6 +207,7 @@ export type MoneyCompared = {
 	payments: number,
 	change: number | null,
 	months: number[],
+	payees: MoneyPaid[],
 };
 
 export type MoneyCourse = {
@@ -438,6 +439,7 @@ export type MoneyOverview = {
 	accounts: MoneyAccountName[],
 	groups: MoneyGroupName[],
 	who: MoneyWhoStrip,
+	used: MoneyUsed,
 };
 
 export type MoneyPace = {
@@ -657,6 +659,12 @@ export type MoneyTransaction = {
 	payee: MoneyPayee | null,
 };
 
+export type MoneyUsed = {
+	all: string[],
+	people: string[],
+	shops: string[],
+};
+
 export type MoneyWay = "out" | "in" | "refund" | "transfer" | "loan";
 
 export type MoneyWho = {
@@ -725,4 +733,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "91646aa5f2b5";
+export const CONTRACT = "1b7d48ccfb75";

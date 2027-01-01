@@ -104,6 +104,29 @@ fn a_subcategory_is_added_moved_and_kept_to_two_levels() {
     assert_eq!(named(&w, "mum"), "mum Mum - orange");
 }
 
+#[test]
+fn a_new_colour_is_taken_by_the_subcategories_that_had_the_old() {
+    let w = World::new();
+    let colour = |id: &str, colour: &str, parent: Option<&str>| {
+        let name = category(&w, id).unwrap()["name"].clone();
+        w.act(
+            "category_save",
+            json!({"id": id, "new": false, "name": name, "colour": colour, "icon": "fork",
+                "counts": true, "parent": parent}),
+        )
+    };
+    colour("food.delivery", "red", Some("food"));
+    colour("food", "teal", None);
+    assert_eq!(
+        named(&w, "food.groceries"),
+        "food.groceries Groceries food teal"
+    );
+    assert_eq!(
+        named(&w, "food.delivery"),
+        "food.delivery Delivery food red"
+    );
+}
+
 fn three_shops() -> World {
     let w = World::new();
     w.first(
@@ -160,6 +183,20 @@ fn views_group_by_category_and_break_it_down() {
         month["total"]["parts"][0],
         json!({"category": "food", "amount": 170_000})
     );
+    // Opened, a category names who got its own payments, and each subcategory its own.
+    let paid = |c: &Value| {
+        let all = c["payees"].as_array().unwrap();
+        all.iter().map(|p| p["amount"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(paid(food), [json!(10_000)]);
+    assert_eq!(paid(&food["subcategories"][0]), [json!(90_000)]);
+    // The most used are of placed payees, shops and people apart.
+    let most = w.overview()["used"].clone();
+    assert_eq!(
+        most["shops"],
+        json!(["food", "food.delivery", "food.groceries"])
+    );
+    assert_eq!(most["people"], json!([]));
     // A row and a payee say the most exact one.
     assert_eq!(w.row("ZORBA")["category"], "food.delivery");
     for (input, count) in [

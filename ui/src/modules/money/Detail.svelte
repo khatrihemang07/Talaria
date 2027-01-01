@@ -132,7 +132,7 @@
       {
         kind: 'menu',
         label: `Category for ${row.face.name}`,
-        width: 376,
+        width: 484,
         component: Picker,
         props: {
           title: `Category for ${row.face.name}`,
