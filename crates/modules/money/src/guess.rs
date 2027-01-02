@@ -359,14 +359,23 @@ fn request(shops: &[Shop], categories: &[(String, String)]) -> AiRequest {
     request
 }
 
-/// For each shop sent, the listed category AI is confident of. None where the answer is not one
-/// at all. It is another's text: only what was asked for is taken from it.
-fn read(answer: &AiAnswer, sent: usize, ids: &[String]) -> Option<Vec<Option<String>>> {
+/// What is taken of one shop's answer.
+#[derive(Debug, Clone, Default)]
+struct Said {
+    /// With high confidence: it applies.
+    sure: Option<String>,
+    /// With medium confidence: only offered.
+    maybe: Option<String>,
+}
+
+/// For each shop sent, the listed category AI named and how sure it was. None where the answer
+/// is not one at all. It is another's text: only what was asked for is taken from it.
+fn read(answer: &AiAnswer, sent: usize, ids: &[String]) -> Option<Vec<Said>> {
     let value = answer
         .value
         .clone()
         .or_else(|| serde_json::from_str(answer.text.trim()).ok())?;
-    let mut all = vec![None; sent];
+    let mut all = vec![Said::default(); sent];
     let mut seen = HashSet::new();
     for entry in value["shops"].as_array()? {
         let at = entry["n"]
@@ -376,46 +385,64 @@ fn read(answer: &AiAnswer, sent: usize, ids: &[String]) -> Option<Vec<Option<Str
         let Some(at) = at.filter(|at| seen.insert(*at)) else {
             continue;
         };
-        if entry["confidence"] == "high" {
-            all[at] = entry["category"]
-                .as_str()
-                .filter(|c| ids.iter().any(|id| id == c))
-                .map(str::to_owned);
+        let category = entry["category"]
+            .as_str()
+            .filter(|c| ids.iter().any(|id| id == c))
+            .map(str::to_owned);
+        match entry["confidence"].as_str() {
+            Some("high") => all[at].sure = category,
+            Some("medium") => all[at].maybe = category,
+            _ => {}
         }
     }
     (!seen.is_empty()).then_some(all)
 }
 
-/// Keeps what was said of each shop, and returns how many were placed and what takes it back.
-fn keep(
-    run: &Run,
-    shops: &[Shop],
-    said: Vec<Option<String>>,
-) -> Result<(usize, Option<String>), AppError> {
+/// What was kept of an answer.
+struct Kept {
+    placed: usize,
+    suggested: usize,
+    /// Takes back those placed.
+    undo: Option<String>,
+}
+
+/// Keeps what was said of each shop.
+fn keep(run: &Run, shops: &[Shop], said: Vec<Said>) -> Result<Kept, AppError> {
     run.with(|inner| {
         let book = inner.book();
         inner.store.atomic(|store| {
             let mut placed = Vec::new();
-            for (shop, category) in shops.iter().zip(said) {
+            let mut suggested = 0;
+            for (shop, said) in shops.iter().zip(said) {
                 // The user may have said meanwhile, or the category may be gone.
-                let category = category.filter(|c| {
+                let open = |c: &String| {
                     book.category(c).is_some_and(|c| c.counts)
                         && book.payees.get(&shop.key).is_some_and(|p| !p.placed)
-                });
+                };
+                let category = said.sure.filter(&open);
+                let maybe = said.maybe.filter(&open);
                 if category.is_some() {
                     placed.push(shop.key.clone());
                 }
+                suggested += usize::from(maybe.is_some());
                 store.put_guess(Guess {
                     payee: shop.key.clone(),
                     category,
+                    suggested: maybe,
                 })?;
             }
             let count = placed.len();
-            if count == 0 {
-                return Ok((0, None));
-            }
-            let n = store.keep_undo(&Step::Guessed { payees: placed })?;
-            Ok((count, Some(store.token(n)?)))
+            let undo = if count == 0 {
+                None
+            } else {
+                let n = store.keep_undo(&Step::Guessed { payees: placed })?;
+                Some(store.token(n)?)
+            };
+            Ok(Kept {
+                placed: count,
+                suggested,
+                undo,
+            })
         })
     })
 }
@@ -551,18 +578,18 @@ fn used(run: &Run, shops: &[Shop], answer: &AiAnswer, ids: &[String]) -> bool {
         return false;
     };
     // Not kept, it would be asked again at once: that is a failure like any other.
-    let Ok((count, token)) = keep(run, shops, said) else {
+    let Ok(kept) = keep(run, shops, said) else {
         failed(run, "What AI answered could not be kept.".into());
         return false;
     };
     run.guess.state().trouble = None;
-    fate(if count > 0 {
+    fate(if kept.placed + kept.suggested > 0 {
         AiFate::Used
     } else {
         AiFate::Dropped
     });
-    if let Some(token) = token {
-        let entry = note("Categories guessed", counted(count), false);
+    if let Some(token) = kept.undo {
+        let entry = note("Categories guessed", counted(kept.placed), false);
         let _ = run.ctx.record_undoable(entry, &token);
     }
     true

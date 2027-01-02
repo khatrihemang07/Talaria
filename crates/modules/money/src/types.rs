@@ -639,6 +639,8 @@ pub(crate) struct MoneyWhoName {
     pub face: MoneyFace,
     /// AI's guess of its category, where it has one, to be confirmed or changed with `place`.
     pub guess: Option<String>,
+    /// What AI suggests for one nobody placed, not applied. `place` with it takes it.
+    pub suggested: Option<String>,
     #[specta(type = Number)]
     pub total: i64,
     pub payments: u32,

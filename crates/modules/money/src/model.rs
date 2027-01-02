@@ -211,6 +211,9 @@ pub(crate) struct Guess {
     pub payee: String,
     /// None where it was not sure, or the user took the guess back.
     pub category: Option<String>,
+    /// What it said with medium confidence: offered, never applied.
+    #[serde(default)]
+    pub suggested: Option<String>,
 }
 record!(Guess, "guess", payee);
 

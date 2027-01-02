@@ -106,6 +106,8 @@ export type FakeMoneyOptions = {
   credit?: boolean;
   /** AI guessed the category of these payees, by their id. */
   guesses?: Record<string, string>;
+  /** What AI was less sure of, by their id: offered, never applied. */
+  suggestions?: Record<string, string>;
   /** How "Guess categories with AI" stands; off and quiet where not said. */
   guessing?: Partial<MoneyGuessing>;
 };
@@ -1982,6 +1984,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     names: whoNames().map(({ p, list, total }) => ({
       face: { id: out(p.id), name: p.name, kind: p.kind },
       guess: p.guessed ? p.category : null,
+      suggested: p.category ? null : (options.suggestions?.[p.id] ?? null),
       total,
       payments: list.length,
       since: monthOf(list.at(-1)!.date),

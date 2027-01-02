@@ -60,6 +60,18 @@ impl<'a> Said<'a> {
             // A guess takes nothing out of what was spent.
             .filter(|category| !choices.uncounted.contains(top(choices, category)))
     }
+
+    /// AI's suggestion, for a shop alone, while its very category is there and counts: unlike
+    /// a guess it does not follow a removed one elsewhere.
+    fn suggestion(&self, key: &str, group: &Group) -> Option<String> {
+        let choices = self.choices;
+        let shop = group.kind == MoneyKind::Shop;
+        shop.then(|| self.find(key, |k| choices.suggestions.get(k)))
+            .flatten()
+            .filter(|category| choices.categories.contains(*category))
+            .filter(|category| !choices.uncounted.contains(top(choices, category)))
+            .cloned()
+    }
 }
 
 /// What is known of a payee without the user: how it was paid, a brand or a shop's name, else
@@ -180,7 +192,9 @@ fn payees(
         let chosen = said.category(key);
         let special = apart.get(key.as_str()).copied().flatten();
         let (category, known) = shipped(said.choices, special, group);
-        let name = said.name(key).unwrap_or(&group.read).clone();
+        let given = said.name(key);
+        let named = group.named || given.is_some();
+        let name = given.unwrap_or(&group.read).clone();
         let by_user = chosen.is_some();
         let guess = (!by_user && !known)
             .then(|| said.guess(key, group))
@@ -206,6 +220,10 @@ fn payees(
             kind,
             placed: by_user || known || guessed,
             guessed,
+            suggested: (!by_user && !known && !guessed)
+                .then(|| said.suggestion(key, group))
+                .flatten(),
+            named,
             proven: group.proven.clone(),
             category,
         };

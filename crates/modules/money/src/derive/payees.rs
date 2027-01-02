@@ -72,6 +72,8 @@ impl Atoms {
 /// A payee as the statements tell it, before the user's choices.
 pub(super) struct Group {
     pub read: String,
+    /// `read` is a name, not only what kind of row it was.
+    pub named: bool,
     /// The name that may leave the Mac, where one is beyond doubt a shop's.
     pub proven: Option<String>,
     pub kind: MoneyKind,
@@ -352,6 +354,7 @@ fn describe(rows: &[Row<'_>], of: &[usize]) -> Group {
     if let Some(brand) = brand {
         return Group {
             read: brand.name.clone(),
+            named: true,
             proven: None,
             kind: if brand.bank() {
                 MoneyKind::Bank
@@ -382,6 +385,7 @@ fn describe(rows: &[Row<'_>], of: &[usize]) -> Group {
     let charged =
         |i: &usize| matches!(rows[*i].what, What::Charge | What::Interest) && rows[*i].held.out;
     Group {
+        named: !names.is_empty(),
         proven: names
             .iter()
             .filter(|name| name.proven)

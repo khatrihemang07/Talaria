@@ -243,6 +243,11 @@ fn choices(data: &Data) -> Choices {
                 .guesses
                 .insert(guess.payee.clone(), category.clone());
         }
+        if let Some(category) = &guess.suggested {
+            choices
+                .suggestions
+                .insert(guess.payee.clone(), category.clone());
+        }
     }
     for (key, value) in &data.choices {
         let number = |n: u64| i64::try_from(n).ok();

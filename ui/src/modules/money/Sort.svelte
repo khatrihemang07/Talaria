@@ -81,11 +81,11 @@
     return { person: of(used?.people), shop: of(used?.shops), bank: of(used?.all) };
   });
   const guessing = $derived(data.overview?.guessing);
-  /** What a row offers: a guess to keep first, and then the most used beside it. */
+  /** What a row offers: a guess to keep or AI's suggestion first, and then the most used. */
   const offered = (name: MoneyWhoName) => {
-    const guess = categories.find((c) => c.id === name.guess);
-    if (!guess) return quick[name.face.kind];
-    return [guess, ...quick[name.face.kind].filter((c) => c.id !== guess.id)].slice(0, QUICK);
+    const first = categories.find((c) => c.id === (name.guess ?? name.suggested));
+    if (!first) return quick[name.face.kind];
+    return [first, ...quick[name.face.kind].filter((c) => c.id !== first.id)].slice(0, QUICK);
   };
   const said = (id: string) => {
     const c = categories.find((c) => c.id === id);
@@ -176,7 +176,7 @@
         {@const done = placed[id]}
         <div class="tx-srow" data-payee={id}>
           <div class="tx-sline">
-            <Face face={name.face} {categories} size="s" />
+            <Face face={name.face} {categories} category={done?.category ?? name.guess ?? 'unsorted'} size="s" />
             <span class="who"><b>{name.face.name}</b><small>{plural(name.payments, 'payment')}{name.latest[0] ? `, last ${dayBrief(name.latest[0].date, host.now.date)}` : ''}{name.guess && !done ? " · AI's guess" : ''}</small></span>
             <span class="tx-amt">{rupees(name.total)}</span>
           </div>
@@ -190,7 +190,8 @@
             <div class="tx-sugg" role="group" aria-label="Place {name.face.name} in">
               {#each offered(name) as c (c.id)}
                 {@const keep = c.id === name.guess}
-                <button type="button" class="tx-cat" class:guessed={keep} style:--c={lookOf(categories, c.id).colour} disabled={host.off} onclick={() => place(name, c.id)}><i aria-hidden="true"></i><span>{keep ? `Keep ${c.name}` : c.name}</span></button>
+                {@const suggested = c.id === name.suggested}
+                <button type="button" class="tx-cat" class:guessed={keep} class:suggested style:--c={lookOf(categories, c.id).colour} disabled={host.off} onclick={() => place(name, c.id)}><i aria-hidden="true"></i><span>{keep ? `Keep ${c.name}` : suggested ? `AI suggests ${c.name}` : c.name}</span></button>
               {/each}
               <button type="button" class="tx-cat tx-more" aria-haspopup="dialog" aria-label="More categories for {name.face.name}" disabled={host.off} onclick={() => pick(name)}><span>More…</span></button>
             </div>
