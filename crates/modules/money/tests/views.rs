@@ -535,6 +535,61 @@ fn who_is_this_asks_about_the_largest_unplaced_names() {
 }
 
 #[test]
+fn a_payee_with_no_name_of_its_own_is_not_asked_about() {
+    let w = World::new();
+    let savings = harbour(
+        "2026-11-01",
+        "2026-11-30",
+        &[
+            (
+                "2026-11-03",
+                "UPI/DR/633600000051/BHARATPE/NWBK/bharatpe@nw/upi",
+                -700,
+                "633600000051",
+            ),
+            ("2026-11-04", "POS 412345/ZORBA TRADERS", -200, "z"),
+        ],
+    );
+    w.first("nov.pdf", &savings);
+    let card = section(
+        "Harbour",
+        "credit_card",
+        "4000XXXXXXXX5310",
+        "2026-11-01",
+        "2026-11-30",
+        &[("2026-11-05", "BHARATPE BENGALURU IN", -900, "c1")],
+    );
+    w.first("card.pdf", &answer(vec![card]));
+    let names = || {
+        let who = w.query("who", Value::Null);
+        let names = who["names"].as_array().unwrap().clone();
+        names
+            .iter()
+            .map(|n| n["face"]["name"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(), ["Zorba Traders"]);
+    let strip = w.overview()["who"].clone();
+    assert_eq!(
+        (&strip["count"], &strip["total"]),
+        (&json!(1), &json!(20_000))
+    );
+    // Its payments are still sorted one by one.
+    let rows = w.rows();
+    let nameless = rows
+        .iter()
+        .find(|r| r["face"]["name"] == "UPI payment")
+        .expect("a UPI payment");
+    assert!(rows.iter().any(|r| r["face"]["name"] == "Card payment"));
+    // A name the user gives it is its own.
+    w.act(
+        "rename_payee",
+        json!({"id": nameless["face"]["id"], "name": "Tea cart"}),
+    );
+    assert_eq!(names(), ["Tea cart", "Zorba Traders"]);
+}
+
+#[test]
 fn home_has_the_latest_open_month_and_what_waits() {
     let w = half_a_year();
     w.add("locked.pdf", "LOCKED x\n{}");

@@ -449,11 +449,79 @@ fn only_a_purchase_is_asked_about() {
             "ANNUAL FEE",
             "LOAN PROCESSING CHARGES",
             "REWARD POINTS REDEMPTION",
+            "REWARD POINT ADJUSTMENT",
+            "BONUS POINTS REDEMPTION",
             "IMPS TRANSFER TO SAVINGS",
             "ORRIN CORNER BENGALURU IN",
+            // A shop with "point" in its name.
+            "DOSA POINT BENGALURU IN",
         ],
     );
-    assert_eq!(sent, ["Orrin Corner"]);
+    assert_eq!(sent, ["Dosa Point", "Orrin Corner"]);
+}
+
+#[test]
+fn a_medium_answer_is_only_a_suggestion_in_the_sorting_window() {
+    let (w, ai) = connected();
+    ai.says("Quill Agencies", "shopping", "medium");
+    ai.says("Zorba Traders", "food.groceries", "low");
+    ai.says("Lumen Stores", "family", "medium");
+    w.first("nov.pdf", &bought(SHOPS));
+    turn(&w, true);
+    done(&w, &ai, 1);
+    let suggested = || {
+        let who = w.query("who", Value::Null);
+        let names = who["names"].as_array().unwrap().clone();
+        names
+            .iter()
+            .map(|n| {
+                assert_eq!(n["guess"], Value::Null);
+                (
+                    n["face"]["name"].as_str().unwrap().to_owned(),
+                    n["suggested"].as_str().map(str::to_owned),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let none = |name: &str| (name.to_owned(), None);
+    let shopping = ("Quill Agencies".to_owned(), Some("shopping".to_owned()));
+    assert_eq!(
+        suggested(),
+        [
+            none("Lumen Stores"),
+            none("Zorba Traders"),
+            shopping.clone()
+        ]
+    );
+    // It changes nothing anywhere else.
+    assert_eq!(filed(&w, "quill"), said("unsorted"));
+    assert_eq!(w.overview()["who"]["guessed"], 0);
+    let id = w.row("quill")["face"]["id"].clone();
+    let payee = w.query("payee", json!({ "id": id }));
+    assert_eq!(
+        (&payee["category"], &payee["placed"], &payee["guessed"]),
+        (&json!("unsorted"), &json!(false), &json!(false))
+    );
+    assert!(
+        w.activity()
+            .iter()
+            .all(|e| e["title"] != "Categories guessed")
+    );
+    // It stays, off and restarted, and is not asked for again.
+    turn(&w, false);
+    turn(&w, true);
+    quiet();
+    assert_eq!(ai.requests(), 1);
+    assert_eq!(suggested()[2], shopping);
+    // Ignored once the user chooses.
+    let placed = w.act("place", json!({"id": id, "category": "food"}));
+    assert_eq!(suggested(), [none("Lumen Stores"), none("Zorba Traders")]);
+    w.undo(&placed).unwrap();
+    assert_eq!(suggested()[2], shopping);
+    // And once its category is gone.
+    w.act("category_remove", json!({"id": "shopping", "to": "other"}));
+    assert_eq!(suggested()[2], none("Quill Agencies"));
+    assert_eq!(filed(&w, "quill"), said("unsorted"));
 }
 
 #[test]

@@ -136,6 +136,46 @@ describe('a guessed category', () => {
   });
 });
 
+const rowIn = (box: HTMLElement, name: string) =>
+  [...box.querySelectorAll<HTMLElement>('.tx-srow')].find((r) => r.textContent!.includes(name))!;
+
+describe('what AI only suggests', () => {
+  it('is the first chip in the sorting window, said to be a suggestion, and placed with one press', async () => {
+    const app = await open({ suggestions: { tea: 'shopping' } });
+    const box = await sorter(app);
+    const chips = within(
+      within(rowIn(box, 'Lakshmi Tea Stall')).getByRole('group', { name: /^Place/ }),
+    ).getAllByRole('button');
+    expect(chips[0]!.textContent).toBe('AI suggests Shopping');
+    expect(chips[0]!.className).toContain('suggested');
+    expect(chips[0]!.className).not.toContain('guessed');
+    // Three and More…, with no category twice.
+    expect(chips).toHaveLength(4);
+    expect(chips.filter((c) => c.textContent!.includes('Shopping'))).toHaveLength(1);
+    await app.user.click(chips[0]!);
+    await waitFor(() =>
+      expect(within(rowIn(box, 'Lakshmi Tea Stall')).getByText(/^Placed in Shopping/)).toBeTruthy(),
+    );
+    expect(acts(app)).toEqual([{ id: 'ptea', category: 'shopping' }]);
+  });
+});
+
+describe('a face in the sorting window', () => {
+  it('has the icon the payee has elsewhere', async () => {
+    const app = await open();
+    const icon = (e: Element) => e.querySelector('.tx-face')!.innerHTML;
+    const listed = await list(app);
+    const row = within(listed).getAllByRole('button', { name: /^Corner Market/ })[0]!;
+    const elsewhere = icon(row.closest('.tx-row') ?? row);
+    await app.user.click(
+      within(screen.getByRole('radiogroup', { name: 'Transactions' })).getByRole('radio', {
+        name: 'Analysis',
+      }),
+    );
+    expect(icon(rowIn(await sorter(app), 'Corner Market'))).toBe(elsewhere);
+  });
+});
+
 describe('how the guessing stands', () => {
   it('is said in the sorting window while AI is asked', async () => {
     const app = await open({ guessing: { on: true, asking: true } });

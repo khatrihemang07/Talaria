@@ -683,6 +683,7 @@ export type MoneyWho = {
 export type MoneyWhoName = {
 	face: MoneyFace,
 	guess: string | null,
+	suggested: string | null,
 	total: number,
 	payments: number,
 	since: string,
@@ -744,4 +745,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "3183d37d55fa";
+export const CONTRACT = "e0642d9a8cdc";

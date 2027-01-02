@@ -264,7 +264,7 @@ pub(crate) fn is_business_word(word: &str) -> bool {
 
 /// Words of a row that is no purchase: a charge, fee, interest, markup, instalment, points,
 /// receipt or transfer.
-const NO_PURCHASE: [&str; 39] = [
+const NO_PURCHASE: [&str; 38] = [
     "atm",
     "autopay",
     "balance",
@@ -291,7 +291,6 @@ const NO_PURCHASE: [&str; 39] = [
     "outstanding",
     "paid",
     "payment",
-    "point",
     "points",
     "principal",
     "receipt",

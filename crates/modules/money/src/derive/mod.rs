@@ -86,6 +86,8 @@ pub(crate) struct Choices {
     pub moved: HashMap<String, String>,
     /// What AI guessed of a shop, by its key. Only where nothing else says.
     pub guesses: HashMap<String, String>,
+    /// What AI was less sure of, by the shop's key. It places nothing.
+    pub suggestions: HashMap<String, String>,
     /// Top categories that do not count as spent.
     pub uncounted: HashSet<String>,
 }
@@ -140,6 +142,10 @@ pub(crate) struct Payee {
     pub placed: bool,
     /// The category is AI's guess.
     pub guessed: bool,
+    /// What AI suggests for a shop nobody placed, not applied.
+    pub suggested: Option<String>,
+    /// It has a name, its own or the user's, and not only what kind of row it was.
+    pub named: bool,
     /// The name that may leave the Mac (ADR 0026), where one is beyond doubt a shop's.
     pub proven: Option<String>,
 }

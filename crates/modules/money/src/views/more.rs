@@ -39,7 +39,7 @@ pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
             && book
                 .payees
                 .get(key)
-                .is_some_and(|p| (!p.placed || p.guessed) && p.kind != MoneyKind::Bank)
+                .is_some_and(|p| p.named && (!p.placed || p.guessed) && p.kind != MoneyKind::Bank)
         {
             by_payee.entry(key).or_default().push(item);
         }
@@ -59,6 +59,7 @@ pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
             (total >= least).then(|| MoneyWhoName {
                 face: book.payee_face(key),
                 guess,
+                suggested: book.payees.get(key).and_then(|p| p.suggested.clone()),
                 total,
                 payments: count_of(items.len()),
                 since: month_of(items.last().map_or(0, |i| i.month)),

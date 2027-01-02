@@ -247,6 +247,12 @@ body.is-phone .tx-cat {
   outline: 1px dashed color-mix(in srgb, var(--c, var(--cat-grey)) 60%, var(--text));
   outline-offset: -1px;
 }
+/* AI's suggestion, not applied: no fill, a dotted edge. */
+.tx-cat.suggested {
+  background: var(--card);
+  outline: 2px dotted color-mix(in srgb, var(--c, var(--cat-grey)) 70%, var(--text));
+  outline-offset: -2px;
+}
 .tx-guess {
   display: flex;
   flex-wrap: wrap;
