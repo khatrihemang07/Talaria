@@ -165,10 +165,8 @@ describe('a face in the sorting window', () => {
     const app = await open();
     const icon = (e: Element) => e.querySelector('.tx-face')!.innerHTML;
     const listed = await list(app);
-    const elsewhere = icon(
-      within(listed).getAllByRole('button', { name: /^Corner Market/ })[0]!.closest('.tx-row') ??
-        within(listed).getAllByRole('button', { name: /^Corner Market/ })[0]!,
-    );
+    const row = within(listed).getAllByRole('button', { name: /^Corner Market/ })[0]!;
+    const elsewhere = icon(row.closest('.tx-row') ?? row);
     await app.user.click(
       within(screen.getByRole('radiogroup', { name: 'Transactions' })).getByRole('radio', {
         name: 'Analysis',

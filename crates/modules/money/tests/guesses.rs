@@ -487,7 +487,11 @@ fn a_medium_answer_is_only_a_suggestion_in_the_sorting_window() {
     let shopping = ("Quill Agencies".to_owned(), Some("shopping".to_owned()));
     assert_eq!(
         suggested(),
-        [none("Lumen Stores"), none("Zorba Traders"), shopping.clone()]
+        [
+            none("Lumen Stores"),
+            none("Zorba Traders"),
+            shopping.clone()
+        ]
     );
     // It changes nothing anywhere else.
     assert_eq!(filed(&w, "quill"), said("unsorted"));
@@ -498,7 +502,11 @@ fn a_medium_answer_is_only_a_suggestion_in_the_sorting_window() {
         (&payee["category"], &payee["placed"], &payee["guessed"]),
         (&json!("unsorted"), &json!(false), &json!(false))
     );
-    assert!(w.activity().iter().all(|e| e["title"] != "Categories guessed"));
+    assert!(
+        w.activity()
+            .iter()
+            .all(|e| e["title"] != "Categories guessed")
+    );
     // It stays, off and restarted, and is not asked for again.
     turn(&w, false);
     turn(&w, true);

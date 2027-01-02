@@ -570,7 +570,10 @@ fn a_payee_with_no_name_of_its_own_is_not_asked_about() {
     };
     assert_eq!(names(), ["Zorba Traders"]);
     let strip = w.overview()["who"].clone();
-    assert_eq!((&strip["count"], &strip["total"]), (&json!(1), &json!(20_000)));
+    assert_eq!(
+        (&strip["count"], &strip["total"]),
+        (&json!(1), &json!(20_000))
+    );
     // Its payments are still sorted one by one.
     let rows = w.rows();
     let nameless = rows

@@ -39,9 +39,7 @@ pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
             && book
                 .payees
                 .get(key)
-                .is_some_and(|p| {
-                    p.named && (!p.placed || p.guessed) && p.kind != MoneyKind::Bank
-                })
+                .is_some_and(|p| p.named && (!p.placed || p.guessed) && p.kind != MoneyKind::Bank)
         {
             by_payee.entry(key).or_default().push(item);
         }
